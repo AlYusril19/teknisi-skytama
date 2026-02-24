@@ -120,6 +120,9 @@
         </table>
     </div>
 </div>
+<div class="mt-4 justify-content-center">
+    {{ $laporan->links('pagination::bootstrap-5') }}
+</div>
 
 <!-- Modal -->
 <div class="modal fade" id="laporanModal" tabindex="-1" aria-labelledby="laporanModalLabel" aria-hidden="true">

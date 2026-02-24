@@ -23,6 +23,7 @@ class LaporanKerjaController extends Controller
         $userId = session('user_id');
         $search = $request->input('search');
         $customers = ApiResponse::get('/api/get-customer')->json();
+        $perPage = 15;
 
         // Query utama untuk laporan kerja
         $laporanQuery = LaporanKerja::with('teknisi')
@@ -49,7 +50,7 @@ class LaporanKerjaController extends Controller
         }
 
         // Ambil data laporan
-        $laporan = $laporanQuery->get();
+        $laporan = $laporanQuery->paginate($perPage);;
 
         // Map data teknisi ke laporan
         foreach ($laporan as $lap) {
@@ -280,45 +281,11 @@ class LaporanKerjaController extends Controller
         $mitra = collect($customers)->firstWhere('id', $laporan->customer_id);
         $laporan->mitra = $mitra['nama'] ?? null;
 
-        // Ambil barang keluar dari laporan
-        $barangKeluar = json_decode($laporan->barang, true);
-        $barangKembali = json_decode($laporan->barang_kembali, true);
+        $penjualan = ApiResponse::get('/api/get-penjualan/' . $id)->json();
+        $pembelian = ApiResponse::get('/api/get-pembelian/' . $id)->json();
 
-        // Ambil data barang dari web lama via API atau sumber lain
-        $barangs = ApiResponse::get('/api/get-barang')->json();
-
-        // Inisialisasi array untuk barang yang ditampilkan
-        $barangKeluarView = [];
-        if ($barangKeluar) {
-            foreach ($barangKeluar as $barang) {
-                // Cari detail barang berdasarkan ID
-                $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
-                if ($barangDetail) {
-                    $barangKeluarView[] = [
-                        'id' => $barang['id'],
-                        'jumlah' => $barang['jumlah'],
-                        'nama' => $barangDetail['nama_barang'],
-                        'satuan' => $barangDetail['kategori']['satuan'] ?? '', // Asumsikan kategori barang ada di field 'kategori'
-                    ];
-                }
-            }
-        }
-
-        $barangKembaliView = [];
-        if ($barangKembali) {
-            foreach ($barangKembali as $barang) {
-                // Cari detail barang berdasarkan ID
-                $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
-                if ($barangDetail) {
-                    $barangKembaliView[] = [
-                        'id' => $barang['id'],
-                        'jumlah' => $barang['jumlah'],
-                        'nama' => $barangDetail['nama_barang'],
-                        'satuan' => $barangDetail['kategori']['satuan'] ?? '', // Asumsikan kategori barang ada di field 'kategori'
-                    ];
-                }
-            }
-        }
+        $barangKeluarView = BarangHelper::getBarangKeluarView($penjualan);
+        $barangKembaliView = BarangHelper::getBarangKembaliView($pembelian);
 
         // teknisi support (tag)
         $teknisi = getTeknisi($laporan);
