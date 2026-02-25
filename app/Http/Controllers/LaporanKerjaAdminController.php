@@ -315,7 +315,18 @@ class LaporanKerjaAdminController extends Controller
         // Jika status diubah menjadi selesai, kirim data barang ke web lama
         if ($request->status === 'selesai') {
             // rumus hitung jam kerja
-            if ($jamMulaiKerja >= $jamMulai && $jamMulaiKerja <= $jamSelesai) {
+            if ($request->libur_nasional) { // Jika Libur nasional jam kerja x2
+                if ($jamSelesaiKerja <= $jamSelesai && $jamSelesaiKerja >= $jamMulai) { // Tidak ada lembur
+                    $totalBiayaKerja = ceil(($jamSelesaiKerja - $jamMulaiKerja)/3600) * $biayaKerja * 2;
+                    $this->createTagihan($laporan->id, 'Biaya Kerja' . $commentTagihan, $totalBiayaKerja);
+                } else { // Ada Lembur
+                    $totalBiayaKerja = ceil(($jamSelesai - $jamMulaiKerja)/3600) * $biayaKerja * 2;
+                    $totalBiayaLembur = ceil(($jamSelesaiKerja - $jamSelesai)/3600) * $biayaLembur;
+                    $this->createTagihan($laporan->id, 'Biaya Kerja' . $commentTagihan, $totalBiayaKerja);
+                    $this->createTagihan($laporan->id, 'Biaya Lembur' . $commentTagihan, $totalBiayaLembur);
+                    
+                }
+            } elseif ($jamMulaiKerja >= $jamMulai && $jamMulaiKerja <= $jamSelesai) { // Jika hari kerja biasa
                 if ($jamSelesaiKerja <= $jamSelesai && $jamSelesaiKerja >= $jamMulai) { // Tidak ada lembur
                     $totalBiayaKerja = ceil(($jamSelesaiKerja - $jamMulaiKerja)/3600) * $biayaKerja;
                     $this->createTagihan($laporan->id, 'Biaya Kerja' . $commentTagihan, $totalBiayaKerja);

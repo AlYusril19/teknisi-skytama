@@ -125,6 +125,11 @@
 
                   {{-- Shift, Mobil, Transport --}}
                   <div class="d-flex flex-column">
+                    @if($laporan->customer_id)
+                      <div class="d-flex gap-1 mb-1">
+                        <input type="checkbox" name="libur_nasional"> <span>LibNas</span>
+                      </div>
+                    @endif
                     @if (!$laporan->customer_id)
                       <div class="d-flex gap-1 mb-1">
                         <input type="checkbox" name="transport"> <span>Transport</span>
