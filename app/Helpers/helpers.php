@@ -81,7 +81,7 @@ class BarangHelper
     {  
         $result = [];  
         // Ambil data barang dari web lama via API
-        $barangs = ApiResponse::get('/api/get-barang')->json();
+        $barangs = ApiResponse::get('/api/get-barang-global')->json();
         if ($barangList) {
             foreach ($barangList as $barang) {  
                 // Cari data barang berdasarkan ID di array $barangs  
