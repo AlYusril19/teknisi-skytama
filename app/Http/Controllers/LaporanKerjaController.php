@@ -281,11 +281,13 @@ class LaporanKerjaController extends Controller
         $mitra = collect($customers)->firstWhere('id', $laporan->customer_id);
         $laporan->mitra = $mitra['nama'] ?? null;
 
-        $penjualan = ApiResponse::get('/api/get-penjualan/' . $id)->json();
-        $pembelian = ApiResponse::get('/api/get-pembelian/' . $id)->json();
+        $barangKeluarView = BarangHelper::processBarang(
+            json_decode($laporan->barang, true)
+        );
 
-        $barangKeluarView = BarangHelper::getBarangKeluarView($penjualan);
-        $barangKembaliView = BarangHelper::getBarangKembaliView($pembelian);
+        $barangKembaliView = BarangHelper::processBarang(
+            json_decode($laporan->barang_kembali, true)
+        );
 
         // teknisi support (tag)
         $teknisi = getTeknisi($laporan);

@@ -38,6 +38,32 @@ class ApiResponse
 
 class BarangHelper  
 {  
+    public static function getBarangLaporanView($barangLaporan)
+    {
+        $barangView = [];
+
+        if (empty($barangLaporan)) {
+            return $barangView;
+        }
+
+        foreach ($barangLaporan as $item) {
+
+            $barangDetail = ApiResponse::get('/api/get-barang/' . $item['id'])->json();
+
+            if ($barangDetail) {
+                $barangView[] = [
+                    'id' => $barangDetail['id'],
+                    'jumlah' => $item['jumlah'],
+                    'nama' => $barangDetail['nama_barang'],
+                    'satuan' => $barangDetail['kategori']['satuan'] ?? '',
+                    'harga_jual' => ($barangDetail['harga_jual'] ?? 0) * $item['jumlah'],
+                ];
+            }
+        }
+
+        return $barangView;
+    }
+
     public static function getBarangKeluarView($penjualan)  
     {  
         $barangKeluarView = [];  
