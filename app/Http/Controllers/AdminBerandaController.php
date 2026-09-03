@@ -28,8 +28,8 @@ class AdminBerandaController extends Controller
         $tahunDipilih = $request->input('tahun', $now->year); // Default tahun sekarang
 
         // Tentukan tanggal awal dan akhir periode
-        $tanggalAwal = Carbon::createFromDate($tahunDipilih, $bulanDipilih, 29)->subMonth()->startOfDay();
-        $tanggalAkhir = Carbon::createFromDate($tahunDipilih, $bulanDipilih, 28)->endOfDay();
+        $tanggalAwal = Carbon::createFromDate($tahunDipilih, $bulanDipilih, 27)->subMonth()->startOfDay();
+        $tanggalAkhir = Carbon::createFromDate($tahunDipilih, $bulanDipilih, 26)->endOfDay();
 
         // Tentukan tanggal awal dan akhir periode bulan sebelumnya
         $tanggalAwalBulanLalu = $tanggalAwal->copy()->subMonth();
@@ -38,27 +38,43 @@ class AdminBerandaController extends Controller
         // Get laporan pending
         $laporanPending = LaporanKerja::where('status', 'pending')->count();
 
-        // Laporan untuk periode sekarang
-        $laporanSekarang = LaporanKerja::with('teknisi')
+        $jenisReport = $request->input('report', 'semua');
+
+        // Filter jenis report
+        $jenisReport = $request->input('report', 'semua');
+
+        // Laporan periode sekarang
+        $queryLaporanSekarang = LaporanKerja::with('teknisi')
             ->whereBetween('tanggal_kegiatan', [$tanggalAwal, $tanggalAkhir])
-            ->where('status', 'selesai')
-            ->get();
+            ->where('status', 'selesai');
 
-        // dd($laporanSekarang->toArray());
-
-        // Laporan untuk periode bulan sebelumnya
-        $laporanKemarin = LaporanKerja::with('teknisi')
+        // Laporan periode sebelumnya
+        $queryLaporanKemarin = LaporanKerja::with('teknisi')
             ->whereBetween('tanggal_kegiatan', [$tanggalAwalBulanLalu, $tanggalAkhirBulanLalu])
-            ->where('status', 'selesai')
-            ->get();
+            ->where('status', 'selesai');
 
-        // Hitung jumlah laporan bulan berjalan dan kemarin
+        // Filter berdasarkan jenis kegiatan
+        if ($jenisReport !== 'semua') {
+            $queryLaporanSekarang->where('jenis_kegiatan', $jenisReport);
+            $queryLaporanKemarin->where('jenis_kegiatan', $jenisReport);
+        }
+
+        // Eksekusi query setelah semua filter diterapkan
+        $laporanSekarang = $queryLaporanSekarang->get();
+        $laporanKemarin = $queryLaporanKemarin->get();
+
+        // Jumlah laporan
         $jumlahLaporanSekarang = $laporanSekarang->count();
         $jumlahLaporanKemarin = $laporanKemarin->count();
 
-        // Hitung persen perbandingan laporan kemarin dan sekarang
-        $bandingLaporan = $jumlahLaporanKemarin ? round(($jumlahLaporanSekarang - $jumlahLaporanKemarin) / $jumlahLaporanKemarin * 100, 2) : 0;
-
+        // Perbandingan
+        $bandingLaporan = $jumlahLaporanKemarin > 0
+            ? round(
+                (($jumlahLaporanSekarang - $jumlahLaporanKemarin) / $jumlahLaporanKemarin) * 100,
+                2
+            )
+            : ($jumlahLaporanSekarang > 0 ? 100 : 0);
+            
         // Tambahkan data user ke laporan
         $laporanKerjaSekarang = $this->tambahDataUser($laporanSekarang);
         $laporanKerjaKemarin = $this->tambahDataUser($laporanKemarin);
@@ -91,7 +107,8 @@ class AdminBerandaController extends Controller
             'laporanSekarang' => $jumlahLaporanSekarang,
             'bandingLaporan' => $bandingLaporan,
             'bandingJamKerjaPerUser' => $bandingJamKerjaPerUser,
-            'pembayaran' => $pembayaran
+            'pembayaran' => $pembayaran,
+            'jenisReport' => $jenisReport
         ]);
     }
 

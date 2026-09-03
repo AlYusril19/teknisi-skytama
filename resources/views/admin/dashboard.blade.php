@@ -85,12 +85,57 @@
                                 </div>
                             </div>
                             <span class="fw-semibold d-block mb-1">Report</span>
+
                             <h3 class="card-title mb-2">{{ $laporanSekarang }}</h3>
-                            @if ($bandingLaporan >=0)
-                                <small class="text-success fw-semibold"><i class="bx bx-up-arrow-alt"></i> {{ $bandingLaporan }}%</small>
+
+                            @if ($bandingLaporan >= 0)
+                                <small class="text-success fw-semibold">
+                                    <i class="bx bx-up-arrow-alt"></i> {{ $bandingLaporan }}%
+                                </small>
                             @else
-                                <small class="text-danger fw-semibold"><i class="bx bx-down-arrow-alt"></i> {{ $bandingLaporan }}%</small>
+                                <small class="text-danger fw-semibold">
+                                    <i class="bx bx-down-arrow-alt"></i> {{ $bandingLaporan }}%
+                                </small>
                             @endif
+
+                            <div class="mt-3">
+                                <form action="{{ route('admin.index') }}" method="GET" id="formReportFilter">
+
+                                    {{-- Pertahankan filter bulan & tahun --}}
+                                    <input type="hidden" name="bulan" value="{{ request('bulan', date('n')) }}">
+                                    <input type="hidden" name="tahun" value="{{ request('tahun', date('Y')) }}">
+
+                                    <label for="report" class="form-label mb-1">
+                                        Jenis Report
+                                    </label>
+
+                                    <select name="report"
+                                            id="report"
+                                            class="form-select form-select-sm">
+
+                                        <option value="semua"
+                                            {{ request('report', 'semua') == 'semua' ? 'selected' : '' }}>
+                                            Semua
+                                        </option>
+
+                                        <option value="pemasangan"
+                                            {{ request('report') == 'pemasangan' ? 'selected' : '' }}>
+                                            Pemasangan
+                                        </option>
+
+                                        <option value="perbaikan"
+                                            {{ request('report') == 'perbaikan' ? 'selected' : '' }}>
+                                            Perbaikan
+                                        </option>
+
+                                        <option value="pemutusan"
+                                            {{ request('report') == 'pemutusan' ? 'selected' : '' }}>
+                                            Pemutusan
+                                        </option>
+
+                                    </select>
+                                </form>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -213,6 +258,10 @@
 
         document.getElementById('tahun').addEventListener('change', function() {
             document.getElementById('formDateLaporan').submit();
+        });
+
+        document.getElementById('report').addEventListener('change', function () {
+            document.getElementById('formReportFilter').submit();
         });
     </script>
 @endsection

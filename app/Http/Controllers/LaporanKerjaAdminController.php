@@ -69,8 +69,9 @@ class LaporanKerjaAdminController extends Controller
         // Ambil data laporan yang sudah difilter
         $laporan = $laporanQuery
             ->orderBy('tanggal_kegiatan', 'desc')
-            ->orderBy('jam_mulai', 'desc') // Menambahkan urutan berdasarkan jam_mulai secara ascending
-            ->paginate($perPage);
+            ->orderBy('jam_mulai', 'desc')
+            ->paginate($perPage)
+            ->withQueryString();
 
         // Mengambil data user
         foreach ($laporan as $lap) {
