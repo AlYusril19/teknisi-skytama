@@ -9,6 +9,7 @@ use App\Models\GajiDetailDefault;
 use App\Models\LaporanKerja;
 use App\Models\Tagihan;
 use App\Models\UserApi;
+use App\Services\NotifikasiService;
 use BarangHelper;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
@@ -23,7 +24,7 @@ class LaporanKerjaAdminController extends Controller
         $perPage = 15;
         $customers = ApiResponse::get('/api/get-customer')->json();
         // Inisialisasi query
-        $laporanQuery = LaporanKerja::query()->where('status', 'selesai');
+        $laporanQuery = LaporanKerja::query()->with('kendaraan')->where('status', 'selesai');
 
         // Cek apakah filter lembur dipilih
         if ($request->filter === 'lembur') {
@@ -97,17 +98,16 @@ class LaporanKerjaAdminController extends Controller
         $perPage = 6;
 
         // ambil laporan (SUDAH pagination)
-        $laporans = LaporanKerja::with(['teknisi', 'galeri'])
+        $laporans = LaporanKerja::with(['teknisi', 'galeri', 'kendaraan'])
             ->where('status', 'pending')
             ->orderBy('tanggal_kegiatan', 'asc')
-            ->withCount([
-                'chatLaporans as chatCount' => function ($q) {
-                    $q->where('is_read', false)
-                    ->where('user_id', '!=', session('user_id'));
-                }
-            ])
             ->paginate($perPage);
+
+        // jumlah komentar belum dibaca per laporan (per user)
+        $unreadChat = NotifikasiService::unreadPerLaporan()->pluck('jumlah', 'laporan_id');
+
         foreach ($laporans as $laporan) {
+            $laporan->chatCount = (int) ($unreadChat[$laporan->id] ?? 0);
             $laporan->transport_hari_ini = LaporanKerja::where('customer_id', $laporan->customer_id)
                 ->whereDate('tanggal_kegiatan', $laporan->tanggal_kegiatan)
                 ->where('user_id', $laporan->user_id)
@@ -123,6 +123,14 @@ class LaporanKerjaAdminController extends Controller
         $customers = collect(
             ApiResponse::get('/api/get-customer')->json()
         );
+
+        // ambil master barang 1x saja (hanya jika ada laporan yang membawa barang)
+        $adaBarang = $laporans->contains(function ($laporan) {
+            return json_decode($laporan->barang, true) || json_decode($laporan->barang_kembali, true);
+        });
+        $barangGlobal = $adaBarang
+            ? ApiResponse::get('/api/get-barang-global')->json()
+            : [];
 
         // mapping data tambahan (AMAN untuk paginator)
         foreach ($laporans as $laporan) {
@@ -140,11 +148,13 @@ class LaporanKerjaAdminController extends Controller
 
             // barang keluar & kembali
             $laporan->barangKeluarView = BarangHelper::processBarang(
-                json_decode($laporan->barang, true)
+                json_decode($laporan->barang, true),
+                $barangGlobal
             );
 
             $laporan->barangKembaliView = BarangHelper::processBarang(
-                json_decode($laporan->barang_kembali, true)
+                json_decode($laporan->barang_kembali, true),
+                $barangGlobal
             );
         }
 
@@ -206,7 +216,7 @@ class LaporanKerjaAdminController extends Controller
         $this->validateRequest($request);
         $response = ApiResponse::get('/api/get-barang');
         $barangs = $response->json();
-        $laporan = LaporanKerja::with('penagihan', 'teknisi', 'komentar')->findOrFail($id);
+        $laporan = LaporanKerja::with('penagihan', 'teknisi', 'komentar', 'kendaraan')->findOrFail($id);
         $data = $request->all();
         $barangKeluar = json_decode($laporan->barang, true);
         $barangKembali = json_decode($laporan->barang_kembali, true);
@@ -236,16 +246,23 @@ class LaporanKerjaAdminController extends Controller
             }
             // rumus biaya jarak tempuh
             if ($biaya->jarak_tempuh != null) {
+                if ($laporan->kendaraan === null) {
+                    return redirect()->back()->with('error', 'Laporan belum memilih kendaraan, biaya jarak tempuh tidak dapat dihitung');
+                }
+                $konsumsiBBM = $laporan->kendaraan->konsumsi_bbm;
+                $hargaBBM = $laporan->kendaraan->harga_bbm;
                 $jarakTempuh = $biaya->jarak_tempuh * 1.05; // toleransi 5%
                 // jika pakai mobil
-                if ($request->mobil) {
-                    $durasiTempuh = $jarakTempuh * 1.76; // hitung waktu tempuh
-                    $bbm = 667 * ($jarakTempuh * 2);
-                    $commentMobil = ' dan mobil';
-                }else {
-                    $durasiTempuh = $jarakTempuh * 1.56; // hitung waktu tempuh
-                    $bbm = 232 * ($jarakTempuh * 2); // hitung konsumsi BBM
-                }
+                // if ($request->mobil) {
+                //     $durasiTempuh = $jarakTempuh * 1.76; // hitung waktu tempuh
+                //     $bbm = 667 * ($jarakTempuh * 2);
+                //     $commentMobil = ' dan mobil';
+                // }else {
+                //     $durasiTempuh = $jarakTempuh * 1.56; // hitung waktu tempuh
+                //     $bbm = 232 * ($jarakTempuh * 2); // hitung konsumsi BBM
+                // }
+                $durasiTempuh = $jarakTempuh * 1.56; // hitung waktu tempuh
+                $bbm = ($hargaBBM / $konsumsiBBM) * ($jarakTempuh * 2); // hitung konsumsi BBM
                 $biayaDurasi = 274 * ($durasiTempuh * 2); // biaya jarak tempuh teknisi
                 $biayaJarakTempuh = $bbm + $biayaDurasi;
             }
@@ -255,7 +272,7 @@ class LaporanKerjaAdminController extends Controller
                 $biayaJarakTempuh *= $request->kendaraan;
             }
 
-            $biayaTransport = $biaya->transport;
+            // $biayaTransport = $biaya->transport;
         }
 
         $biayaStaff = GajiDetailDefault::where('teknisi_id', $laporan->user_id)->where('aktif', 1)->get();
@@ -275,7 +292,7 @@ class LaporanKerjaAdminController extends Controller
         if ($laporan->teknisi()->count() > 0) {
             $jumlahTeknisi = $laporan->teknisi()->count() + 1;
             $comment .= ' '.$jumlahTeknisi.'x';
-            $biayaTransport *= $jumlahTeknisi;
+            // $biayaTransport *= $jumlahTeknisi;
             foreach ($laporan->teknisi as $teknisi) {
                 $userTag = UserApi::getUserById($teknisi->teknisi_id);
                 $biayaStaff = GajiDetailDefault::where('teknisi_id', $userTag['id'])->where('aktif', 1)->get();
@@ -286,6 +303,8 @@ class LaporanKerjaAdminController extends Controller
                     $biayaDetails = $this->rumusGaji($itemBiaya);
                     $biayaKerja += $biayaDetails['biayaKerja'];
                     $biayaLembur += $biayaDetails['biayaLembur'];
+                    $biayaTransport = $biayaDetails['biayaTransport'];
+                    $biayaTransport *= $jumlahTeknisi;
                 }else {
                     return redirect()->back()->with('error', 'terjadi kesalahan update, harap hubungi SPV perihal input gaji');
                 }
@@ -530,6 +549,7 @@ class LaporanKerjaAdminController extends Controller
     private function rumusGaji($gaji) {
         $gajiPlus = $gaji->where('jenis', 'tambah')->sum('jumlah');
         $gajiMinus = $gaji->where('jenis', 'potong')->sum('jumlah');
+        $biayaTransport = $gaji->where('jenis', 'transport')->sum('jumlah');
         $totalGaji = $gajiPlus - $gajiMinus;
         $biayaKerja = ($totalGaji / 26 / 8);
         $biayaLembur = $biayaKerja * 2;
@@ -537,6 +557,7 @@ class LaporanKerjaAdminController extends Controller
         return [
             'biayaKerja' => $biayaKerja,
             'biayaLembur' => $biayaLembur,
+            'biayaTransport' => $biayaTransport,
         ];
     }
 }

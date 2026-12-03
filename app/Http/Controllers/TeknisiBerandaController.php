@@ -237,13 +237,20 @@ class TeknisiBerandaController extends Controller
     {
         $userId = session('user_id');
         $user = ApiResponse::get('/api/get-user/'.$userId)->json();
+        // ID Telegram: buang spasi yang ikut tersalin (mis. "12345 6789")
+        if ($request->filled('id_telegram')) {
+            $request->merge(['id_telegram' => preg_replace('/\s+/', '', (string) $request->id_telegram)]);
+        }
+
         // Validasi input form
         $request->validate([
             'name' => 'nullable|string|max:64',
             'nohp' => 'nullable|string|max:13',
             'email' => 'nullable|string|max:64',
-            'id_telegram' => 'nullable|string|max:15',
+            'id_telegram' => ['nullable', 'string', 'max:15', 'regex:/^-?[0-9]{5,14}$/'],
             'password' => 'nullable|string|min:8|confirmed',
+        ], [
+            'id_telegram.regex' => 'ID Telegram hanya berisi angka (contoh: 1234567890).',
         ]);
 
         // Ambil token dari session
@@ -259,11 +266,14 @@ class TeknisiBerandaController extends Controller
             'tanggal_lahir' => $request->tanggal_lahir ?? $user['tanggal_lahir'],
         ];
 
-        if ($request->filled('id_telegram')) {
-            $idTelegram = $request->id_telegram;
-            $rensponseTelegram = testTelegramId($idTelegram);
-            if (!$rensponseTelegram->successful()) {
-                return redirect()->back()->with('error', 'Id Telegram salah atau tidak terdaftar!');
+        // Uji ID Telegram hanya jika ID-nya baru/berubah.
+        // Sebelumnya ID lama ikut diuji ulang setiap simpan profil, dan semua jenis kegagalan
+        // (bot belum di-Start, API gudang error, dll.) dilaporkan sebagai "tidak terdaftar".
+        $idTelegramLama = trim((string) ($user['id_telegram'] ?? ''));
+        if ($request->filled('id_telegram') && $request->id_telegram !== $idTelegramLama) {
+            $cekTelegram = cekTelegramId($request->id_telegram);
+            if (!$cekTelegram['ok']) {
+                return redirect()->back()->withInput()->with('error', $cekTelegram['pesan']);
             }
         }
 

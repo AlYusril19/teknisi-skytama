@@ -35,6 +35,10 @@ return [
 
     'expire_on_close' => false,
 
+    // Logout otomatis jika tidak ada aktivitas (menit). 0 = nonaktif.
+    // Dicek server (App\Http\Middleware\IdleTimeout) dan browser (public/js/sesi-idle.js).
+    'idle_timeout' => (int) env('SESSION_IDLE_TIMEOUT', 10),
+
     /*
     |--------------------------------------------------------------------------
     | Session Encryption
@@ -126,10 +130,10 @@ return [
     |
     */
 
-    'cookie' => env(
-        'SESSION_COOKIE',
-        Str::slug(env('APP_NAME', 'laravel'), '_').'_session'
-    ),
+    // Nama cookie dibuat khusus untuk web teknisi. Sebelumnya "laravel_session" sama dengan
+    // web gudang di host yang sama, sehingga login di gudang menimpa cookie teknisi
+    // dan user teknisi ter-logout sendiri.
+    'cookie' => env('SESSION_COOKIE', 'teknisi_session'),
 
     /*
     |--------------------------------------------------------------------------

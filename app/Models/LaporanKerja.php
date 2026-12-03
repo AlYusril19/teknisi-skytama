@@ -27,6 +27,7 @@ class LaporanKerja extends Model
         'alamat_kegiatan',
         'diskon',
         'shift',
+        'kendaraan_id',
     ];
 
     public function galeri()
@@ -54,6 +55,10 @@ class LaporanKerja extends Model
     public function chatLaporans()
     {
         return $this->hasMany(ChatLaporan::class, 'laporan_id');
+    }
+    public function kendaraan()
+    {
+        return $this->belongsTo(Kendaraan::class);
     }
     protected static function boot()
     {

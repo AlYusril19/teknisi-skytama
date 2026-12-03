@@ -64,7 +64,9 @@
                             </div>
                             <div class="mb-3 col-md-6">
                                 <label class="form-label" for="id_telegram">ID Telegram</label>
-                                <input type="numeric" class="form-control" id="id_telegram" name="id_telegram" placeholder="1234567890" value="{{ old('name', $user['id_telegram'] ?? "") }}" required>
+                                <input type="text" inputmode="numeric" pattern="-?[0-9 ]{5,20}" class="form-control @error('id_telegram') is-invalid @enderror" id="id_telegram" name="id_telegram" placeholder="1234567890" value="{{ old('id_telegram', $user['id_telegram'] ?? '') }}" required>
+                                @error('id_telegram')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                <small class="form-text text-muted">Buka bot Telegram Skytama dan tekan <b>Start</b> terlebih dahulu. ID akun bisa dilihat lewat bot <b>@userinfobot</b>. Saat disimpan, sistem mengirim pesan uji ke ID ini.</small>
                             </div>
                         </div>
                         <div class="mt-4">

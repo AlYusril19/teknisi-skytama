@@ -8,9 +8,16 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
+/**
+ * Mirror user dari API gudang (id sama dengan id user di gudang).
+ * Diperbarui otomatis saat login dan saat data user diambil dari API (App\Services\UserMirror).
+ */
 class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, Notifiable;
+
+    // id mengikuti id user di API gudang, bukan auto increment lokal
+    public $incrementing = false;
 
     /**
      * The attributes that are mass assignable.
@@ -18,9 +25,17 @@ class User extends Authenticatable
      * @var array<int, string>
      */
     protected $fillable = [
+        'id',
         'name',
         'email',
         'password',
+        'role',
+        'status',
+        'photo',
+        'nohp',
+        'id_telegram',
+        'last_login_at',
+        'synced_at',
     ];
 
     /**
@@ -40,6 +55,24 @@ class User extends Authenticatable
      */
     protected $casts = [
         'email_verified_at' => 'datetime',
+        'last_login_at' => 'datetime',
+        'synced_at' => 'datetime',
         'password' => 'hashed',
     ];
+
+    /** Bentuk data sama seperti respons /api/get-user/{id} dari gudang. */
+    public function toApiArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'email' => $this->email,
+            'role' => $this->role,
+            'status' => $this->status,
+            'photo' => $this->photo,
+            'nohp' => $this->nohp,
+            'id_telegram' => $this->id_telegram,
+            'mirror' => true,
+        ];
+    }
 }

@@ -25,9 +25,6 @@
                             <select name="jenis" id="jenis" class="form-control">
                                 <option value="tambah">Tambah</option>
                                 <option value="potong">Potong</option>
-                                {{-- @foreach($allowedRoleUser as $role)
-                                    <option value="{{ $role }}">{{ $role }}</option>
-                                @endforeach --}}
                             </select>
                         </div>
                     </div>

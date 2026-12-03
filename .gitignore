@@ -17,3 +17,7 @@ yarn-error.log
 /.fleet
 /.idea
 /.vscode
+
+# hasil analisis graphify yang khusus mesin lokal
+/graphify-out/cache
+/graphify-out/.graphify_*

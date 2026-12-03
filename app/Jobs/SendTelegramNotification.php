@@ -15,14 +15,17 @@ class SendTelegramNotification implements ShouldQueue
 
     protected $type;
     protected $data;
-    
+    protected $token;
+
     /**
      * Create a new job instance.
+     * $token opsional: token API pengirim. Jika kosong memakai token di session (perilaku lama).
      */
-    public function __construct($type, $data)
+    public function __construct($type, $data, $token = null)
     {
         $this->type = $type;
         $this->data = $data;
+        $this->token = $token;
     }
 
     /**
@@ -31,9 +34,9 @@ class SendTelegramNotification implements ShouldQueue
     public function handle(): void
     {
         if ($this->type == 'message') {
-            ApiResponse::post('/api/send-message', $this->data);
+            ApiResponse::post('/api/send-message', $this->data, $this->token);
         } elseif ($this->type == 'photo') {
-            ApiResponse::post('/api/send-photo', $this->data);
+            ApiResponse::post('/api/send-photo', $this->data, $this->token);
         }
     }
 }

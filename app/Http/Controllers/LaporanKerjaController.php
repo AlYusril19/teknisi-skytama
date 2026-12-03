@@ -8,6 +8,8 @@ use App\Models\Galeri;
 use App\Models\LaporanKerja;
 use App\Models\Teknisi;
 use App\Models\UserApi;
+use App\Models\Kendaraan;
+use App\Services\NotifikasiService;
 use BarangHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -26,7 +28,7 @@ class LaporanKerjaController extends Controller
         $perPage = 15;
 
         // Query utama untuk laporan kerja
-        $laporanQuery = LaporanKerja::with('teknisi')
+        $laporanQuery = LaporanKerja::with('teknisi','kendaraan')
             ->where(function ($query) use ($userId) {
                 $query->whereHas('teknisi', function ($query) use ($userId) {
                     $query->where('teknisi_id', $userId);
@@ -52,15 +54,15 @@ class LaporanKerjaController extends Controller
         // Ambil data laporan
         $laporan = $laporanQuery->paginate($perPage);;
 
+        // jumlah komentar belum dibaca per laporan (per user), satu query untuk semua laporan
+        $unreadChat = NotifikasiService::unreadPerLaporan()->pluck('jumlah', 'laporan_id');
+
         // Map data teknisi ke laporan
         foreach ($laporan as $lap) {
             $lap->support = getTeknisi($lap);
             $lap->supportHelper = getHelper($lap);
             $lap->mitra = collect($customers)->firstWhere('id', $lap->customer_id);
-            $lap->chatCount = ChatLaporan::where('is_read', false)
-                ->where('user_id', '!=', session('user_id'))
-                ->where('laporan_id', '=', $lap->id)
-                ->count();
+            $lap->chatCount = (int) ($unreadChat[$lap->id] ?? 0);
         }
 
         return view('teknisi.laporan_kerja_index', [
@@ -127,13 +129,15 @@ class LaporanKerjaController extends Controller
         $customers = ApiResponse::get('/api/get-customer')->json();
         $teknisi = ApiResponse::get('/api/get-teknisi/'.$userId)->json();
         $helper = ApiResponse::get('/api/get-helper/'.$userId)->json();
+        $kendaraans = Kendaraan::latest()->get();
 
         return view('teknisi.laporan_kerja_create', compact([
             'barangs', 
             'customers', 
             'barangsKembali',
             'teknisi',
-            'helper'
+            'helper',
+            'kendaraans'
         ]));
     }
 
@@ -222,6 +226,7 @@ class LaporanKerjaController extends Controller
                     'barang' => json_encode($barangKeluar), // Simpan data barang sebagai JSON
                     'barang_kembali' => json_encode($barangKembali), // Simpan data barang sebagai JSON
                     'status' => $request->status,
+                    'kendaraan_id' => $request->kendaraan_id,
                 ];
 
         // Simpan laporan kerja di database web baru
@@ -311,7 +316,8 @@ class LaporanKerjaController extends Controller
     public function edit(string $id)
     {
         $userId = session('user_id');
-        $laporan = LaporanKerja::with('teknisi')->findOrFail($id);
+        $kendaraans = Kendaraan::latest()->get();
+        $laporan = LaporanKerja::with('teknisi','kendaraan')->findOrFail($id);
 
         // validasi status laporan
         if ($laporan->status === 'selesai' || $laporan->status === 'pending') {
@@ -349,7 +355,8 @@ class LaporanKerjaController extends Controller
             'teknisi',
             'existingTeknisi',
             'helper',
-            'existingHelper'
+            'existingHelper',
+            'kendaraans',
         ]));
     }
 
@@ -424,6 +431,7 @@ class LaporanKerjaController extends Controller
                     'barang_kembali' => json_encode($barangKembali), // Simpan data barang sebagai JSON
                     'customer_id' => $customerId,
                     'status' => $request->status,
+                    'kendaraan_id' => $request->kendaraan_id,
                 ];
         // 
 
@@ -521,6 +529,7 @@ class LaporanKerjaController extends Controller
             'customer_id' => 'nullable',
             'fotos' => 'nullable', // Bisa kosong
             'fotos.*' => 'image|mimes:jpeg,png,jpg,gif,svg|max:5120', // Validasi untuk setiap file dalam array 'fotos'
+            'kendaraan_id' => 'nullable',
         ]);
     }
 }

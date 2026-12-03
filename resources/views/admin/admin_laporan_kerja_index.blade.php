@@ -69,6 +69,19 @@
                                 @foreach ($data->supportHelper as $helper)
                                     <p class="mb-0 text-primary">&commat;{{ $helper['name'] }} ~ <small>Helper</small></p>
                                 @endforeach
+                                @if ($data->kendaraan)
+                                    @if ($data->kendaraan->jenis === 'Mobil')
+                                    <br>
+                                    <h4 class="d-inline-block me-1">🚗</h4><small>{{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}</small>
+                                    @endif
+                                    @if ($data->kendaraan->jenis === 'Motor')
+                                    <br>
+                                    <h4 class="d-inline-block me-1">🛵</h4><small>{{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}</small>
+                                    @else
+                                    <br>
+                                    <h4 class="d-inline-block me-1">🚲</h4><small>{{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}</small>
+                                    @endif
+                                @endif
                                 @if ($data->diskon != null)
                                     <div class="badge bg-danger rounded-pill ms-auto">{{ $data->diskon }}% Off</div>
                                 @endif

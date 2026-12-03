@@ -57,6 +57,17 @@
               <h6 class="mb-0 mt-3">Keterangan Kegiatan :</h6>
               <p class="mb-2 pb-1">
                 {!! nl2br(e($laporan->keterangan_kegiatan ?? '-')) !!}
+                @if ($laporan->kendaraan)
+                  @if ($laporan->kendaraan->jenis === 'Mobil')
+                  <h4 class="d-inline-block me-1">🚗</h4><small>{{ $laporan->kendaraan->jenis }} {{ $laporan->kendaraan->nama }}</small>
+                  @endif
+                  @if ($laporan->kendaraan->jenis === 'Motor')
+                  <h4 class="d-inline-block me-1">🛵</h4><small>{{ $laporan->kendaraan->jenis }} {{ $laporan->kendaraan->nama }}</small>
+                  @else
+                  <h4 class="d-inline-block me-1">🚲</h4><small>{{ $laporan->kendaraan->jenis }} {{ $laporan->kendaraan->nama }}</small>
+                  @endif
+                  <br>
+                @endif
               </p>
 
               {{-- barang keluar --}}
@@ -114,12 +125,26 @@
                 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                   {{-- Foto dokumentasi --}}
                   <div class="d-flex flex-wrap gap-2 mb-2" style="flex: 1 1;">
-                    @if ($laporan)
-                      @foreach ($laporan->galeri as $foto)
-                        <div class="avatar avatar-sm" style="cursor: pointer;" data-bs-toggle="tooltip" data-popup="tooltip-custom" data-bs-placement="top" aria-label="Dokumentasi" data-bs-original-title="Dokumentasi" onclick="openImageModal('{{ asset('storage/' . $foto->file_path) }}')">
-                          <img src="{{ asset('storage/' . $foto->file_path) }}" alt="Dokumentasi">
+                    @php $maxFoto = 3; @endphp
+                    @foreach ($laporan->galeri as $foto)
+                      @php $fotoUrl = asset('storage/' . $foto->file_path); @endphp
+                      @if ($loop->index < $maxFoto)
+                        <div class="avatar avatar-sm" style="cursor: pointer;" title="Dokumentasi" onclick="openImageModal('{{ $fotoUrl }}')">
+                          <img src="{{ $fotoUrl }}" alt="Dokumentasi" loading="lazy" decoding="async">
                         </div>
-                      @endforeach
+                      @else
+                        {{-- foto tambahan baru diunduh setelah tombol "Lihat semua" diklik --}}
+                        <div class="avatar avatar-sm d-none foto-extra" style="cursor: pointer;" title="Dokumentasi" onclick="openImageModal('{{ $fotoUrl }}')">
+                          <img data-src="{{ $fotoUrl }}" alt="Dokumentasi" decoding="async">
+                        </div>
+                      @endif
+                    @endforeach
+                    @if ($laporan->galeri->count() > $maxFoto)
+                      <button type="button" class="btn btn-sm btn-outline-secondary btn-foto-toggle align-self-center"
+                        data-label-more="+{{ $laporan->galeri->count() - $maxFoto }} foto"
+                        onclick="toggleFotoExtra(this)">
+                        +{{ $laporan->galeri->count() - $maxFoto }} foto
+                      </button>
                     @endif
                   </div>
 
@@ -166,14 +191,13 @@
                       <button type="submit" name="status" value="reject" class="btn badge bg-label-danger">Reject</button>
 
                       <button type="button" class="btn badge bg-label-primary"
-                        data-bs-toggle="modal"
-                        data-bs-target="#commentModal-{{ $laporan->id }}">
-                        <span data-laporan-id="{{ $laporan->id }}">
+                        data-chat-laporan="{{ $laporan->id }}">
+                        <span class="d-flex align-items-center" data-laporan-id="{{ $laporan->id }}">
                           <i class="bx bx-comment-detail me-1"></i>
                           Comment
-                          <span class="notif-chat badge bg-danger"
-                            style="display:none">
-                            {{ $laporan->chatCount }}
+                          <span class="notif-chat badge rounded-pill bg-danger ms-1"
+                            style="{{ $laporan->chatCount > 0 ? '' : 'display:none' }}">
+                            {{ $laporan->chatCount ?: '' }}
                           </span>
                         </span>
                       </button>
@@ -182,19 +206,6 @@
                 </div>
               </div>
             </form>
-          </div>
-        </div>
-
-        {{-- MODAL KOMENTAR --}}
-        <div class="modal fade" id="commentModal-{{ $laporan->id }}" tabindex="-1">
-          <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-              <div class="modal-body">
-                <div id="list-komentar-{{ $laporan->id }}"></div>
-                <textarea id="inputKomentar-{{ $laporan->id }}" class="form-control mt-2"></textarea>
-                <button class="btn btn-primary mt-2" onclick="kirimKomentar({{ $laporan->id }})">Kirim</button>
-              </div>
-            </div>
           </div>
         </div>
       @endforeach
@@ -240,123 +251,28 @@
         var imageModal = new bootstrap.Modal(document.getElementById('imageModal'));
         imageModal.show();
     }
+
+    // Tampilkan / sembunyikan foto ke-4 dan seterusnya dalam satu laporan
+    function toggleFotoExtra(button) {
+        const container = button.parentElement;
+        const extras = container.querySelectorAll('.foto-extra');
+        const showing = button.dataset.showing === '1';
+
+        extras.forEach(function (el) {
+            const img = el.querySelector('img[data-src]');
+            if (img) { // unduh gambar hanya saat pertama kali ditampilkan
+                img.src = img.dataset.src;
+                img.removeAttribute('data-src');
+            }
+            el.classList.toggle('d-none', showing);
+        });
+
+        button.dataset.showing = showing ? '0' : '1';
+        button.textContent = showing ? button.dataset.labelMore : 'Sembunyikan';
+    }
 </script>
 
-{{-- script komentar laporan --}}
-<script>
-let komentarIntervals = {};
-
-// ambil komentar
-function fetchKomentar(laporanId) {
-  const list = document.getElementById(`list-komentar-${laporanId}`);
-  if (!list) return;
-
-  fetch(`/chat-laporan/${laporanId}/fetch`)
-    .then(res => res.json())
-    .then(data => {
-      list.innerHTML = '';
-
-      if (!data.length) {
-        list.innerHTML = '<div class="text-muted">Belum ada komentar.</div>';
-        return;
-      }
-
-      data.forEach(komentar => {
-        const div = document.createElement('div');
-        const isiKomentar = komentar.komentar.replace(/\n/g, '<br>');
-
-        div.className = komentar.is_me ? 'text-end mb-2' : 'text-start mb-2';
-        div.innerHTML = `
-          <div class="p-2 rounded ${komentar.is_me ? 'bg-primary text-white' : 'bg-light'}">
-            <strong>${komentar.name}</strong><br/>
-            <div>${isiKomentar}</div>
-            <small>${komentar.created_at}</small>
-          </div>
-        `;
-        list.appendChild(div);
-      });
-
-      list.scrollTop = list.scrollHeight;
-    });
-}
-
-// kirim komentar
-function kirimKomentar(laporanId) {
-  const input = document.getElementById(`inputKomentar-${laporanId}`);
-  if (!input) return;
-
-  const komentar = input.value.trim();
-  if (!komentar) return;
-
-  fetch('/chat-laporan', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-CSRF-TOKEN': '{{ csrf_token() }}'
-    },
-    body: JSON.stringify({
-      laporan_id: laporanId,
-      komentar: komentar
-    })
-  })
-  .then(res => res.json())
-  .then(() => {
-    input.value = '';
-    fetchKomentar(laporanId);
-  });
-}
-
-// modal dibuka → fetch + polling
-document.addEventListener('shown.bs.modal', function (event) {
-  const modal = event.target;
-  if (!modal.id.startsWith('commentModal-')) return;
-
-  const laporanId = modal.id.replace('commentModal-', '');
-  fetchKomentar(laporanId);
-
-  komentarIntervals[laporanId] = setInterval(() => {
-    fetchKomentar(laporanId);
-  }, 5000);
-});
-
-// modal ditutup → stop polling
-document.addEventListener('hidden.bs.modal', function (event) {
-  const modal = event.target;
-  if (!modal.id.startsWith('commentModal-')) return;
-
-  const laporanId = modal.id.replace('commentModal-', '');
-  clearInterval(komentarIntervals[laporanId]);
-});
-</script>
-
-
-{{-- script count komentar --}}
-<script>
-function updateChatBadges() {
-  fetch('/chat-laporan/show')
-    .then(res => res.json())
-    .then(data => {
-      document.querySelectorAll('[data-laporan-id]').forEach(el => {
-        const laporanId = el.dataset.laporanId;
-        const badge = el.querySelector('.notif-chat');
-        if (!badge) return;
-
-        const count = Number(data[laporanId] ?? 0);
-
-        if (count > 0) {
-          badge.textContent = count;
-          badge.style.display = 'inline-block';
-        } else {
-          badge.textContent = '';
-          badge.style.display = 'none';
-        }
-      });
-    });
-}
-
-setInterval(updateChatBadges, 5000);
-updateChatBadges();
-</script>
+{{-- komentar laporan: modal live chat & badge di-handle global oleh layouts/partials/chat_laporan --}}
 
  {{-- Script Transport Exist Mitra --}}
 {{-- <script>

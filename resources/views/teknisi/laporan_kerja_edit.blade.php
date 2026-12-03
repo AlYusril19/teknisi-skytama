@@ -171,6 +171,19 @@
                             <input type="text" class="form-control" id="alamat_kegiatan" name="alamat_kegiatan" value="{{ $laporan->alamat_kegiatan }}" required>
                         </div>
                     </div>
+                    <div class="row mb-3" id="kendaraan">
+                        <label class="col-sm-2 col-form-label" for="kendaraan">Kendaraan</label>
+                        <div class="col-sm-10">
+                            <select name="kendaraan_id" id="kendaraan_id" class="form-control">
+                                <option value="">Pilih Kendaraan</option>
+                                @foreach($kendaraans as $kendaraan)
+                                    <option value="{{ $kendaraan['id'] }}" {{ $laporan->kendaraan_id == $kendaraan['id'] ? 'selected' : '' }}>
+                                        {{ $kendaraan['nama'] }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
 
                     <div class="row mb-3">
                         <label class="col-sm-2 col-form-label" for="teknisi">Tag Teknisi</label>

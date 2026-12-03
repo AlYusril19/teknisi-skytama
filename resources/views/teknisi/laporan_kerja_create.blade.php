@@ -170,6 +170,17 @@
                             <input type="text" class="form-control" id="alamat_kegiatan" name="alamat_kegiatan" required>
                         </div>
                     </div>
+                    <div class="row mb-3" id="kendaraan_input" style="display: none;">
+                        <label class="col-sm-2 col-form-label" for="kendaraan">Kendaraan</label>
+                        <div class="col-sm-10">
+                            <select name="kendaraan_id" id="kendaraan_id" class="form-control">
+                                <option value="">Pilih Kendaraan</option>
+                                @foreach($kendaraans as $kendaraan)
+                                    <option value="{{ $kendaraan['id'] }}">{{ $kendaraan['nama'] }} <small>({{ $kendaraan['jenis'] }})</small></option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
 
                     @if (session('user_role') !== 'magang')
                         <div class="row mb-3">
@@ -571,6 +582,19 @@
             customerInput.style.display = '';
         } else {
             customerInput.style.display = 'none';
+        }
+    });
+</script>
+<script>
+    document.getElementById('jenis_kegiatan').addEventListener('change', function() {
+        var kegiatan = this.value;
+        var kendaraanInput = document.getElementById('kendaraan_input');
+        
+        // Tampilkan input customer jika kegiatan adalah mitra
+        if (kegiatan === 'mitra') {
+            kendaraanInput.style.display = '';
+        } else {
+            kendaraanInput.style.display = 'none';
         }
     });
 </script>

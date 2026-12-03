@@ -1,0 +1,304 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\ChatLaporan;
+use App\Models\ChatLaporanRead;
+use App\Models\LaporanKerja;
+use App\Models\Pembayaran;
+use App\Models\UserApi;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Logika bersama untuk komentar laporan (akses, status baca per user)
+ * dan isi lonceng notifikasi di navbar.
+ */
+class NotifikasiService
+{
+    /** Waktu mulai pelacakan baca per user (migrasi chat_laporan_reads). */
+    public const PER_USER_SEJAK = '2026-12-03 00:00:00';
+
+    public static function isAdmin(?string $role = null): bool
+    {
+        return in_array($role ?? session('user_role'), ['admin', 'superadmin'], true);
+    }
+
+    /**
+     * Query laporan yang boleh dilihat & dikomentari user yang sedang login.
+     * - admin/superadmin : semua laporan
+     * - staff/magang     : laporan miliknya atau yang men-tag dirinya
+     * - mitra            : laporan milik customer yang terhubung ke mitra tersebut
+     */
+    public static function laporanTerlihat(?int $userId = null, ?string $role = null): Builder
+    {
+        $userId = $userId ?? session('user_id');
+        $role = $role ?? session('user_role');
+
+        $query = LaporanKerja::query();
+
+        if (self::isAdmin($role)) {
+            return $query;
+        }
+
+        if ($role === 'mitra') {
+            return $query->whereIn('customer_id', getCustomerId($userId)->all());
+        }
+
+        return $query->where(function ($q) use ($userId) {
+            $q->where('user_id', $userId)
+                ->orWhereHas('teknisi', fn ($t) => $t->where('teknisi_id', $userId));
+        });
+    }
+
+    public static function bolehAkses(LaporanKerja $laporan): bool
+    {
+        return self::laporanTerlihat()->whereKey($laporan->id)->exists();
+    }
+
+    /**
+     * User yang terkait dengan laporan dan bisa di-@mention:
+     * pembuat laporan, teknisi & helper yang di-tag, serta siapa pun yang sudah ikut berkomentar.
+     *
+     * @return array<int, array{id:int, name:string, label:string}>
+     */
+    public static function peserta(LaporanKerja $laporan): array
+    {
+        $label = [];
+        $label[(int) $laporan->user_id] = 'Pembuat laporan';
+
+        foreach ($laporan->teknisi()->get() as $tag) {
+            $label[(int) $tag->teknisi_id] ??= $tag->helper ? 'Helper' : 'Teknisi';
+        }
+
+        $komentator = $laporan->komentar()->distinct()->pluck('user_id');
+        foreach ($komentator as $id) {
+            $label[(int) $id] ??= 'Ikut berdiskusi';
+        }
+
+        $hasil = [];
+        foreach ($label as $id => $peran) {
+            $user = UserApi::getUserById($id);
+            if (empty($user['name'])) {
+                continue;
+            }
+            $hasil[] = [
+                'id' => $id,
+                'name' => $user['name'],
+                'label' => $peran,
+                'photo' => ! empty($user['photo']) ? config('api.base_url') . '/storage/' . $user['photo'] : null,
+            ];
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Komentar dari orang lain yang belum dibaca user ini, dikelompokkan per laporan.
+     * User yang belum pernah membuka chat suatu laporan memakai penanda lama (is_read)
+     * agar komentar lama tidak tiba-tiba muncul sebagai notifikasi.
+     *
+     * @return \Illuminate\Support\Collection<int, object{laporan_id:int, jumlah:int, last_id:int}>
+     */
+    public static function unreadPerLaporan(?int $userId = null, ?string $role = null)
+    {
+        $userId = $userId ?? session('user_id');
+
+        $laporanIds = self::laporanTerlihat($userId, $role)->select('id');
+
+        return ChatLaporan::query()
+            ->from('chat_laporan as c')
+            ->leftJoin('chat_laporan_reads as r', function ($join) use ($userId) {
+                $join->on('r.laporan_id', '=', 'c.laporan_id')
+                    ->where('r.user_id', '=', $userId);
+            })
+            ->where('c.user_id', '!=', $userId)
+            ->whereIn('c.laporan_id', $laporanIds)
+            ->where(function ($q) {
+                $q->where(function ($sudahPernahBaca) {
+                    $sudahPernahBaca->whereNotNull('r.id')
+                        ->whereColumn('c.id', '>', 'r.last_read_id');
+                })->orWhere(function ($belumPernahBaca) {
+                    // komentar lama: pakai penanda global is_read,
+                    // komentar sejak pelacakan per user aktif: tetap dihitung belum dibaca
+                    $belumPernahBaca->whereNull('r.id')
+                        ->where(function ($q) {
+                            $q->where('c.is_read', false)
+                                ->orWhere('c.created_at', '>=', self::PER_USER_SEJAK);
+                        });
+                });
+            })
+            ->groupBy('c.laporan_id')
+            ->select('c.laporan_id', DB::raw('COUNT(*) as jumlah'), DB::raw('MAX(c.id) as last_id'))
+            ->selectRaw(
+                'MAX(CASE WHEN c.mentions IS NOT NULL AND JSON_CONTAINS(c.mentions, ?) THEN 1 ELSE 0 END) as mentioned',
+                [json_encode((int) $userId)]
+            )
+            ->orderByDesc('last_id')
+            ->get();
+    }
+
+    /** Tandai semua komentar sampai $lastId sudah dibaca oleh user ini. */
+    public static function tandaiDibaca(int $laporanId, int $lastId, ?int $userId = null): void
+    {
+        $userId = $userId ?? session('user_id');
+
+        $read = ChatLaporanRead::firstOrNew(['laporan_id' => $laporanId, 'user_id' => $userId]);
+        if ($lastId > (int) $read->last_read_id) {
+            $read->last_read_id = $lastId;
+            $read->save();
+        } elseif (! $read->exists) {
+            $read->save();
+        }
+
+        // tetap isi kolom lama agar fitur yang masih membaca is_read tidak berubah perilakunya
+        ChatLaporan::where('laporan_id', $laporanId)
+            ->where('user_id', '!=', $userId)
+            ->where('id', '<=', $lastId)
+            ->where('is_read', false)
+            ->update(['is_read' => true]);
+    }
+
+    /**
+     * Kirim notifikasi Telegram ke user yang di-@mention.
+     * Dikirim setelah response selesai (dispatchAfterResponse) dan dibungkus try/catch,
+     * sehingga kegagalan Telegram/API tidak pernah menggagalkan penyimpanan komentar.
+     */
+    public static function kirimTelegramMention(LaporanKerja $laporan, ChatLaporan $komentar, array $userIds): void
+    {
+        if (empty($userIds)) {
+            return;
+        }
+
+        try {
+            $pengirim = UserApi::getUserById($komentar->user_id)['name'] ?? 'Seseorang';
+            $esc = fn ($s) => htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $tanggal = $laporan->tanggal_kegiatan
+                ? \Carbon\Carbon::parse($laporan->tanggal_kegiatan)->translatedFormat('d M Y')
+                : '-';
+            $token = session('api_token');
+
+            foreach (array_unique($userIds) as $userId) {
+                $user = UserApi::getUserById($userId);
+                $chatId = $user['id_telegram'] ?? null;
+                if (! $chatId) {
+                    continue;
+                }
+
+                $halaman = self::isAdmin($user['role'] ?? null)
+                    ? route('laporan-admin.create')
+                    : (in_array($user['role'] ?? null, ['staff', 'magang'], true) ? route('laporan.index') : url('/'));
+
+                $pesan = "💬 <b>Anda disebut dalam komentar laporan</b>\n"
+                    . 'Dari: <b>' . $esc($pengirim) . "</b>\n"
+                    . 'Laporan: ' . $esc(self::judulLaporan($laporan)) . ' (' . $esc($tanggal) . ")\n\n"
+                    . '<i>' . $esc(Str::limit($komentar->isi, 500)) . "</i>\n\n"
+                    . 'Buka: ' . $esc($halaman);
+
+                \App\Jobs\SendTelegramNotification::dispatchAfterResponse('message', [
+                    'message' => $pesan,
+                    'chat_id' => $chatId,
+                ], $token);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Gagal kirim Telegram mention: ' . $e->getMessage());
+        }
+    }
+
+    public static function judulLaporan(LaporanKerja $laporan): string
+    {
+        $judul = trim(($laporan->jenis_kegiatan ?? 'Laporan') . ' #' . $laporan->id);
+
+        return Str::limit($judul, 60);
+    }
+
+    /** Data lengkap untuk dropdown lonceng. */
+    public static function ringkasan(): array
+    {
+        $userId = session('user_id');
+        $role = session('user_role');
+        $items = [];
+
+        $unread = self::unreadPerLaporan($userId, $role);
+        $perLaporan = $unread->pluck('jumlah', 'laporan_id')->map(fn ($n) => (int) $n);
+
+        if ($unread->isNotEmpty()) {
+            $top = $unread->take(10);
+            $lastMessages = ChatLaporan::whereIn('id', $top->pluck('last_id'))->get()->keyBy('id');
+            $laporans = LaporanKerja::whereIn('id', $top->pluck('laporan_id'))->get()->keyBy('id');
+
+            foreach ($top as $row) {
+                $pesan = $lastMessages->get($row->last_id);
+                $laporan = $laporans->get($row->laporan_id);
+                if (! $pesan || ! $laporan) {
+                    continue;
+                }
+                $pengirim = UserApi::getUserById($pesan->user_id);
+
+                $disebut = (bool) $row->mentioned;
+
+                $items[] = [
+                    'type' => 'chat',
+                    'icon' => $disebut ? 'bx-at' : 'bx-message-rounded-dots',
+                    'color' => $disebut ? 'info' : 'primary',
+                    'mentioned' => $disebut,
+                    'laporan_id' => $laporan->id,
+                    'title' => ($disebut ? 'Anda disebut · ' : '') . self::judulLaporan($laporan),
+                    'text' => ($pengirim['name'] ?? 'Unknown') . ': ' . Str::limit($pesan->isi, 70),
+                    'count' => (int) $row->jumlah,
+                    'time' => $pesan->created_at?->diffForHumans(),
+                    'timestamp' => $pesan->created_at?->timestamp,
+                ];
+            }
+        }
+
+        if (self::isAdmin($role)) {
+            $pending = LaporanKerja::where('status', 'pending')->count();
+            if ($pending > 0) {
+                $items[] = [
+                    'type' => 'link',
+                    'icon' => 'bx-time-five',
+                    'color' => 'warning',
+                    'title' => 'Laporan menunggu persetujuan',
+                    'text' => $pending . ' laporan berstatus pending',
+                    'count' => $pending,
+                    'url' => route('laporan-admin.create'),
+                ];
+            }
+
+            $pembayaran = Pembayaran::where('status', 'pending')->count();
+            if ($pembayaran > 0) {
+                $items[] = [
+                    'type' => 'link',
+                    'icon' => 'bx-credit-card',
+                    'color' => 'success',
+                    'title' => 'Pembayaran perlu dikonfirmasi',
+                    'text' => $pembayaran . ' pembayaran berstatus pending',
+                    'count' => $pembayaran,
+                    'url' => route('pembayaran-admin.index'),
+                ];
+            }
+        } elseif (in_array($role, ['staff', 'magang'], true)) {
+            $reject = LaporanKerja::where('user_id', $userId)->where('status', 'reject')->count();
+            if ($reject > 0) {
+                $items[] = [
+                    'type' => 'link',
+                    'icon' => 'bx-error-circle',
+                    'color' => 'danger',
+                    'title' => 'Laporan ditolak',
+                    'text' => $reject . ' laporan perlu diperbaiki',
+                    'count' => $reject,
+                    'url' => route('laporan.index'),
+                ];
+            }
+        }
+
+        return [
+            'total' => (int) $perLaporan->sum() + collect($items)->where('type', 'link')->sum('count'),
+            'chat_total' => (int) $perLaporan->sum(),
+            'per_laporan' => $perLaporan,
+            'items' => $items,
+        ];
+    }
+}

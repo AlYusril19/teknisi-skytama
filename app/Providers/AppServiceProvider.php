@@ -21,23 +21,27 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        // View::composer('layouts.app_sneat', function ($view) {
-        view()->composer('*', function ($view) {
-            $userId = session('user_id');
-            $user = ApiResponse::get('/api/get-user/'.$userId)->json();
-            $userName = session('user_name'); // Ambil nama user dari session
-            $userRole = session('user_role'); // Ambil nama user dari session
-            $userPhoto = $user['photo'] ?? null;
-            $idTelegram = $user['id_telegram'] ?? null;
-            // informasi pembayaran pending pelanggan
-            $pembayaran = Pembayaran::where('status', 'pending')->count();
-            $view->with([
-                'userName' => $userName,
-                'userRole' => $userRole,
-                'userProfil' => $userPhoto,
-                'idTele' => $idTelegram,
-                'pembayaranCount' => $pembayaran
-            ]);
+        // Composer '*' dijalankan untuk SETIAP view (layout, partial, pagination, include...).
+        // Data dihitung sekali per request lalu dipakai ulang, supaya tidak ada
+        // puluhan request ke API /api/get-user dan query pembayaran dalam satu halaman.
+        $shared = null;
+
+        view()->composer('*', function ($view) use (&$shared) {
+            if ($shared === null) {
+                $userId = session('user_id');
+                $user = $userId ? (ApiResponse::get('/api/get-user/'.$userId)->json() ?? []) : [];
+
+                $shared = [
+                    'userName' => session('user_name'),
+                    'userRole' => session('user_role'),
+                    'userProfil' => $user['photo'] ?? null,
+                    'idTele' => $user['id_telegram'] ?? null,
+                    // informasi pembayaran pending pelanggan
+                    'pembayaranCount' => $userId ? Pembayaran::where('status', 'pending')->count() : 0,
+                ];
+            }
+
+            $view->with($shared);
         });
     }
 }

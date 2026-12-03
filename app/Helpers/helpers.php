@@ -77,11 +77,16 @@ class BarangHelper
         return $barangKembaliView;  
     }
 
-    public static function processBarang($barangList)  
-    {  
-        $result = [];  
+    // $barangs opsional: kirim hasil /api/get-barang-global yang sudah diambil
+    // agar tidak request ulang ke API untuk setiap laporan dalam satu halaman
+    public static function processBarang($barangList, $barangs = null)
+    {
+        $result = [];
+        if (!$barangList) {
+            return $result;
+        }
         // Ambil data barang dari web lama via API
-        $barangs = ApiResponse::get('/api/get-barang-global')->json();
+        $barangs = $barangs ?? ApiResponse::get('/api/get-barang-global')->json();
         if ($barangList) {
             foreach ($barangList as $barang) {  
                 // Cari data barang berdasarkan ID di array $barangs  
@@ -215,6 +220,52 @@ function sendPhotoAdmin($photoUrl, $caption = null){
             'caption' => $caption,
         ]);
     }
+}
+
+/**
+ * Cek ID Telegram dengan mengirim pesan uji lewat API gudang.
+ * Mengembalikan ['ok' => bool, 'pesan' => string] dengan alasan yang jelas,
+ * bukan sekadar "tidak terdaftar" untuk semua jenis kegagalan.
+ */
+function cekTelegramId($chatId)
+{
+    try {
+        $response = testTelegramId($chatId, "✅ ID Telegram berhasil terhubung dengan aplikasi Laporan Teknisi Skytama.\nNotifikasi laporan akan dikirim ke akun ini.");
+    } catch (\Throwable $e) {
+        return ['ok' => false, 'pesan' => 'Server notifikasi tidak dapat dihubungi. Coba lagi beberapa saat.'];
+    }
+
+    if ($response->successful()) {
+        return ['ok' => true, 'pesan' => 'ID Telegram terverifikasi.'];
+    }
+
+    // 400 = Telegram menolak; alasan aslinya ada di field "error" dari API gudang
+    $alasan = (string) ($response->json('error') ?? '');
+    $kecil = strtolower($alasan);
+
+    if ($response->status() === 401) {
+        $pesan = 'Sesi login ke server notifikasi tidak valid. Silakan logout lalu login kembali.';
+    } elseif ($response->status() !== 400) {
+        $pesan = 'Server notifikasi sedang bermasalah (HTTP ' . $response->status() . '). Coba lagi beberapa saat.';
+    } elseif (str_contains($kecil, 'chat not found')) {
+        $pesan = 'ID Telegram tidak ditemukan oleh bot. Pastikan ID benar dan Anda sudah membuka bot Skytama lalu menekan Start.';
+    } elseif (str_contains($kecil, 'blocked by the user')) {
+        $pesan = 'Bot Skytama diblokir di akun Telegram ini. Buka blokir bot lalu simpan lagi.';
+    } elseif (str_contains($kecil, "can't initiate") || str_contains($kecil, 'forbidden')) {
+        $pesan = 'Bot Skytama belum bisa mengirim pesan ke akun ini. Buka bot Skytama di Telegram, tekan Start, lalu simpan lagi.';
+    } elseif ($kecil === 'not found' || str_contains($kecil, 'unauthorized')) {
+        $pesan = 'Token bot Telegram di server belum diatur dengan benar. Hubungi admin.';
+    } else {
+        $pesan = 'Telegram menolak ID ini' . ($alasan !== '' ? ': ' . $alasan : '.');
+    }
+
+    \Illuminate\Support\Facades\Log::info('Cek ID Telegram gagal', [
+        'user_id' => session('user_id'),
+        'status' => $response->status(),
+        'alasan' => $alasan,
+    ]);
+
+    return ['ok' => false, 'pesan' => $pesan];
 }
 
 function testTelegramId($chatId, $message = 'Testing message Skytama')

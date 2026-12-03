@@ -2,187 +2,165 @@
 
 namespace App\Http\Controllers;
 
-use ApiResponse;
 use App\Models\ChatLaporan;
 use App\Models\LaporanKerja;
 use App\Models\UserApi;
+use App\Services\NotifikasiService;
 use Illuminate\Http\Request;
 
 class ChatLaporanController extends Controller
 {
     /**
-     * Display a listing of the resource.
+     * Ambil komentar sebuah laporan.
+     * ?after={id} hanya mengembalikan komentar yang lebih baru (dipakai polling),
+     * sehingga tiap polling tidak mengirim ulang seluruh riwayat.
      */
-    public function index()
+    public function fetch(Request $request, LaporanKerja $laporan)
     {
-        //
+        abort_unless(NotifikasiService::bolehAkses($laporan), 403);
+
+        $userId = session('user_id');
+        $after = (int) $request->query('after', 0);
+
+        $komentars = $laporan->komentar()
+            ->with('replyTo')
+            ->where('id', '>', $after)
+            ->orderBy('id')
+            ->get();
+
+        $lastId = $komentars->max('id') ?? $after;
+        if ($lastId > 0) {
+            NotifikasiService::tandaiDibaca($laporan->id, $lastId, $userId);
+        }
+
+        $response = [
+            'laporan' => [
+                'id' => $laporan->id,
+                'title' => NotifikasiService::judulLaporan($laporan),
+                'status' => $laporan->status,
+                'tanggal' => $laporan->tanggal_kegiatan,
+            ],
+            'last_id' => $lastId,
+            'messages' => $komentars->map(fn ($k) => $this->formatKomentar($k, $userId))->values(),
+        ];
+
+        // daftar user untuk @mention, dikirim saat chat pertama kali dibuka
+        if ($after === 0) {
+            $response['participants'] = collect(NotifikasiService::peserta($laporan))
+                ->reject(fn ($p) => $p['id'] == $userId)
+                ->values();
+        }
+
+        return response()->json($response);
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
-    {
-        //
-    }
-
-    public function fetch(LaporanKerja $laporan)
-    {
-        $userIdSession = session('user_id');
-
-        // Ambil semua komentar, termasuk yang belum dibaca
-        $komentars = $laporan->komentar()->oldest()->get();
-
-        // Tandai sebagai sudah dibaca (kecuali komentar dari user sendiri)
-        $laporan->komentar()
-            ->where('user_id', '!=', $userIdSession)
-            ->where('is_read', false)
-            ->update(['is_read' => true]);
-
-        // Tambahkan nama user dari API untuk setiap komentar
-        $data = $komentars->map(function ($komentar) use ($userIdSession) {
-            $userData = UserApi::getUserById($komentar->user_id);
-
-            return [
-                'id' => $komentar->id,
-                'user_id' => $komentar->user_id,
-                'is_me' => $komentar->user_id == $userIdSession,
-                'name' => $userData['name'] ?? 'Unknown',
-                'komentar' => $komentar->isi,
-                'created_at' => $komentar->created_at->diffForHumans(),
-            ];
-        });
-
-        return response()->json($data);
-    }
-
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(Request $request)
     {
-        $request->validate([
+        $data = $request->validate([
             'laporan_id' => 'required|exists:laporan_kerja,id',
-            'komentar' => 'required|string'
+            'komentar' => 'required|string|max:2000',
+            'reply_to_id' => 'nullable|integer',
+            'mention_ids' => 'nullable|array|max:20',
+            'mention_ids.*' => 'integer',
         ]);
 
-        ChatLaporan::create([
-            'laporan_id' => $request->laporan_id,
-            'user_id' => session('user_id'),
-            'isi' => $request->komentar,
+        $laporan = LaporanKerja::findOrFail($data['laporan_id']);
+        abort_unless(NotifikasiService::bolehAkses($laporan), 403);
+
+        $userId = session('user_id');
+        $isi = trim($data['komentar']);
+
+        // balasan hanya boleh ke komentar di laporan yang sama
+        $replyToId = null;
+        if (! empty($data['reply_to_id'])) {
+            $replyToId = ChatLaporan::where('laporan_id', $laporan->id)
+                ->whereKey($data['reply_to_id'])
+                ->value('id');
+        }
+
+        // mention hanya untuk user yang terkait laporan dan namanya benar-benar ada di teks
+        $mentions = [];
+        if (! empty($data['mention_ids'])) {
+            foreach (NotifikasiService::peserta($laporan) as $peserta) {
+                if ($peserta['id'] != $userId
+                    && in_array($peserta['id'], $data['mention_ids'])
+                    && str_contains($isi, '@' . $peserta['name'])) {
+                    $mentions[] = (int) $peserta['id'];
+                }
+            }
+        }
+
+        $komentar = ChatLaporan::create([
+            'laporan_id' => $laporan->id,
+            'user_id' => $userId,
+            'reply_to_id' => $replyToId,
+            'isi' => $isi,
+            'mentions' => $mentions ?: null,
             'is_read' => false,
         ]);
+        $komentar->load('replyTo');
 
-        // // Start Script baru hapus jika error
-        // // Ambil laporan + teknisi
-        // $laporan = LaporanKerja::with('teknisi')->find($request->laporan_id);
+        NotifikasiService::kirimTelegramMention($laporan, $komentar, $mentions);
 
-        // foreach ($laporan as $lap) {
-        //     $lap->user = UserApi::getUserById($lap->user_id);
-        //     $lap->support = getTeknisi($lap);
-        //     $lap->supportHelper = getHelper($lap);
-        // }
+        // pesan sendiri otomatis dianggap sudah dibaca
+        NotifikasiService::tandaiDibaca($laporan->id, $komentar->id, $userId);
 
-        // // Format pesan telegram
-        // $message = "💬 *Komentar Baru*\n"
-        //         . "Dari: *" . $laporan->user['name'] . "*\n"
-        //         . "Laporan: #" . $laporan->id . "\n\n"
-        //         . $request->komentar;
+        return response()->json([
+            'success' => true,
+            'message' => $this->formatKomentar($komentar, $userId),
+        ]);
+    }
 
-        // // List target core (pemilik laporan + teknisi + admin)
-        // $targets = collect();
+    /**
+     * Jumlah komentar belum dibaca per laporan: { "5": 2, "9": 1 }.
+     * Dipertahankan untuk kompatibilitas URL lama /chat-laporan/show.
+     */
+    public function show()
+    {
+        return response()->json(NotifikasiService::ringkasan()['per_laporan']);
+    }
 
-        // // 1. Pembuat laporan
-        // if ($laporan->user_id !== session('user_id')) {
-        //     $targets->push($laporan->user);
-        // }
+    /** Isi lonceng notifikasi di navbar. */
+    public function notifikasi()
+    {
+        return response()->json(NotifikasiService::ringkasan());
+    }
 
-        // // 2. Teknisi yang ditag pada laporan
-        // foreach ($laporan->teknisi as $teknisi) {
-        //     $teknisiID = UserApi::getUserById($teknisi->teknisi_id);
-        //     if ($teknisiID->id !== session('user_id')) {
-        //         $targets->push($teknisiID);
-        //     }
-        // }
-
-        // // 3. Admin
-        // $admins = ApiResponse::get('/api/get-user-admin')->json();
-        // foreach ($admins as $admin) {
-        //     if ($admin->id !== session('user_id')) {
-        //         $targets->push($admin);
-        //     }
-        // }
-
-        // // ------------------------------------------
-        // // 4. PROSES MENTION DENGAN @USERNAME
-        // // ------------------------------------------
-        // preg_match_all('/@([A-Za-z0-9_]+)/', $request->komentar, $matches);
-
-        // if (!empty($matches[1])) {
-        //     foreach ($matches[1] as $username) {
-        //         $user = UserApi::getUserByName($username);
-        //         if ($user && $user->id !== session('user_id')) {
-        //             $targets->push($user);
-        //         }
-        //     }
-        // }
-        // dd($user);
-
-        // // Hapus duplikat
-        // $targets = $targets->unique('id');
-
-        // // ------------------------------------------
-        // // 5. KIRIM TELEGRAM KE SETIAP TARGET
-        // // ------------------------------------------
-        // foreach ($targets as $user) {
-        //     if ($user->id_telegram) {
-        //         sendMessage($message, $user->id_telegram);
-        //     }
-        // }
-        // // End Script baru
+    /** Tandai semua komentar yang terlihat oleh user sebagai sudah dibaca. */
+    public function bacaSemua()
+    {
+        foreach (NotifikasiService::unreadPerLaporan() as $row) {
+            NotifikasiService::tandaiDibaca($row->laporan_id, $row->last_id);
+        }
 
         return response()->json(['success' => true]);
     }
 
-    /**
-     * Display the specified resource.
-     * Custom for count notification
-     */
-    public function show()
+    private function formatKomentar(ChatLaporan $komentar, $userId): array
     {
-        $userId = session('user_id');
+        $user = UserApi::getUserById($komentar->user_id);
 
-        // Ambil jumlah komentar belum dibaca, dikelompokkan per laporan
-        $counts = ChatLaporan::where('user_id', '!=', $userId)
-            ->where('is_read', false)
-            ->selectRaw('laporan_id, COUNT(*) as count')
-            ->groupBy('laporan_id')
-            ->pluck('count', 'laporan_id');
-
-        return response()->json($counts); // hasilnya: { 5: 2, 9: 1, ... }
-    }
-
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
-    {
-        //
+        return [
+            'id' => $komentar->id,
+            'user_id' => $komentar->user_id,
+            'is_me' => $komentar->user_id == $userId,
+            'name' => $user['name'] ?? 'Unknown',
+            'role' => $user['role'] ?? null,
+            'photo' => ! empty($user['photo']) ? config('api.base_url') . '/storage/' . $user['photo'] : null,
+            'komentar' => $komentar->isi,
+            'mentions' => collect($komentar->mentions ?? [])->map(fn ($id) => [
+                'id' => (int) $id,
+                'name' => UserApi::getUserById($id)['name'] ?? null,
+            ])->filter(fn ($m) => $m['name'])->values(),
+            'mentions_me' => in_array((int) $userId, array_map('intval', $komentar->mentions ?? []), true),
+            'reply_to' => $komentar->replyTo ? [
+                'id' => $komentar->replyTo->id,
+                'name' => UserApi::getUserById($komentar->replyTo->user_id)['name'] ?? 'Unknown',
+                'komentar' => \Illuminate\Support\Str::limit($komentar->replyTo->isi, 120),
+            ] : null,
+            'time' => $komentar->created_at?->format('H:i'),
+            'date' => $komentar->created_at?->toDateString(),
+            'created_at' => $komentar->created_at?->diffForHumans(),
+        ];
     }
 }

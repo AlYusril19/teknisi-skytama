@@ -16,6 +16,7 @@ use App\Http\Controllers\PembayaranMitraController;
 use App\Http\Controllers\PenagihanController;
 use App\Http\Controllers\PenagihanMitraController;
 use App\Http\Controllers\TeknisiBerandaController;
+use App\Http\Controllers\KendaraanController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -61,10 +62,23 @@ Route::middleware(['auth.api', 'role:admin,superadmin'])->group(function () {
     Route::resource('/item-gaji', ItemGajiController::class);
     Route::resource('/gaji-staff', GajiStaffController::class);
     Route::resource('/gaji-default', GajiDetailDefaultController::class);
+    Route::resource('/kendaraan', KendaraanController::class);
     // Route::resource('/chat-laporan',ChatLaporanController::class);
     // Route::get('/chat-laporan/{laporan}/fetch', [ChatLaporanController::class, 'fetch']);
     Route::get('/tagihan-show/{id}', [PembayaranController::class, 'indexShow'])->name('penagihan-show.index');
 });
 
-Route::resource('/chat-laporan',ChatLaporanController::class);
-Route::get('/chat-laporan/{laporan}/fetch', [ChatLaporanController::class, 'fetch']);
+// Komentar laporan & notifikasi: semua role yang login, akses per laporan dicek di controller
+Route::middleware(['auth.api'])->group(function () {
+    Route::get('/notifikasi', [ChatLaporanController::class, 'notifikasi'])->name('notifikasi.index');
+    Route::post('/notifikasi/baca-semua', [ChatLaporanController::class, 'bacaSemua'])->name('notifikasi.baca-semua');
+    Route::get('/chat-laporan/show', [ChatLaporanController::class, 'show'])->name('chat-laporan.show');
+    Route::get('/chat-laporan/{laporan}/fetch', [ChatLaporanController::class, 'fetch'])->name('chat-laporan.fetch');
+    Route::post('/chat-laporan', [ChatLaporanController::class, 'store'])->name('chat-laporan.store');
+
+    // tanda masih ada aktivitas (mouse/keyboard) dari browser, lihat public/js/sesi-idle.js
+    Route::post('/sesi/ping', fn () => response()->json([
+        'ok' => true,
+        'idle_timeout' => (int) config('session.idle_timeout', 10),
+    ]))->name('sesi.ping');
+});
