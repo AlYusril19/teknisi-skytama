@@ -133,6 +133,15 @@
                                             Pemutusan
                                         </option>
 
+                                        <option value="migrasi" @selected(request('report') == 'migrasi')>Migrasi</option>
+                                        <option value="mitra" @selected(request('report') == 'mitra')>Mitra (semua)</option>
+                                        <optgroup label="Mitra per jenis pekerjaan">
+                                            @foreach (\App\Models\LaporanKerja::JENIS_MITRA as $nilai => $label)
+                                                <option value="mitra:{{ $nilai }}" @selected(request('report') == 'mitra:' . $nilai)>Mitra · {{ $label }}</option>
+                                            @endforeach
+                                            <option value="mitra:kosong" @selected(request('report') == 'mitra:kosong')>Mitra · Belum ditentukan</option>
+                                        </optgroup>
+
                                     </select>
                                 </form>
                             </div>
@@ -186,6 +195,8 @@
 @endsection
 
 @section('js')
+<link rel="stylesheet" href="{{ asset('sneat') }}/assets/vendor/libs/apex-charts/apex-charts.css" />
+<script src="{{ asset('sneat') }}/assets/vendor/libs/apex-charts/apexcharts.js"></script>
 {{-- chart report --}}
     <script>
         const profileReportChartEl = document.querySelector('#reportChart'),

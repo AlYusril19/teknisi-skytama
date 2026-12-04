@@ -16,6 +16,7 @@ class Biaya extends Model
         'jam_lembur', 
         'kabel', 
         'transport',
-        'jarak_tempuh'
+        'jarak_tempuh',
+        'markup_persen',
     ];
 }

@@ -98,8 +98,9 @@ class BarangHelper
                         'id' => $barang['id'],  
                         'jumlah' => $barang['jumlah'],  
                         'nama' => $barangDetail['nama_barang'], // Asumsikan nama barang ada di field 'nama_barang'  
-                        'satuan' => $barangDetail['kategori']['satuan'] ?? '', // Asumsikan kategori barang ada di field 'kategori'  
-                    ];  
+                        'satuan' => $barangDetail['kategori']['satuan'] ?? '', // Asumsikan kategori barang ada di field 'kategori'
+                        'oleh' => isset($barang['user_id']) ? (string) $barang['user_id'] : null, // dikeluarkan oleh (null = pembuat laporan)
+                    ];
                 }  
             }
         }
@@ -279,3 +280,41 @@ function testTelegramId($chatId, $message = 'Testing message Skytama')
     return $response;
 }
 
+
+/** Cek izin menu panel admin untuk user yang login (superadmin selalu true). Lihat App\Services\HakAkses. */
+function punyaIzin(...$izin)
+{
+    return \App\Services\HakAkses::punyaSalahSatu($izin);
+}
+
+/**
+ * Judul tab browser bawaan per halaman (dipakai layout bila view tidak mengisi @section('title')).
+ * Sebelumnya semua halaman berjudul "Dashboard".
+ */
+function judulHalaman(): string
+{
+    $nama = optional(request()->route())->getName() ?? '';
+    $aksi = \Illuminate\Support\Str::afterLast($nama, '.');
+    $judul = [
+        'teknisi.index' => 'Dashboard', 'mitra.index' => 'Dashboard', 'index' => 'Dashboard',
+        'teknisi.create' => 'Akun Saya', 'admin.create' => 'Akun Saya', 'mitra.create' => 'Akun Saya',
+        'laporan' => 'Laporan Kegiatan', 'laporan-all' => 'Riwayat Laporan', 'laporan-gabung' => 'Gabung Laporan Tim',
+        'tugas' => 'Tugas', 'kpi-saya' => 'KPI Saya', 'kpi-saya-admin' => 'KPI Saya', 'jadwal-saya' => 'Jadwal Saya',
+        'jadwal-saya-admin' => 'Jadwal Saya', 'laporan-admin' => 'Laporan Kerja', 'tagihan-laporan' => 'Tagihan Laporan',
+        'laporan-mitra' => 'Laporan Kerja', 'penagihan-mitra' => 'Tagihan', 'pembayaran-mitra' => 'Pembayaran',
+        'penagihan-admin' => 'Penagihan', 'pembayaran-admin' => 'Pembayaran', 'biaya-admin' => 'Biaya',
+        'gaji-staff' => 'Gaji Staf', 'gaji-default' => 'Gaji Default', 'item-gaji' => 'Item Gaji', 'kendaraan' => 'Kendaraan',
+        'reimburse-admin' => 'Reimburse', 'reimburse-saya' => 'Reimburse BBM', 'work-order' => 'Work Order', 'tiket' => 'Tiket', 'gangguan' => 'Gangguan Jaringan',
+        'aduan' => 'Aduan Mitra', 'aduan-mitra' => 'Aduan', 'audit-log' => 'Audit Log', 'hari-libur' => 'Hari Libur',
+        'jadwal-kerja' => 'Jadwal Kerja', 'shift-kerja' => 'Shift Kerja', 'jenis-pekerjaan' => 'Jenis Pekerjaan',
+        'kpi' => 'KPI', 'kpi-skema' => 'Skema KPI', 'peran' => 'Peran & Izin', 'pelanggan-billing' => 'Pelanggan',
+        'pengaturan-tagihan' => 'Pengaturan Tagihan', 'pengajuan-izin' => 'Pengajuan Izin', 'notifikasi' => 'Notifikasi',
+        'penagihan-show' => 'Tagihan', 'show-barang' => 'Barang', 'coming-soon' => 'Segera Hadir',
+    ];
+    if (isset($judul[$nama])) {
+        return $judul[$nama];
+    }
+    $dasar = $judul[\Illuminate\Support\Str::before($nama, '.')] ?? 'Dashboard';
+
+    return $dasar . (['create' => ' - Tambah', 'edit' => ' - Ubah', 'show' => ' - Detail'][$aksi] ?? '');
+}

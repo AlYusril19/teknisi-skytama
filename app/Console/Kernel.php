@@ -12,7 +12,10 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // $schedule->command('inspire')->hourly();
+        // pemantau gangguan jaringan (baca API Billing). Butuh cron: * * * * * php artisan schedule:run
+        $schedule->command('fsm:pantau-jaringan')->everyFiveMinutes()->withoutOverlapping(10);
+        // pengingat jadwal kerja esok hari (jam diatur di Pengaturan KPI; sekali per hari)
+        $schedule->command('fsm:ingat-jadwal')->everyFifteenMinutes()->withoutOverlapping(10);
     }
 
     /**

@@ -58,6 +58,8 @@
                         </div>
                     </div>
 
+                    @include('admin.partials.item_gaji_sifat', ['item' => $itemgaji])
+
                     {{-- Tombol Aksi --}}
                     <div class="mt-4">
                         <button type="submit" class="btn btn-primary me-2">Simpan</button>

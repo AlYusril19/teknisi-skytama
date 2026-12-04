@@ -80,7 +80,7 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <span class="text-muted">inv : {{ getInv($data->penagihan_id) }}</span>
+                <span class="text-muted">inv : {{ isset($data) ? getInv($data->penagihan_id) : "" }}</span>
                 <div id="tagihanContent" class="table-responsive">
                     <p>Memuat data...</p>
                 </div>

@@ -1,8 +1,10 @@
-<script src="{{ asset('sneat') }}/assets/js/dashboards-analytics.js"></script>
-{{-- alert setTimeout --}}
+{{-- dashboards-analytics.js (grafik demo Sneat) dihapus: tidak ada halaman yang memakainya --}}
+{{-- pesan flash (alert yang bisa ditutup, lihat layouts/partials/alerts) hilang sendiri setelah 3,5 detik.
+     Alert lain di halaman (info, pilihan terpilih, error validasi) dibiarkan: dulu ikut terhapus dan merusak form,
+     mis. kotak "pelanggan terpilih" di Catat Tiket. Tambahkan class alert-tetap agar flash tidak hilang sendiri. --}}
 <script>
   window.setTimeout(function() {
-    $(".alert").fadeTo(500, 0).slideUp(500, function(){
+    $(".alert.alert-dismissible:not(.alert-tetap)").fadeTo(500, 0).slideUp(500, function(){
       $(this).remove(); 
     });
   }, 3500);

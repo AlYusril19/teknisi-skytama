@@ -1,0 +1,172 @@
+<?php
+
+namespace App\Services\Kpi;
+
+use App\Models\Pengaturan;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Pengaturan KPI teknisi (disimpan di tabel pengaturan dengan awalan kpi_).
+ * Semua kunci punya default, sehingga tabel kosong tetap bisa dihitung. rupiah_per_poin 0 = KPI tidak memengaruhi gaji.
+ */
+class PengaturanKpi
+{
+    public const DEFAULTS = [
+        'kpi_rupiah_per_poin' => '0',
+        'kpi_mulai_periode' => null, // YYYY-MM; periode sebelumnya tidak dihitung
+
+
+        // bonus mengambil / gabung di luar jam kerja
+        'kpi_bonus_luar_jam' => '2', // per pengambilan; WO urgen dihitung ganda
+        'kpi_bonus_maks' => '10',
+
+        // target kecepatan ambil (menit di dalam jam kerja)
+        'kpi_target_urgen' => '15',
+        'kpi_target_massal' => '30',
+        'kpi_target_diutamakan' => '60',
+        'kpi_target_lain' => '120',
+
+        // pengurangan (poin)
+        'kpi_kurang_telat' => '1',
+        'kpi_kurang_telat_urgen' => '3',
+        'kpi_kurang_buka_ulang' => '3',
+        'kpi_kurang_revisi' => '1',
+        'kpi_hari_buka_ulang' => '7',
+
+        // porsi kerja tim: sesama teknisi dibagi rata, helper / magang mendapat persen ini
+        'kpi_persen_helper' => '50',
+
+        // aduan mitra yang terbukti (teknisi & operator)
+        'kpi_kurang_aduan' => '5',
+
+        // jam kantor operator (hari ISO: 1 = Senin … 7 = Minggu); hari libur nasional otomatis dilewati
+        'kpi_kantor_mulai' => '08:00',
+        'kpi_kantor_selesai' => '16:00',
+        'kpi_kantor_hari' => '1,2,3,4,5,6',
+
+        // KPI operator (bobot komponen ada di Skema KPI)
+        'kpi_op_target_gangguan' => '30', // menit jam kantor sejak pelanggan terdeteksi down
+        'kpi_op_target_tiket' => '60', // menit jam kantor sejak tiket dicatat sampai dibuatkan / ditautkan WO atau ditutup
+        'kpi_op_kurang_telat' => '1',
+        'kpi_op_kurang_terlewat' => '2', // gangguan / tiket yang tidak ditindak sama sekali, dibagi ke operator piket
+        'kpi_op_kurang_tutup_ulang' => '2', // tiket ditutup tanpa WO lalu dibuka kembali
+        'kpi_op_bonus_luar_kantor' => '1',
+
+        // pemantau jaringan
+        'kpi_pantau_router_menit' => '15', // router tidak terlihat sekian menit = tidak terpantau
+        'kpi_pantau_massal' => '5', // kabari admin bila sekian pelanggan baru down di satu router
+        'kpi_pantau_kecuali_suspend' => '1', // layanan suspend / terisolir di Billing tidak dicatat gangguan
+        'kpi_pantau_kecuali_profile' => null, // profile PPP dikecualikan, dipisah koma
+        'kpi_pantau_kecuali_paket' => null, // nama paket dikecualikan, dipisah koma
+
+        // notifikasi Telegram gangguan ke operator piket yang sedang shift (Tahap 5b)
+        'kpi_notif_gangguan' => '1',
+        'kpi_notif_ingat_persen' => '70', // pengingat saat waktu kerja sudah sekian % target; 0 = mati
+
+        // pengingat jadwal kerja esok hari ke Telegram staf berjadwal (Tahap 5c); kosong = mati
+        'kpi_jadwal_ingat_jam' => '18:00',
+
+        // jadwal ulang WO oleh teknisi (pelanggan tidak di rumah)
+        'kpi_maks_jadwal_ulang' => '2', // per WO; di atas itu hanya admin (ubah jadwal WO)
+    ];
+
+    /** Kunci yang bukan angka biasa. */
+    public const ATURAN_KHUSUS = [
+        'kpi_mulai_periode' => ['nullable', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
+        'kpi_kantor_mulai' => ['required', 'date_format:H:i'],
+        'kpi_kantor_selesai' => ['required', 'date_format:H:i'],
+        'kpi_kantor_hari' => ['required', 'regex:/^[1-7](,[1-7])*$/'],
+        'kpi_persen_helper' => ['required', 'numeric', 'min:0', 'max:100'],
+        'kpi_pantau_kecuali_suspend' => ['required', 'in:0,1'],
+        'kpi_pantau_kecuali_profile' => ['nullable', 'string', 'max:1000'],
+        'kpi_pantau_kecuali_paket' => ['nullable', 'string', 'max:1000'],
+        'kpi_maks_jadwal_ulang' => ['required', 'integer', 'min:0', 'max:20'],
+        'kpi_notif_gangguan' => ['required', 'in:0,1'],
+        'kpi_notif_ingat_persen' => ['required', 'integer', 'min:0', 'max:100'],
+        'kpi_jadwal_ingat_jam' => ['nullable', 'date_format:H:i'],
+    ];
+
+    public const LABEL = [
+        'kpi_rupiah_per_poin' => 'Rupiah per poin KPI',
+        'kpi_mulai_periode' => 'Mulai berlaku periode',
+        'kpi_bonus_luar_jam' => 'Bonus per ambil di luar jam kerja',
+        'kpi_bonus_maks' => 'Bonus maksimal per periode',
+        'kpi_target_urgen' => 'Target ambil WO urgen (menit)',
+        'kpi_target_massal' => 'Target ambil WO massal (menit)',
+        'kpi_target_diutamakan' => 'Target ambil WO diutamakan (menit)',
+        'kpi_target_lain' => 'Target ambil WO lain (menit)',
+        'kpi_kurang_telat' => 'Pengurangan telat ambil',
+        'kpi_kurang_telat_urgen' => 'Pengurangan telat ambil WO urgen',
+        'kpi_kurang_buka_ulang' => 'Pengurangan tiket dibuka kembali',
+        'kpi_kurang_revisi' => 'Pengurangan laporan direvisi',
+        'kpi_hari_buka_ulang' => 'Batas hari tiket dibuka kembali',
+        'kpi_persen_helper' => 'Porsi helper / magang (%)',
+        'kpi_kurang_aduan' => 'Pengurangan aduan mitra terbukti',
+        'kpi_kantor_mulai' => 'Jam kantor mulai',
+        'kpi_kantor_selesai' => 'Jam kantor selesai',
+        'kpi_kantor_hari' => 'Hari kantor',
+        'kpi_op_target_gangguan' => 'Target tindak pelanggan down (menit jam kantor)',
+        'kpi_op_target_tiket' => 'Target tangani tiket (menit jam kantor)',
+        'kpi_op_kurang_telat' => 'Pengurangan telat bertindak',
+        'kpi_op_kurang_terlewat' => 'Pengurangan gangguan / tiket terlewat',
+        'kpi_op_kurang_tutup_ulang' => 'Pengurangan tiket ditutup lalu dibuka kembali',
+        'kpi_op_bonus_luar_kantor' => 'Bonus per tindakan di luar jam kantor',
+        'kpi_pantau_router_menit' => 'Router dianggap tidak terpantau setelah (menit)',
+        'kpi_pantau_massal' => 'Kabari admin bila pelanggan baru down di satu router ≥',
+        'kpi_pantau_kecuali_suspend' => 'Lewati pelanggan suspend / terisolir di Billing',
+        'kpi_pantau_kecuali_profile' => 'Profile PPP yang dikecualikan',
+        'kpi_pantau_kecuali_paket' => 'Paket yang dikecualikan',
+        'kpi_maks_jadwal_ulang' => 'Maksimal jadwal ulang WO oleh teknisi (per WO)',
+        'kpi_notif_gangguan' => 'Kirim gangguan baru ke operator lewat Telegram',
+        'kpi_notif_ingat_persen' => 'Pengingat bila belum ditindak setelah (% target)',
+        'kpi_jadwal_ingat_jam' => 'Kirim pengingat jadwal esok hari pada jam',
+    ];
+
+    /** Daftar dipisah koma / baris baru → huruf kecil, tanpa duplikat. */
+    public static function daftar(string $kunci): array
+    {
+        return array_values(array_unique(array_filter(array_map(fn ($x) => mb_strtolower(trim($x)), preg_split('/[,\n]+/', (string) self::get($kunci))))));
+    }
+
+    private static ?array $cache = null;
+
+    public static function semua(): array
+    {
+        if (self::$cache === null) {
+            $tersimpan = [];
+            try {
+                $tersimpan = Pengaturan::where('kunci', 'like', 'kpi\_%')->pluck('nilai', 'kunci')->all();
+            } catch (\Throwable $e) {
+                Log::warning('Pengaturan KPI belum siap, memakai default: ' . $e->getMessage());
+            }
+            self::$cache = array_merge(self::DEFAULTS, array_intersect_key($tersimpan, self::DEFAULTS));
+        }
+
+        return self::$cache;
+    }
+
+    public static function get(string $kunci)
+    {
+        return self::semua()[$kunci] ?? null;
+    }
+
+    public static function angka(string $kunci): float
+    {
+        return (float) (self::get($kunci) ?? 0);
+    }
+
+    public static function simpan(array $data, $userId = null): void
+    {
+        foreach ($data as $kunci => $nilai) {
+            if (array_key_exists($kunci, self::DEFAULTS)) {
+                Pengaturan::updateOrCreate(['kunci' => $kunci], ['nilai' => $nilai, 'diubah_oleh' => $userId]);
+            }
+        }
+        self::$cache = null;
+    }
+
+    public static function resetCache(): void
+    {
+        self::$cache = null;
+    }
+}

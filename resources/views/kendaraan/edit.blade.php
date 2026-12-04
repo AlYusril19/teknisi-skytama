@@ -113,6 +113,34 @@
 
                 </div>
 
+                <div class="col-md-4">
+                    <label class="form-label">Kepemilikan</label>
+                    <select name="kepemilikan" class="form-select">
+                        <option value="kantor" {{ old('kepemilikan', $kendaraan->kepemilikan ?? 'kantor') == 'kantor' ? 'selected' : '' }}>Kendaraan kantor</option>
+                        <option value="pribadi" {{ old('kepemilikan', $kendaraan->kepemilikan ?? 'kantor') == 'pribadi' ? 'selected' : '' }}>Kendaraan pribadi teknisi</option>
+                    </select>
+                    <div class="form-text">Kendaraan pribadi bisa diberi biaya penyusutan per km.</div>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Waktu tempuh</label>
+                    <div class="input-group">
+                        <input type="number" name="menit_per_km" class="form-control" step="0.01" min="0" placeholder="ikut pengaturan" value="{{ old('menit_per_km', $kendaraan->menit_per_km) }}">
+                        <span class="input-group-text">menit/km</span>
+                    </div>
+                    <div class="form-text">Kosongkan agar mengikuti Pengaturan Tagihan.</div>
+                </div>
+
+                <div class="col-md-4">
+                    <label class="form-label">Penyusutan</label>
+                    <div class="input-group">
+                        <span class="input-group-text">Rp</span>
+                        <input type="number" name="penyusutan_per_km" class="form-control" step="1" min="0" placeholder="0" value="{{ old('penyusutan_per_km', $kendaraan->penyusutan_per_km) }}">
+                        <span class="input-group-text">/km</span>
+                    </div>
+                    <div class="form-text">Untuk kendaraan pribadi (mesin hitung baru).</div>
+                </div>
+
                 <div class="col-md-12">
 
                     <label class="form-label">

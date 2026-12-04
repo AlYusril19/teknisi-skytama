@@ -37,6 +37,10 @@ class ItemGajiController extends Controller
             'jenis' => 'required|in:tambah,potong',
             'jumlah' => 'nullable|numeric|min:0',
             'aktif' => 'required|boolean',
+            'dasar_tarif_jam' => 'nullable|boolean',
+            'dasar_lembur' => 'nullable|boolean',
+            'dasar_libur' => 'nullable|boolean',
+            'transport_harian' => 'nullable|boolean',
         ]);
         ItemGaji::create($request->all());
         return redirect()->route('item-gaji.index')->with('success', 'item gaji berhasil ditambahkan');
@@ -74,6 +78,10 @@ class ItemGajiController extends Controller
             'jenis' => 'required|in:tambah,potong',
             'jumlah' => 'nullable|numeric|min:0',
             'aktif' => 'required|boolean',
+            'dasar_tarif_jam' => 'nullable|boolean',
+            'dasar_lembur' => 'nullable|boolean',
+            'dasar_libur' => 'nullable|boolean',
+            'transport_harian' => 'nullable|boolean',
         ]);
         $itemGaji->update($request->all());
         return redirect()->route('item-gaji.index')->with('success', 'item gaji berhasil diedit');

@@ -44,17 +44,24 @@ class AdminBerandaController extends Controller
         $jenisReport = $request->input('report', 'semua');
 
         // Laporan periode sekarang
-        $queryLaporanSekarang = LaporanKerja::with('teknisi')
+        $queryLaporanSekarang = LaporanKerja::with(\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'])
             ->whereBetween('tanggal_kegiatan', [$tanggalAwal, $tanggalAkhir])
             ->where('status', 'selesai');
 
         // Laporan periode sebelumnya
-        $queryLaporanKemarin = LaporanKerja::with('teknisi')
+        $queryLaporanKemarin = LaporanKerja::with(\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'])
             ->whereBetween('tanggal_kegiatan', [$tanggalAwalBulanLalu, $tanggalAkhirBulanLalu])
             ->where('status', 'selesai');
 
         // Filter berdasarkan jenis kegiatan
-        if ($jenisReport !== 'semua') {
+        // 'mitra:perbaikan' dst. = laporan mitra menurut jenis pekerjaan mitra (kolom baru, nullable)
+        if (str_starts_with((string) $jenisReport, 'mitra:') && \App\Models\LaporanKerja::adaKolomJenisMitra()) {
+            $jenisMitra = substr($jenisReport, 6);
+            foreach ([$queryLaporanSekarang, $queryLaporanKemarin] as $q) {
+                $q->where('jenis_kegiatan', 'mitra');
+                $jenisMitra === 'kosong' ? $q->whereNull('jenis_pekerjaan_mitra') : $q->where('jenis_pekerjaan_mitra', $jenisMitra);
+            }
+        } elseif ($jenisReport !== 'semua') {
             $queryLaporanSekarang->where('jenis_kegiatan', $jenisReport);
             $queryLaporanKemarin->where('jenis_kegiatan', $jenisReport);
         }
@@ -131,7 +138,13 @@ class AdminBerandaController extends Controller
             if ($jamSelesai->lessThan($jamMulai)) {
                 $jamSelesai->addDay();
             }
-            $durasi = $jamMulai->diffInSeconds($jamSelesai);
+            $durasiLaporan = $jamMulai->diffInSeconds($jamSelesai);
+            $adaJamKhusus = false;
+            try {
+                $adaJamKhusus = \App\Services\KehadiranLaporan::adaJamKhusus($laporan);
+            } catch (\Throwable $e) {
+                $adaJamKhusus = false;
+            }
 
             // Ambil semua user yang terlibat: user_id utama + semua teknisi_id
             $userIds = [$laporan->user_id];
@@ -150,6 +163,12 @@ class AdminBerandaController extends Controller
                         'name' => $user['name'] ?? 'Unknown User',
                         'total_jam' => 0,
                     ];
+                }
+                // jam per orang bila ada (tim susulan / pulang lebih awal); selain itu jam laporan seperti dulu
+                $durasi = $durasiLaporan;
+                if ($adaJamKhusus) {
+                    [$m, $sel] = \App\Services\KehadiranLaporan::jamUntuk($laporan, $userId);
+                    $durasi = $sel->getTimestamp() - $m->getTimestamp();
                 }
                 $jamKerja[$userId]['total_jam'] += $durasi;
             }

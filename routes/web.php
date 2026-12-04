@@ -6,6 +6,11 @@ use App\Http\Controllers\ChatLaporanController;
 use App\Http\Controllers\GajiDetailDefaultController;
 use App\Http\Controllers\GajiStaffController;
 use App\Http\Controllers\ItemGajiController;
+use App\Http\Controllers\KpiController;
+use App\Http\Controllers\GangguanController;
+use App\Http\Controllers\AduanMitraController;
+use App\Http\Controllers\KpiSayaController;
+use App\Http\Controllers\KpiSkemaController;
 use App\Http\Controllers\LaporanKerjaAdminController;
 use App\Http\Controllers\LaporanKerjaController;
 use App\Http\Controllers\LaporanKerjaMitraController;
@@ -17,6 +22,18 @@ use App\Http\Controllers\PenagihanController;
 use App\Http\Controllers\PenagihanMitraController;
 use App\Http\Controllers\TeknisiBerandaController;
 use App\Http\Controllers\KendaraanController;
+use App\Http\Controllers\HariLiburController;
+use App\Http\Controllers\ShiftKerjaController;
+use App\Http\Controllers\PeranController;
+use App\Http\Controllers\TagihanLaporanController;
+use App\Http\Controllers\ReimburseController;
+use App\Http\Controllers\PengaturanTagihanController;
+use App\Http\Controllers\PelangganBillingController;
+use App\Http\Controllers\JenisPekerjaanController;
+use App\Http\Controllers\AuditLogController;
+use App\Http\Controllers\WorkOrderController;
+use App\Http\Controllers\TugasTeknisiController;
+use App\Http\Controllers\TiketController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -37,44 +54,176 @@ Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
 
 // role didaftarkan di kernel dan middleware
 
-Route::middleware(['auth.api', 'role:mitra'])->group(function () {
+Route::middleware(['auth.api', 'portal:mitra'])->group(function () {
     Route::resource('/mitra', MitraBerandaController::class);
     Route::resource('/laporan-mitra', LaporanKerjaMitraController::class);
     Route::resource('/penagihan-mitra', PenagihanMitraController::class);
     Route::get('/coming-soon', [PenagihanMitraController::class, 'indexComingSoon'])->name('coming-soon.index');
     Route::get('/show-barang', [PenagihanMitraController::class, 'showBarang'])->name('show-barang');
     Route::resource('/pembayaran-mitra', PembayaranMitraController::class);
+    // aduan kejanggalan (hitungan tagihan / pekerjaan teknisi)
+    Route::get('/aduan-mitra', [AduanMitraController::class, 'mitraIndex'])->name('aduan-mitra.index');
+    Route::post('/aduan-mitra', [AduanMitraController::class, 'mitraStore'])->name('aduan-mitra.store');
 });
 
-Route::middleware(['auth.api', 'role:staff,magang'])->group(function () {
+Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::resource('/teknisi', TeknisiBerandaController::class);
     Route::resource('/laporan', LaporanKerjaController::class);
     Route::get('/laporan-all', [LaporanKerjaController::class, 'indexAll'])->name('laporan-all.index');
+    // tim susulan / pengganti bergabung ke laporan PIC pertama (jam & barang sendiri)
+    Route::get('/laporan-gabung', [\App\Http\Controllers\GabungLaporanController::class, 'index'])->name('laporan-gabung.index');
+    Route::get('/laporan-gabung/{laporan}', [\App\Http\Controllers\GabungLaporanController::class, 'create'])->name('laporan-gabung.create');
+    Route::post('/laporan-gabung/{laporan}', [\App\Http\Controllers\GabungLaporanController::class, 'store'])->name('laporan-gabung.store');
     Route::delete('/delete-image/{id}', [LaporanKerjaController::class, 'deleteImage'])->name('delete-image');
+
+    // Work order yang ditugaskan ke teknisi yang login (dicek di controller)
+    Route::get('/tugas', [TugasTeknisiController::class, 'index'])->name('tugas.index');
+    Route::get('/tugas/{workOrder}', [TugasTeknisiController::class, 'show'])->name('tugas.show');
+    Route::post('/tugas/{workOrder}/aksi', [TugasTeknisiController::class, 'aksi'])->name('tugas.aksi');
+    Route::post('/tugas/{workOrder}/ambil', [TugasTeknisiController::class, 'ambil'])->name('tugas.ambil');
+    Route::post('/tugas/{workOrder}/gabung', [TugasTeknisiController::class, 'gabung'])->name('tugas.gabung');
+    Route::post('/tugas/{workOrder}/jadwal-ulang', [TugasTeknisiController::class, 'jadwalUlang'])->name('tugas.jadwal-ulang');
+    Route::get('/kpi-saya', [KpiSayaController::class, 'index'])->name('kpi-saya.index');
+    Route::get('/jadwal-saya', [\App\Http\Controllers\JadwalSayaController::class, 'index'])->name('jadwal-saya.index');
+    Route::post('/jadwal-saya/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya.ajukan');
+    Route::post('/jadwal-saya/pengajuan/{pengajuan}/batal', [\App\Http\Controllers\JadwalSayaController::class, 'batal'])->name('jadwal-saya.batal');
+    // reimburse BBM yang diajukan sendiri (kendaraan kantor / mandiri), tanpa harus lewat laporan kerja
+    Route::get('/reimburse-saya', [\App\Http\Controllers\ReimburseSayaController::class, 'index'])->name('reimburse-saya.index');
+    Route::post('/reimburse-saya', [\App\Http\Controllers\ReimburseSayaController::class, 'store'])->name('reimburse-saya.store');
+    Route::put('/reimburse-saya/{reimburse}', [\App\Http\Controllers\ReimburseSayaController::class, 'update'])->name('reimburse-saya.update');
+    Route::delete('/reimburse-saya/{reimburse}', [\App\Http\Controllers\ReimburseSayaController::class, 'destroy'])->name('reimburse-saya.destroy');
 });
 
-Route::middleware(['auth.api', 'role:admin,superadmin'])->group(function () {
-    Route::resource('/admin', AdminBerandaController::class);
-    Route::resource('/laporan-admin', LaporanKerjaAdminController::class);
-    Route::resource('/biaya-admin', BiayaController::class);
-    Route::resource('/penagihan-admin', PenagihanController::class);
-    Route::resource('/pembayaran-admin', PembayaranController::class);
-    Route::resource('/item-gaji', ItemGajiController::class);
-    Route::resource('/gaji-staff', GajiStaffController::class);
-    Route::resource('/gaji-default', GajiDetailDefaultController::class);
-    Route::resource('/kendaraan', KendaraanController::class);
-    // Route::resource('/chat-laporan',ChatLaporanController::class);
-    // Route::get('/chat-laporan/{laporan}/fetch', [ChatLaporanController::class, 'fetch']);
-    Route::get('/tagihan-show/{id}', [PembayaranController::class, 'indexShow'])->name('penagihan-show.index');
+// Panel admin: semua role berportal "admin" (superadmin, admin, operator, role buatan superadmin).
+// Tiap menu dijaga izin yang diatur di menu Role & Akses (lihat App\Services\HakAkses).
+Route::middleware(['auth.api', 'portal:admin'])->group(function () {
+    Route::get('/admin', [AdminBerandaController::class, 'index'])->name('admin.index')->middleware('izin:dashboard');
+    Route::resource('/admin', AdminBerandaController::class)->except(['index']); // pengaturan akun: semua role admin
+
+    // urutan penting: rute "create" harus terdaftar sebelum "show" ({laporan_admin})
+    Route::resource('/laporan-admin', LaporanKerjaAdminController::class)->except(['index', 'show'])->middleware('izin:laporan.approve');
+    Route::resource('/laporan-admin', LaporanKerjaAdminController::class)->only(['index', 'show'])->middleware('izin:laporan.lihat');
+    Route::get('/laporan-admin/{laporan}/pratinjau', [LaporanKerjaAdminController::class, 'pratinjau'])->name('laporan-admin.pratinjau')->middleware('izin:laporan.opsi_tagihan,tagihan.ubah');
+    Route::get('/laporan-admin/{laporan}/tagihan', [TagihanLaporanController::class, 'edit'])->name('tagihan-laporan.edit')->middleware('izin:tagihan.ubah');
+    Route::put('/laporan-admin/{laporan}/tagihan', [TagihanLaporanController::class, 'update'])->name('tagihan-laporan.update')->middleware('izin:tagihan.ubah');
+
+    Route::resource('/biaya-admin', BiayaController::class)->middleware('izin:biaya');
+    Route::resource('/penagihan-admin', PenagihanController::class)->middleware('izin:penagihan');
+    Route::resource('/pembayaran-admin', PembayaranController::class)->middleware('izin:pembayaran');
+    Route::get('/reimburse-admin', [ReimburseController::class, 'index'])->name('reimburse-admin.index')->middleware('izin:reimburse');
+    Route::put('/reimburse-admin/{reimburse}', [ReimburseController::class, 'update'])->name('reimburse-admin.update')->middleware('izin:reimburse');
+    Route::get('/tagihan-show/{id}', [PembayaranController::class, 'indexShow'])->name('penagihan-show.index')->middleware('izin:pembayaran,penagihan');
+
+    // nilai KPI operator milik sendiri (tanpa izin khusus)
+    Route::get('/kpi-saya-admin', [KpiSayaController::class, 'index'])->name('kpi-saya-admin.index');
+    // jadwal kerja milik sendiri + pengajuan cuti / izin / sakit (tanpa izin khusus)
+    Route::get('/jadwal-saya-admin', [\App\Http\Controllers\JadwalSayaController::class, 'index'])->name('jadwal-saya-admin.index');
+    Route::post('/jadwal-saya-admin/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya-admin.ajukan');
+    Route::post('/jadwal-saya-admin/pengajuan/{pengajuan}/batal', [\App\Http\Controllers\JadwalSayaController::class, 'batal'])->name('jadwal-saya-admin.batal');
+
+    Route::middleware('izin:gaji')->group(function () {
+        Route::resource('/item-gaji', ItemGajiController::class);
+        Route::resource('/gaji-staff', GajiStaffController::class);
+        Route::resource('/gaji-default', GajiDetailDefaultController::class);
+
+        // KPI teknisi (insentif gaji): hitung draf per bulan, koreksi, kunci
+        Route::get('/kpi', [KpiController::class, 'index'])->name('kpi.index');
+        Route::post('/kpi/hitung', [KpiController::class, 'hitung'])->name('kpi.hitung');
+        Route::get('/kpi-pengaturan', [KpiController::class, 'pengaturan'])->name('kpi.pengaturan');
+        Route::post('/kpi-pengaturan', [KpiController::class, 'simpanPengaturan'])->name('kpi.pengaturan.simpan');
+        Route::get('/kpi/{kpi}', [KpiController::class, 'show'])->name('kpi.show');
+        Route::post('/kpi/{kpi}/kunci', [KpiController::class, 'kunci'])->name('kpi.kunci');
+        Route::post('/kpi-nilai/{nilai}/koreksi', [KpiController::class, 'koreksi'])->name('kpi.koreksi');
+        Route::post('/kpi-porsi/{penugasan}', [KpiController::class, 'porsi'])->name('kpi.porsi');
+        // skema KPI: tanggung jawab per role / pengguna
+        Route::resource('/kpi-skema', KpiSkemaController::class)->except('show');
+        Route::post('/kpi-skema-pengguna/{user}', [KpiSkemaController::class, 'pengguna'])->name('kpi-skema.pengguna');
+    });
+
+    Route::resource('/kendaraan', KendaraanController::class)->middleware('izin:kendaraan');
+    Route::resource('/hari-libur', HariLiburController::class)->only(['index', 'store', 'update', 'destroy'])->parameters(['hari-libur' => 'hariLibur'])->middleware('izin:hari_libur');
+    Route::get('/hari-libur-cek', [HariLiburController::class, 'cek'])->name('hari-libur.cek')->middleware('izin:hari_libur,laporan.approve');
+    Route::resource('/shift-kerja', ShiftKerjaController::class)->only(['index', 'store', 'update', 'destroy'])->parameters(['shift-kerja' => 'shiftKerja'])->middleware('izin:shift');
+    // jadwal kerja per pengguna (shift tetap + per tanggal): KPI operator & notifikasi gangguan
+    Route::middleware('izin:shift')->group(function () {
+        Route::get('/jadwal-kerja', [\App\Http\Controllers\JadwalKerjaController::class, 'index'])->name('jadwal-kerja.index');
+        Route::post('/jadwal-kerja/{user}/pola', [\App\Http\Controllers\JadwalKerjaController::class, 'pola'])->name('jadwal-kerja.pola');
+        Route::post('/jadwal-kerja-tanggal', [\App\Http\Controllers\JadwalKerjaController::class, 'simpanTanggal'])->name('jadwal-kerja.tanggal.store');
+        Route::delete('/jadwal-kerja-tanggal/{jadwalTanggal}', [\App\Http\Controllers\JadwalKerjaController::class, 'hapusTanggal'])->name('jadwal-kerja.tanggal.destroy');
+        Route::post('/jadwal-kerja/hari', [\App\Http\Controllers\JadwalKerjaController::class, 'hari'])->name('jadwal-kerja.hari');
+        Route::post('/jadwal-kerja/pilih', [\App\Http\Controllers\JadwalKerjaController::class, 'pilih'])->name('jadwal-kerja.pilih');
+        Route::post('/jadwal-kerja/batch', [\App\Http\Controllers\JadwalKerjaController::class, 'batch'])->name('jadwal-kerja.batch');
+        Route::get('/jadwal-kerja/ekspor', [\App\Http\Controllers\JadwalKerjaController::class, 'ekspor'])->name('jadwal-kerja.ekspor');
+        Route::post('/jadwal-kerja/impor', [\App\Http\Controllers\JadwalKerjaController::class, 'impor'])->name('jadwal-kerja.impor');
+        Route::post('/jadwal-kerja/pengajuan/{pengajuan}/setujui', [\App\Http\Controllers\JadwalKerjaController::class, 'setujuiPengajuan'])->name('jadwal-kerja.pengajuan.setujui');
+        Route::post('/jadwal-kerja/pengajuan/{pengajuan}/tolak', [\App\Http\Controllers\JadwalKerjaController::class, 'tolakPengajuan'])->name('jadwal-kerja.pengajuan.tolak');
+    });
+
+    Route::get('/pengaturan-tagihan', [PengaturanTagihanController::class, 'index'])->name('pengaturan-tagihan.index')->middleware('izin:pengaturan_tagihan');
+    Route::put('/pengaturan-tagihan', [PengaturanTagihanController::class, 'update'])->name('pengaturan-tagihan.update')->middleware('izin:pengaturan_tagihan');
+
+    // FSM Fase 0: pelanggan Billing (baca saja), master jenis pekerjaan, audit log
+    Route::middleware('izin:pelanggan.lihat')->group(function () {
+        Route::get('/pelanggan-billing', [PelangganBillingController::class, 'index'])->name('pelanggan-billing.index');
+        Route::get('/pelanggan-billing/{pelanggan}', [PelangganBillingController::class, 'show'])->name('pelanggan-billing.show');
+    });
+    Route::get('/pelanggan-billing-cari', [PelangganBillingController::class, 'cari'])->name('pelanggan-billing.cari')->middleware(['izin:pelanggan.lihat,work_order,tiket', 'throttle:60,1']);
+    Route::middleware('izin:work_order')->group(function () {
+        Route::resource('/work-order', WorkOrderController::class)->only(['index', 'create', 'store', 'show', 'update'])->parameters(['work-order' => 'workOrder']);
+        Route::post('/work-order/{workOrder}/tugaskan', [WorkOrderController::class, 'tugaskan'])->name('work-order.tugaskan');
+        Route::post('/work-order/{workOrder}/batalkan', [WorkOrderController::class, 'batalkan'])->name('work-order.batalkan');
+        Route::post('/work-order/{workOrder}/saran', [WorkOrderController::class, 'saran'])->name('work-order.saran');
+        Route::post('/work-order/{workOrder}/tautkan-tiket', [WorkOrderController::class, 'tautkanTiket'])->name('work-order.tautkan-tiket');
+        Route::post('/work-order-jadwal-ulang/{jadwalUlang}/tolak', [WorkOrderController::class, 'tolakJadwalUlang'])->name('work-order.jadwal-ulang.tolak');
+        Route::get('/work-order-desa', [WorkOrderController::class, 'desa'])->name('work-order.desa');
+    });
+    Route::middleware('izin:penagihan')->group(function () {
+        // aduan kejanggalan dari mitra: periksa & putuskan siapa yang salah (masuk KPI)
+        Route::get('/aduan', [AduanMitraController::class, 'index'])->name('aduan.index');
+        Route::get('/aduan/{aduan}', [AduanMitraController::class, 'show'])->name('aduan.show');
+        Route::post('/aduan/{aduan}/proses', [AduanMitraController::class, 'proses'])->name('aduan.proses');
+        Route::post('/aduan/{aduan}/putuskan', [AduanMitraController::class, 'putuskan'])->name('aduan.putuskan');
+    });
+
+    Route::middleware('izin:tiket')->group(function () {
+        // gangguan jaringan (pemantau MikroTik lewat Billing): tindakan operator
+        Route::get('/gangguan', [GangguanController::class, 'index'])->name('gangguan.index');
+        Route::post('/gangguan/periksa', [GangguanController::class, 'periksa'])->name('gangguan.periksa');
+        Route::post('/gangguan/tindak', [GangguanController::class, 'tindak'])->name('gangguan.tindak');
+        Route::post('/gangguan-pengecualian', [GangguanController::class, 'tambahPengecualian'])->name('gangguan.pengecualian.store');
+        Route::post('/gangguan-pengecualian/{pengecualian}/cabut', [GangguanController::class, 'cabutPengecualian'])->name('gangguan.pengecualian.cabut');
+        Route::resource('/tiket', TiketController::class)->only(['index', 'create', 'store', 'show']);
+        Route::post('/tiket/{tiket}/tutup', [TiketController::class, 'tutup'])->name('tiket.tutup');
+        Route::post('/tiket/{tiket}/buka', [TiketController::class, 'buka'])->name('tiket.buka');
+        Route::post('/tiket/{tiket}/tautkan', [TiketController::class, 'tautkan'])->name('tiket.tautkan');
+    });
+    Route::resource('/jenis-pekerjaan', JenisPekerjaanController::class)->only(['index', 'store', 'update'])->parameters(['jenis-pekerjaan' => 'jenisPekerjaan'])->middleware('izin:jenis_pekerjaan');
+    Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index')->middleware('izin:audit.lihat');
+});
+
+// Role & hak akses: khusus superadmin (tidak bisa diberikan lewat checklist)
+Route::middleware(['auth.api', 'role:superadmin'])->group(function () {
+    Route::get('/peran', [PeranController::class, 'index'])->name('peran.index');
+    Route::get('/peran/create', [PeranController::class, 'create'])->name('peran.create');
+    Route::post('/peran', [PeranController::class, 'store'])->name('peran.store');
+    Route::get('/peran/{peran}/edit', [PeranController::class, 'edit'])->name('peran.edit');
+    Route::put('/peran/{peran}', [PeranController::class, 'update'])->name('peran.update');
+    Route::delete('/peran/{peran}', [PeranController::class, 'destroy'])->name('peran.destroy');
+    Route::put('/peran-user/{userId}', [PeranController::class, 'aturUser'])->name('peran.atur-user');
 });
 
 // Komentar laporan & notifikasi: semua role yang login, akses per laporan dicek di controller
 Route::middleware(['auth.api'])->group(function () {
+    // bukti cuti / izin / sakit: hanya pemilik atau pemegang izin shift (berkas disimpan privat)
+    Route::get('/pengajuan-izin/{pengajuan}/bukti', [\App\Http\Controllers\JadwalSayaController::class, 'bukti'])->name('pengajuan-izin.bukti');
     Route::get('/notifikasi', [ChatLaporanController::class, 'notifikasi'])->name('notifikasi.index');
     Route::post('/notifikasi/baca-semua', [ChatLaporanController::class, 'bacaSemua'])->name('notifikasi.baca-semua');
     Route::get('/chat-laporan/show', [ChatLaporanController::class, 'show'])->name('chat-laporan.show');
     Route::get('/chat-laporan/{laporan}/fetch', [ChatLaporanController::class, 'fetch'])->name('chat-laporan.fetch');
     Route::post('/chat-laporan', [ChatLaporanController::class, 'store'])->name('chat-laporan.store');
+    // komentar reimburse: pemilik pengajuan atau admin berizin "reimburse" (dicek di controller)
+    Route::get('/chat-reimburse/{reimburse}/fetch', [\App\Http\Controllers\ChatReimburseController::class, 'fetch'])->name('chat-reimburse.fetch');
+    Route::post('/chat-reimburse', [\App\Http\Controllers\ChatReimburseController::class, 'store'])->name('chat-reimburse.store');
 
     // tanda masih ada aktivitas (mouse/keyboard) dari browser, lihat public/js/sesi-idle.js
     Route::post('/sesi/ping', fn () => response()->json([

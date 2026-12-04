@@ -19,6 +19,7 @@ class LaporanKerja extends Model
         'jam_mulai', 
         'jam_selesai',
         'jenis_kegiatan', 
+        'jenis_pekerjaan_mitra',
         'keterangan_kegiatan',
         'customer_id',
         'barang',
@@ -28,11 +29,153 @@ class LaporanKerja extends Model
         'diskon',
         'shift',
         'kendaraan_id',
+        'tanggal_selesai',
+        'shift_id',
+        'kendaraan_per_orang',
     ];
+
+    /** Batas durasi satu laporan (hari) untuk validasi input. */
+    public const MAKS_HARI = 7;
+
+    /** Jenis pekerjaan khusus laporan mitra (kolom jenis_pekerjaan_mitra, nullable untuk laporan lama). */
+    public const JENIS_MITRA = [
+        'perbaikan' => 'Perbaikan',
+        'pemasangan' => 'Pemasangan',
+        'migrasi' => 'Migrasi',
+        'pemutusan' => 'Pemutusan',
+    ];
+
+    public const WARNA_JENIS_MITRA = ['perbaikan' => 'danger', 'pemasangan' => 'success', 'migrasi' => 'info', 'pemutusan' => 'dark'];
+
+    public static function labelJenisMitra(?string $jenis): string
+    {
+        return self::JENIS_MITRA[$jenis] ?? 'Belum ditentukan';
+    }
+
+    /** Kolom jenis_pekerjaan_mitra sudah ada (false sebelum migrate di production). */
+    public static function adaKolomJenisMitra(): bool
+    {
+        static $ada = null;
+        if ($ada === null) {
+            try {
+                $ada = \Illuminate\Support\Facades\Schema::hasColumn('laporan_kerja', 'jenis_pekerjaan_mitra');
+            } catch (\Throwable $e) {
+                $ada = false;
+            }
+        }
+
+        return $ada;
+    }
+
+    public static function warnaJenisMitra(?string $jenis): string
+    {
+        return self::WARNA_JENIS_MITRA[$jenis] ?? 'secondary';
+    }
+
+    /** Warna badge status laporan, seragam di portal teknisi, admin, dan mitra. */
+    public const WARNA_STATUS = ['draft' => 'primary', 'pending' => 'warning', 'reject' => 'danger', 'selesai' => 'success'];
+
+    public static function warnaStatus(?string $status): string
+    {
+        return self::WARNA_STATUS[$status] ?? 'secondary';
+    }
+
+    /**
+     * Tanggal selesai yang dipakai: kolom tanggal_selesai jika ada, jika tidak
+     * aturan lama (jam selesai <= jam mulai berarti selesai keesokan harinya).
+     */
+    public static function tentukanTanggalSelesai($tanggalKegiatan, $jamMulai, $jamSelesai, $tanggalSelesai = null): string
+    {
+        $mulai = \Carbon\Carbon::parse($tanggalKegiatan)->startOfDay();
+        $selesai = $tanggalSelesai ? \Carbon\Carbon::parse($tanggalSelesai)->startOfDay() : $mulai->copy();
+        if ($selesai->lt($mulai)) { // data tidak wajar: jangan sampai durasi negatif
+            $selesai = $mulai->copy();
+        }
+
+        // tanggal sama tetapi jam selesai <= jam mulai: kebiasaan lama, berarti lewat tengah malam
+        if ($selesai->lte($mulai) && strtotime((string) $jamSelesai) <= strtotime((string) $jamMulai)) {
+            $selesai = $mulai->copy()->addDay();
+        }
+
+        return $selesai->toDateString();
+    }
+
+    public function waktuMulai(): \Carbon\Carbon
+    {
+        return \Carbon\Carbon::parse(\Carbon\Carbon::parse($this->tanggal_kegiatan)->toDateString() . ' ' . $this->jam_mulai);
+    }
+
+    public function waktuSelesai(): \Carbon\Carbon
+    {
+        $tanggal = self::tentukanTanggalSelesai($this->tanggal_kegiatan, $this->jam_mulai, $this->jam_selesai, $this->tanggal_selesai);
+
+        return \Carbon\Carbon::parse($tanggal . ' ' . $this->jam_selesai);
+    }
+
+    /** Lama kegiatan dalam detik (selalu > 0 untuk data yang wajar). */
+    public function durasiDetik(): int
+    {
+        return $this->waktuSelesai()->getTimestamp() - $this->waktuMulai()->getTimestamp();
+    }
+
+    /** Label " (+1 hari)" untuk tampilan jam; kosong jika selesai di hari yang sama. */
+    public function labelLewatHari(): string
+    {
+        try {
+            $n = $this->lewatHari();
+        } catch (\Throwable $e) {
+            return "";
+        }
+
+        return $n > 0 ? " (+" . $n . " hari)" : "";
+    }
+
+    /** Selisih hari antara tanggal kegiatan dan tanggal selesai (0 = hari yang sama). */
+    public function lewatHari(): int
+    {
+        return (int) \Carbon\Carbon::parse($this->tanggal_kegiatan)->startOfDay()
+            ->diffInDays($this->waktuSelesai()->copy()->startOfDay());
+    }
 
     public function galeri()
     {
         return $this->hasMany(Galeri::class, 'laporan_id');
+    }
+
+    /** Kendaraan per orang (pelapor + rekan). Kosong untuk laporan lama. */
+    public function kendaraanOrang()
+    {
+        return $this->hasMany(LaporanKendaraan::class, 'laporan_id');
+    }
+
+    /** Jam hadir per orang (tim susulan / serah terima). Kosong = semua ikut jam laporan. */
+    public function kehadiran()
+    {
+        return $this->hasMany(LaporanKehadiran::class, 'laporan_id');
+    }
+
+    /**
+     * Ganti jam laporan (di memori saja, tidak disimpan) dengan jam milik $userId,
+     * untuk statistik jam kerja/lembur per orang. Gagal = tetap jam laporan.
+     */
+    public function terapkanJamUntuk($userId): self
+    {
+        try {
+            [$mulai, $selesai] = \App\Services\KehadiranLaporan::jamUntuk($this, $userId);
+            $this->setAttribute('tanggal_kegiatan', $mulai->toDateString());
+            $this->setAttribute('jam_mulai', $mulai->format('H:i:s'));
+            $this->setAttribute('jam_selesai', $selesai->format('H:i:s'));
+            $this->setAttribute('tanggal_selesai', $selesai->toDateString());
+        } catch (\Throwable $e) {
+            // biarkan jam laporan
+        }
+
+        return $this;
+    }
+
+    public function reimburse()
+    {
+        return $this->hasMany(Reimburse::class, 'laporan_id');
     }
 
     public function tagihan()

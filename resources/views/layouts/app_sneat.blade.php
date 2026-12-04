@@ -28,7 +28,7 @@
       content="width=device-width, initial-scale=1.0, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0"
     />
 
-    <title>@yield('title', 'Dashboard') | Laporan Kerja Teknisi</title>
+    <title>@yield('title', judulHalaman()) | Laporan Kerja Teknisi</title>
 
     <meta name="description" content="" />
 
@@ -56,7 +56,6 @@
     <link rel="stylesheet" href="{{ asset('sneat') }}/assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.css" />
     <link rel="stylesheet" href="{{ asset('sneat') }}/assets/vendor/libs/select2/select2.css" />
 
-    <link rel="stylesheet" href="{{ asset('sneat') }}/assets/vendor/libs/apex-charts/apex-charts.css" />
 
     <!-- Page CSS -->
     @include('assets.css.main_css')
@@ -152,6 +151,62 @@
               </a>
             </li>
 
+            @php
+              // tugas saya yang berjalan + WO yang belum diambil siapa pun; aman jika tabel work order belum dimigrasi
+              try {
+                $jumlahTugas = \App\Models\WorkOrder::untukTeknisi(session('user_id'))->whereIn('status', ['ditugaskan', 'dikerjakan', 'tertunda'])->count();
+                $jumlahTersedia = \App\Models\WorkOrder::where('status', 'baru')->whereDoesntHave('penugasan')->count();
+              } catch (\Throwable $e) {
+                $jumlahTugas = null;
+                $jumlahTersedia = 0;
+              }
+            @endphp
+            @if ($jumlahTugas !== null)
+            <li class="menu-item {{ \Route::is('tugas.*') ? 'active' : '' }}">
+              <a href="{{ route('tugas.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-task"></i>
+                <div>Tugas</div>
+                @if ($jumlahTersedia > 0)
+                  <span class="badge rounded-pill bg-danger ms-auto" title="belum diambil">{{ $jumlahTersedia }}</span>
+                @endif
+                @if ($jumlahTugas > 0)
+                  <span class="badge rounded-pill bg-primary {{ $jumlahTersedia > 0 ? 'ms-1' : 'ms-auto' }}" title="tugas saya">{{ $jumlahTugas }}</span>
+                @endif
+              </a>
+            </li>
+            <li class="menu-item {{ \Route::is('kpi-saya.*') ? 'active' : '' }}">
+              <a href="{{ route('kpi-saya.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-trophy"></i>
+                <div>KPI Saya</div>
+              </a>
+            </li>
+            @if (\App\Services\JadwalKerja::punyaJadwal((int) session('user_id')))
+            <li class="menu-item {{ \Route::is('jadwal-saya.*') ? 'active' : '' }}">
+              <a href="{{ route('jadwal-saya.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-calendar"></i>
+                <div>Jadwal Saya</div>
+              </a>
+            </li>
+            @endif
+            @endif
+
+            <li class="menu-item {{ \Route::is('reimburse-saya.*') ? 'active' : '' }}">
+              <a href="{{ route('reimburse-saya.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-gas-pump"></i>
+                <div>Reimburse BBM</div>
+                @php
+                  try {
+                    $reimburseDitolak = \App\Models\Reimburse::where('user_id', (string) session('user_id'))->where('status', 'ditolak')->count();
+                  } catch (\Throwable $e) {
+                    $reimburseDitolak = 0;
+                  }
+                @endphp
+                @if ($reimburseDitolak > 0)
+                  <span class="badge rounded-pill bg-danger ms-auto" title="ditolak, perlu diperbaiki">{{ $reimburseDitolak }}</span>
+                @endif
+              </a>
+            </li>
+
             <!-- Layouts -->
             <li class="menu-item {{ \Route::is('laporan.*') ? 'active open' : '' }}">
               <a href="javascript:void(0);" class="menu-link menu-toggle">
@@ -163,6 +218,13 @@
                 <li class="menu-item {{ \Route::is('laporan.index') || \Route::is('laporan.create') ? 'active' : '' }}">
                   <a href="{{ route('laporan.index') }}" class="menu-link">
                     <div data-i18n="Without menu">Laporan Kegiatan</div>
+                  </a>
+                </li>
+              </ul>
+              <ul class="menu-sub">
+                <li class="menu-item {{ \Route::is('laporan-gabung.*') ? 'active' : '' }}">
+                  <a href="{{ route('laporan-gabung.index') }}" class="menu-link">
+                    <div data-i18n="Without menu">Gabung Laporan Tim</div>
                   </a>
                 </li>
               </ul>
@@ -280,7 +342,7 @@
     <!-- endbuild -->
 
     <!-- Vendors JS -->
-    <script src="{{ asset('sneat') }}/assets/vendor/libs/apex-charts/apexcharts.js"></script>
+    {{-- apexcharts (1,2 MB) hanya dimuat di halaman yang memakai grafik (lihat admin/dashboard) --}}
     <script src="{{ asset('sneat') }}/assets/vendor/libs/select2/select2.js"></script>
 
     <!-- Main JS -->

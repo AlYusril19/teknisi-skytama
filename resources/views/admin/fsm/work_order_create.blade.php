@@ -1,0 +1,237 @@
+@extends('layouts.app_sneat_admin')
+
+@section('content')
+@php
+    $cakupanLama = old('cakupan', 'pelanggan');
+    $kodeLama = old('pelanggan_kode', []);
+    $manualLama = old('manual', []);
+    $tiketLama = old('tiket_ids', $tiketDipilih);
+@endphp
+<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+    <div>
+        <h4 class="fw-bold mb-1">Buat Work Order</h4>
+        <p class="text-muted mb-0">Tulis pekerjaannya saja. Setelah disimpan, work order diumumkan ke semua teknisi dan siapa pun bisa langsung mengambilnya.</p>
+    </div>
+    <a href="{{ route('work-order.index') }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-arrow-back me-1"></i> Kembali</a>
+</div>
+
+<form method="POST" action="{{ route('work-order.store') }}" id="formWo">
+    @csrf
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="card mb-4">
+                <h5 class="card-header">Pekerjaan</h5>
+                <div class="card-body row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="jenis_pekerjaan_id">Jenis pekerjaan</label>
+                        <select class="form-select" id="jenis_pekerjaan_id" name="jenis_pekerjaan_id" required>
+                            @foreach ($jenis as $j)
+                                <option value="{{ $j->id }}" data-pelanggan="{{ $j->perlu_pelanggan ? 1 : 0 }}" {{ old('jenis_pekerjaan_id', $tiketDipilih ? $jenis->firstWhere('kode', 'perbaikan')?->id : null) == $j->id ? 'selected' : '' }}>{{ $j->nama }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="prioritas">Prioritas</label>
+                        <select class="form-select" id="prioritas" name="prioritas">
+                            @foreach (\App\Models\WorkOrder::PRIORITAS as $k => $v)
+                                <option value="{{ $k }}" {{ old('prioritas', 'normal') === $k ? 'selected' : '' }}>{{ $v }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="jadwal">Jadwal</label>
+                        <input type="datetime-local" class="form-control" id="jadwal" name="jadwal" value="{{ old('jadwal') }}">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="deskripsi">Keterangan pekerjaan</label>
+                        <textarea class="form-control" id="deskripsi" name="deskripsi" rows="4" maxlength="2000" required placeholder="mis. Kabel fiber putus di Dusun Krajan, 12 pelanggan down sejak 07.00">{{ old('deskripsi', $deskripsiAwal) }}</textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="alamat">Lokasi / alamat pekerjaan <span class="text-muted small">(opsional)</span></label>
+                        <input type="text" class="form-control" id="alamat" name="alamat" maxlength="255" value="{{ old('alamat') }}" placeholder="kosongkan = alamat pelanggan / desa">
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h5 class="card-header d-flex justify-content-between align-items-center">
+                    <span>Tiket pelanggan terbuka</span>
+                    <span class="badge bg-label-primary" id="jumlahTiket">0 dipilih</span>
+                </h5>
+                <div class="card-body">
+                    @if ($tiket->isEmpty())
+                        <div class="text-muted small">Tidak ada tiket terbuka.</div>
+                    @else
+                        <p class="small text-muted mb-2">Centang tiket yang ditangani work order ini. Pelanggannya ikut masuk daftar, dan tiket otomatis selesai saat work order selesai.</p>
+                        <input type="search" class="form-control form-control-sm mb-2" id="saringTiket" placeholder="saring: nama, desa, nomor tiket">
+                        <div class="border rounded" style="max-height: 260px; overflow-y: auto">
+                            @foreach ($tiket as $t)
+                                <label class="d-flex gap-2 p-2 border-bottom small baris-tiket" data-desa="{{ mb_strtolower($t->desa ?? '') }}" data-cari="{{ mb_strtolower($t->nomor . ' ' . $t->namaPelanggan() . ' ' . $t->desa) }}">
+                                    <input class="form-check-input mt-1 cek-tiket" type="checkbox" name="tiket_ids[]" value="{{ $t->id }}" {{ in_array($t->id, $tiketLama) ? 'checked' : '' }}>
+                                    <span>
+                                        <strong>{{ $t->nomor }}</strong> · {{ $t->namaPelanggan() }} <span class="text-muted">{{ $t->desa }}</span>
+                                        <span class="d-block text-muted">{{ \App\Models\Tiket::KATEGORI[$t->kategori] ?? $t->kategori }}: {{ \Illuminate\Support\Str::limit($t->keluhan, 80) }}</span>
+                                    </span>
+                                </label>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card">
+                <h5 class="card-header">Sasaran <span id="labelWajib" class="badge bg-label-danger ms-1">wajib untuk jenis ini</span></h5>
+                <div class="card-body">
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        @foreach (\App\Models\WorkOrder::CAKUPAN as $k => $v)
+                            <div class="form-check">
+                                <input class="form-check-input pilih-cakupan" type="radio" name="cakupan" id="cakupan-{{ $k }}" value="{{ $k }}" {{ $cakupanLama === $k ? 'checked' : '' }}>
+                                <label class="form-check-label" for="cakupan-{{ $k }}">{{ $v }}</label>
+                            </div>
+                        @endforeach
+                    </div>
+
+                    {{-- satu atau lebih pelanggan --}}
+                    <div data-cakupan="pelanggan">
+                        @unless ($billingSiap)
+                            <div class="alert alert-warning small">Koneksi Billing belum diatur di .env. Gunakan "tambah manual".</div>
+                        @endunless
+                        <div class="input-group input-group-merge mb-3">
+                            <span class="input-group-text"><i class="bx bx-search"></i></span>
+                            <input type="search" class="form-control" id="cariPelanggan" placeholder="klik untuk melihat daftar, atau ketik nama / kode / no. HP" {{ $billingSiap ? '' : 'disabled' }}>
+                        </div>
+
+                        <div class="fw-semibold small mb-1">Pelanggan terdampak <span class="badge bg-label-primary" id="jumlahPelanggan">0</span></div>
+                        <ul class="list-group small mb-2" id="daftarPelanggan">
+                            @foreach ($kodeLama as $kode)
+                                <li class="list-group-item d-flex justify-content-between align-items-center" data-kode="{{ $kode }}">
+                                    <span>{{ $kode }}</span>
+                                    <input type="hidden" name="pelanggan_kode[]" value="{{ $kode }}">
+                                    <button type="button" class="btn btn-sm btn-link text-danger p-0 hapus-baris">hapus</button>
+                                </li>
+                            @endforeach
+                        </ul>
+                        <div id="daftarManual">
+                            @foreach ($manualLama as $i => $m)
+                                @include('admin.fsm.partials.pelanggan_manual', ['i' => $i, 'm' => $m])
+                            @endforeach
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="tambahManual"><i class="bx bx-plus"></i> Tambah manual (belum ada di Billing / Billing tidak bisa dihubungi)</button>
+                    </div>
+
+                    {{-- satu desa --}}
+                    <div data-cakupan="desa" class="d-none">
+                        <label class="form-label" for="desa">Desa / blok terdampak</label>
+                        @if ($desa)
+                            <div class="input-group input-group-merge">
+                                <span class="input-group-text"><i class="bx bx-map-pin"></i></span>
+                                <input type="text" class="form-control" id="desa" name="desa" maxlength="150" value="{{ old('desa') }}" placeholder="klik untuk memilih desa, atau ketik untuk menyaring">
+                            </div>
+                        @else
+                            <input type="text" class="form-control" id="desa" name="desa" maxlength="150" value="{{ old('desa') }}" placeholder="ketik nama desa">
+                            <div class="form-text text-warning">{{ $desaGalat ?? 'Daftar desa dari Billing tidak tersedia.' }} Nama desa diketik manual.</div>
+                        @endif
+                        <div class="form-text">Untuk gangguan massal (mis. kabel fiber putus): semua pelanggan desa ini dianggap terdampak, tidak perlu dipilih satu per satu.</div>
+                        <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="tiketDesa"><i class="bx bx-check-double"></i> Centang semua tiket terbuka dari desa ini</button>
+                    </div>
+
+                    <div data-cakupan="tanpa" class="d-none small text-muted">
+                        Untuk pekerjaan jaringan / kantor yang tidak terkait pelanggan tertentu (mis. pemeliharaan, cek kualitas).
+                    </div>
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 mt-4"><i class="bx bx-send me-1"></i> Simpan & umumkan ke teknisi</button>
+        </div>
+    </div>
+</form>
+
+<template id="templatManual">
+    @include('admin.fsm.partials.pelanggan_manual', ['i' => '__I__', 'm' => []])
+</template>
+
+<script src="{{ asset('js/pilih-fsm.js') }}?v={{ filemtime(public_path('js/pilih-fsm.js')) }}"></script>
+<script>
+(function () {
+    const url = @json(route('pelanggan-billing.cari'));
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const $ = (s) => document.querySelector(s);
+    const kotak = $('#cariPelanggan'), daftar = $('#daftarPelanggan');
+
+    function hitung() {
+        $('#jumlahPelanggan').textContent = daftar.children.length + $('#daftarManual').children.length;
+        $('#jumlahTiket').textContent = document.querySelectorAll('.cek-tiket:checked').length + ' dipilih';
+    }
+
+    const sudahDipilih = (kode) => !!daftar.querySelector('[data-kode="' + CSS.escape(kode) + '"]');
+    let pilihan = null;
+    if (!kotak.disabled) {
+        pilihan = PilihPelanggan(kotak, {
+            url,
+            tetapTerbuka: true, // bisa langsung pilih banyak pelanggan
+            sudahDipilih,
+            saatPilih(p) {
+                const li = document.createElement('li');
+                li.className = 'list-group-item d-flex justify-content-between align-items-center';
+                li.dataset.kode = p.kode;
+                li.innerHTML = '<span><strong>' + esc(p.nama) + '</strong> <span class="text-muted">' + esc([p.kode, p.desa].filter(Boolean).join(' · ')) + '</span></span>' +
+                    '<input type="hidden" name="pelanggan_kode[]" value="' + esc(p.kode) + '">' +
+                    '<button type="button" class="btn btn-sm btn-link text-danger p-0 hapus-baris">hapus</button>';
+                daftar.appendChild(li);
+                hitung();
+            },
+        });
+    }
+    document.addEventListener('click', (e) => {
+        const h = e.target.closest('.hapus-baris');
+        if (h) { h.closest('li, .baris-manual').remove(); hitung(); if (pilihan) pilihan.segarkan(); }
+    });
+    let nomorManual = {{ count($manualLama) + 100 }};
+    $('#tambahManual').addEventListener('click', () => {
+        const div = document.createElement('div');
+        div.innerHTML = $('#templatManual').innerHTML.replaceAll('__I__', nomorManual++);
+        $('#daftarManual').appendChild(div.firstElementChild);
+        hitung();
+    });
+
+    // sasaran
+    function tampilCakupan() {
+        const pilih = document.querySelector('.pilih-cakupan:checked')?.value;
+        document.querySelectorAll('[data-cakupan]').forEach((el) => {
+            const aktif = el.dataset.cakupan === pilih;
+            el.classList.toggle('d-none', !aktif);
+            el.querySelectorAll('input, select').forEach((i) => { if (i.id !== 'cariPelanggan') i.disabled = !aktif; });
+        });
+    }
+    document.querySelectorAll('.pilih-cakupan').forEach((r) => r.addEventListener('change', tampilCakupan));
+    tampilCakupan();
+    const jenis = $('#jenis_pekerjaan_id');
+    const wajib = () => $('#labelWajib').classList.toggle('d-none', jenis.selectedOptions[0]?.dataset.pelanggan !== '1');
+    jenis.addEventListener('change', wajib);
+    wajib();
+
+    // tiket
+    const saring = $('#saringTiket');
+    if (saring) saring.addEventListener('input', () => {
+        const q = saring.value.trim().toLowerCase();
+        document.querySelectorAll('.baris-tiket').forEach((b) => b.classList.toggle('d-none', q !== '' && !b.dataset.cari.includes(q)));
+    });
+    document.querySelectorAll('.cek-tiket').forEach((c) => c.addEventListener('change', hitung));
+    // jumlah tiket terbuka per desa, ditampilkan di daftar desa (tanda gangguan massal)
+    const tiketPerDesa = {};
+    document.querySelectorAll('.baris-tiket').forEach((b) => { if (b.dataset.desa) tiketPerDesa[b.dataset.desa] = (tiketPerDesa[b.dataset.desa] || 0) + 1; });
+    const daftarDesa = @json($desa);
+    if (daftarDesa.length) PilihDesa($('#desa'), daftarDesa, {
+        info: (nama) => tiketPerDesa[nama.toLowerCase()] ? '<span class="badge bg-label-danger">' + tiketPerDesa[nama.toLowerCase()] + ' tiket</span>' : '',
+    });
+    $('#tiketDesa').addEventListener('click', () => {
+        const desa = ($('#desa').value || '').trim().toLowerCase();
+        if (!desa) return;
+        document.querySelectorAll('.baris-tiket').forEach((b) => { if (b.dataset.desa === desa) b.querySelector('.cek-tiket').checked = true; });
+        hitung();
+    });
+    hitung();
+})();
+</script>
+@endsection

@@ -30,12 +30,17 @@ class PenagihanController extends Controller
         // Gunakan collect untuk memudahkan pengolahan
         $customers = collect($customersData);
 
+        // Semua tagihan belum lunas diambil SEKALI lalu dikelompokkan per customer
+        // (dulu 1 query + eager load per customer = N+1).
+        $tagihanPerCustomer = Penagihan::with('laporan_kerja.tagihan', 'pembayaran', 'penjualan')
+            ->whereIn('customer_id', $customers->pluck('id')->filter()->all())
+            ->where('status', '<>', 'lunas')
+            ->get()
+            ->groupBy('customer_id');
+
         // Ubah setiap customer agar memiliki tagihan terkait
-        $customers = $customers->map(function ($customer) {
-            $tagihans = Penagihan::with('laporan_kerja.tagihan', 'pembayaran', 'penjualan')
-                ->where('customer_id', $customer['id'])
-                ->where('status', '<>', 'lunas')
-                ->get(); // ->get() untuk eksekusi query
+        $customers = $customers->map(function ($customer) use ($tagihanPerCustomer) {
+            $tagihans = $tagihanPerCustomer->get($customer['id'], new \Illuminate\Database\Eloquent\Collection());
             $sisaTagihan = 0;
             foreach ($tagihans as $data) {
                 $totalTagihan = $data->laporan_kerja?->flatMap->tagihan->sum('total_biaya') + $data->penjualan->sum('total_biaya');

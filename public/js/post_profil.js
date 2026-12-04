@@ -14,6 +14,9 @@ document.addEventListener('DOMContentLoaded', function () {
   const cropSaveBtn = document.getElementById('cropSaveBtn');
   const cropCancelBtn = document.getElementById('cropCancelBtn');
 
+  // hanya halaman profil yang punya elemen ini; halaman lain dilewati (dulu memunculkan error JS di setiap halaman)
+  if (!accountUserImage || !fileInput) return;
+
   let croppieInstance = null;
   const resetImage = accountUserImage.src;
 

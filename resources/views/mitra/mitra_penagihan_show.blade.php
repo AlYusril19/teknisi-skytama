@@ -10,6 +10,7 @@
             <div class="card flex-fill">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h5 class="mb-0">Tagihan Teknisi dan Barang {{ $tanggalTagihan }}</h5>
+                    <a href="{{ route('aduan-mitra.index', ['penagihan' => $penagihan->id]) }}" class="btn btn-sm btn-outline-danger"><i class="bx bx-error-alt me-1"></i> Ajukan kejanggalan</a>
                     <form action="{{ route('laporan-mitra.index') }}" method="GET">
                         <div class="input-group input-group-sm">
                         <button type="submit" name="transaksi" value="{{ $id }}" class="btn btn-secondary">
@@ -41,7 +42,8 @@
                                 <td align="center" class="align-middle">{{ $data->tanggal_kegiatan }}</td>
                                 <td class="align-middle">
                                 @if ($data->jenis_kegiatan === 'mitra')
-                                    Teknisi: 
+                                    <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaJenisMitra($data->jenis_pekerjaan_mitra) }} mb-1">{{ \App\Models\LaporanKerja::labelJenisMitra($data->jenis_pekerjaan_mitra) }}</span><br>
+                                    Teknisi:
                                     {{ formatRupiah(
                                         $data->tagihan->filter(fn($item) => $item['nama_biaya'] !== 'Biaya Barang')
                                                     ->sum('total_biaya')

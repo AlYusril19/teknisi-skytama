@@ -9,6 +9,7 @@ use App\Models\LaporanKerja;
 use App\Models\Teknisi;
 use App\Models\UserApi;
 use App\Models\Kendaraan;
+use App\Services\KendaraanLaporan;
 use App\Services\NotifikasiService;
 use BarangHelper;
 use Illuminate\Http\Request;
@@ -101,8 +102,9 @@ class LaporanKerjaController extends Controller
             });
         }
 
-        // Ambil data laporan yang sudah difilter
-        $laporan = $laporanQuery->orderBy('tanggal_kegiatan', 'desc')->get();
+        // Ambil data laporan yang sudah difilter.
+        // Dipaginasi + eager load tag teknisi: dulu ->get() SEMUA laporan selesai dan 1 query + panggilan API per baris.
+        $laporan = $laporanQuery->with('teknisi')->orderBy('tanggal_kegiatan', 'desc')->paginate(25);
 
         // Mengambil data user teknisi dan tag teknisi
         foreach ($laporan as $lap) {
@@ -129,15 +131,18 @@ class LaporanKerjaController extends Controller
         $customers = ApiResponse::get('/api/get-customer')->json();
         $teknisi = ApiResponse::get('/api/get-teknisi/'.$userId)->json();
         $helper = ApiResponse::get('/api/get-helper/'.$userId)->json();
-        $kendaraans = Kendaraan::latest()->get();
+        $kendaraans = Kendaraan::where('aktif', true)->orderBy('nama')->get();
+        $woLaporan = $this->workOrderUntukLaporan(request('wo'));
 
-        return view('teknisi.laporan_kerja_create', compact([
-            'barangs', 
-            'customers', 
+        // satu form untuk buat & edit: tanpa $laporan = mode buat baru
+        return view('teknisi.laporan_kerja_form', compact([
+            'barangs',
+            'customers',
             'barangsKembali',
             'teknisi',
             'helper',
-            'kendaraans'
+            'kendaraans',
+            'woLaporan'
         ]));
     }
 
@@ -158,7 +163,7 @@ class LaporanKerjaController extends Controller
         // Format pesan WhatsApp
         $pesanWhatsApp = "Laporan *" . $userName . "* :\n" .
                         "Tanggal: " . $request->tanggal_kegiatan . "\n" .
-                        "Jam Kerja : " . $request->jam_mulai . " - " . $request->jam_selesai . "\n".
+                        "Jam Kerja : " . $request->jam_mulai . " - " . $request->jam_selesai . $this->keteranganLewatHari($request) . "\n".
                         "Jenis Kegiatan: " . $request->jenis_kegiatan . "\n" .
                         "Keterangan Kegiatan: " . $request->keterangan_kegiatan . "\n" .
                         "Barang: ";
@@ -167,13 +172,8 @@ class LaporanKerjaController extends Controller
 
         // Format data barang keluar untuk dikirim ke web lama
         if ($request->barang_ids != null) {
-            $barangKeluar = [];
-            foreach ($request->barang_ids as $index => $barangId) {
-                $barangKeluar[] = [
-                    'id' => $barangId, // ID barang dari web lama
-                    'jumlah' => $request->jumlah[$index], // Jumlah barang keluar
-                ];
-            }
+            // barang_oleh[] (opsional) = siapa yang mengeluarkan barang; kosong = pembuat laporan
+            $barangKeluar = \App\Services\KehadiranLaporan::barangDariForm($request->barang_ids, $request->jumlah, $request->barang_oleh, $userId);
             foreach ($barangKeluar as $barang) {
                 // Cari data barang berdasarkan ID di array $barangs
                 $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
@@ -190,13 +190,7 @@ class LaporanKerjaController extends Controller
 
         // Format data barang kembali untuk dikirim ke web lama
         if ($request->barang_kembali_ids != null) {
-            $barangKembali = [];
-            foreach ($request->barang_kembali_ids as $index => $barangId) {
-                $barangKembali[] = [
-                    'id' => $barangId, // ID barang dari web lama
-                    'jumlah' => $request->jumlah_kembali[$index], // Jumlah barang kembali
-                ];
-            }
+            $barangKembali = \App\Services\KehadiranLaporan::barangDariForm($request->barang_kembali_ids, $request->jumlah_kembali, $request->barang_kembali_oleh, $userId);
             foreach ($barangKembali as $barang) {
                 // Cari data barang berdasarkan ID di array $barangs
                 $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
@@ -222,7 +216,9 @@ class LaporanKerjaController extends Controller
                     'tanggal_kegiatan' => $request->tanggal_kegiatan,
                     'jam_mulai' => $request->jam_mulai,
                     'jam_selesai' => $request->jam_selesai, 
+                    'tanggal_selesai' => $this->tanggalSelesai($request),
                     'customer_id' => $customerId,
+                    'jenis_pekerjaan_mitra' => $this->jenisPekerjaanMitra($request),
                     'barang' => json_encode($barangKeluar), // Simpan data barang sebagai JSON
                     'barang_kembali' => json_encode($barangKembali), // Simpan data barang sebagai JSON
                     'status' => $request->status,
@@ -230,6 +226,9 @@ class LaporanKerjaController extends Controller
                 ];
 
         // Simpan laporan kerja di database web baru
+        if (! LaporanKerja::adaKolomJenisMitra()) {
+            unset($laporan['jenis_pekerjaan_mitra']); // sebelum migrate: abaikan, alur lama tetap jalan
+        }
         $laporan = LaporanKerja::create($laporan);
         if ($request->hasFile('fotos')) {
             foreach ($request->file('fotos') as $foto) {
@@ -267,11 +266,35 @@ class LaporanKerjaController extends Controller
             $message .= 'dan tag helper ';
         }
 
+        // kendaraan per orang + reimburse BBM kendaraan mandiri (tidak boleh menggagalkan simpan laporan)
+        $peringatanKendaraan = [];
+        try {
+            $peringatanKendaraan = KendaraanLaporan::simpanDariForm($laporan, $request, (string) session('user_id'));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Simpan kendaraan/reimburse laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+            $peringatanKendaraan[] = 'Data kendaraan/reimburse gagal disimpan, silakan edit laporan atau hubungi admin.';
+        }
+        $peringatanKendaraan = $peringatanKendaraan ? ' ' . implode(' ', array_unique($peringatanKendaraan)) : '';
+        $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request);
+
+        // laporan dibuat dari work order selesai: simpan tautannya di work order (tabel laporan tidak diubah)
+        if ($request->filled('work_order_id')) {
+            try {
+                $wo = $this->workOrderUntukLaporan($request->input('work_order_id'));
+                if ($wo) {
+                    $wo->update(['laporan_kerja_id' => $laporan->id]);
+                    \App\Services\AlurWorkOrder::catat($wo, 'laporan', $wo->status, $wo->status, 'Laporan kerja #' . $laporan->id . ' dibuat.');
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Tautan WO ke laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+            }
+        }
+
         // $messageTelegram = $userName . " Telah mengirim laporan, harap segera dicek";
         // sendMessageAdmin($messageTelegram);
 
         return redirect()->route('laporan.index')
-                        ->with('success', 'Laporan ' .$message. 'berhasil disimpan.');
+                        ->with('success', 'Laporan ' .$message. 'berhasil disimpan.' . $peringatanKendaraan);
     }
 
     /**
@@ -316,13 +339,23 @@ class LaporanKerjaController extends Controller
     public function edit(string $id)
     {
         $userId = session('user_id');
-        $kendaraans = Kendaraan::latest()->get();
-        $laporan = LaporanKerja::with('teknisi','kendaraan')->findOrFail($id);
+        $laporan = LaporanKerja::with('teknisi','kendaraan','galeri')->findOrFail($id);
 
-        // validasi status laporan
+        // validasi status laporan (dicek sebelum memanggil API agar penolakan cepat)
         if ($laporan->status === 'selesai' || $laporan->status === 'pending') {
             return redirect()->back()->with('error', 'Laporan sudah di post tidak dapat diedit.');
         }
+        // kendaraan & reimburse per orang yang sudah tersimpan (kosong untuk laporan lama / sebelum migrate)
+        $kendaraanOrang = [];
+        $reimburseOrang = [];
+        if (KendaraanLaporan::tersedia()) {
+            $kendaraanOrang = \App\Models\LaporanKendaraan::where('laporan_id', $laporan->id)->pluck('kendaraan_id', 'user_id')->all();
+            $reimburseOrang = \App\Models\Reimburse::where('laporan_id', $laporan->id)->get()->keyBy('user_id');
+        }
+        $kendaraans = Kendaraan::where('aktif', true)
+            ->orWhereIn('id', array_filter(array_merge([$laporan->kendaraan_id], array_values($kendaraanOrang))))
+            ->orderBy('nama')->get();
+
         // Decode JSON barang ke dalam array
         $barangKeluar = json_decode($laporan->barang, true);
         $barangKembali = json_decode($laporan->barang_kembali, true);
@@ -345,7 +378,7 @@ class LaporanKerjaController extends Controller
         $existingTeknisi = getTeknisi($laporan);
         $existingHelper = getHelper($laporan);
 
-        return view('teknisi.laporan_kerja_edit', compact([
+        return view('teknisi.laporan_kerja_form', compact([
             'barangs', 
             'barangsKembali', 
             'laporan', 
@@ -357,6 +390,8 @@ class LaporanKerjaController extends Controller
             'helper',
             'existingHelper',
             'kendaraans',
+            'kendaraanOrang',
+            'reimburseOrang',
         ]));
     }
 
@@ -381,13 +416,8 @@ class LaporanKerjaController extends Controller
         $message = '';
         // Format data barang keluar untuk dikirim ke web lama
         if ($request->barang_ids != null) {
-            $barangKeluar = [];
-            foreach ($request->barang_ids as $index => $barangId) {
-                $barangKeluar[] = [
-                    'id' => $barangId, // ID barang dari web lama
-                    'jumlah' => $request->jumlah[$index], // Jumlah barang keluar
-                ];
-            }
+            // pemilik barang dari tim yang bergabung ikut terbawa lewat barang_oleh[]
+            $barangKeluar = \App\Services\KehadiranLaporan::barangDariForm($request->barang_ids, $request->jumlah, $request->barang_oleh, $laporan->user_id);
             $message .= 'dan barang keluar ';
         } else {
             $barangKeluar = null;
@@ -395,13 +425,7 @@ class LaporanKerjaController extends Controller
 
         // Format data barang kembali untuk dikirim ke web lama
         if ($request->barang_kembali_ids != null) {
-            $barangKembali = [];
-            foreach ($request->barang_kembali_ids as $index => $barangId) {
-                $barangKembali[] = [
-                    'id' => $barangId, // ID barang dari web lama
-                    'jumlah' => $request->jumlah_kembali[$index], // Jumlah barang keluar
-                ];
-            }
+            $barangKembali = \App\Services\KehadiranLaporan::barangDariForm($request->barang_kembali_ids, $request->jumlah_kembali, $request->barang_kembali_oleh, $laporan->user_id);
             $message .= 'dan barang kembali ';
         } else {
             $barangKembali = null;
@@ -427,9 +451,11 @@ class LaporanKerjaController extends Controller
                     'tanggal_kegiatan' => $request->tanggal_kegiatan,
                     'jam_mulai' => $request->jam_mulai,
                     'jam_selesai' => $request->jam_selesai,
+                    'tanggal_selesai' => $this->tanggalSelesai($request),
                     'barang' => json_encode($barangKeluar), // Simpan data barang sebagai JSON
                     'barang_kembali' => json_encode($barangKembali), // Simpan data barang sebagai JSON
                     'customer_id' => $customerId,
+                    'jenis_pekerjaan_mitra' => $this->jenisPekerjaanMitra($request),
                     'status' => $request->status,
                     'kendaraan_id' => $request->kendaraan_id,
                 ];
@@ -462,12 +488,25 @@ class LaporanKerjaController extends Controller
             $message .= 'dan tag helper ';
         }
 
-        if ($request->status === 'draft') {
-            $laporan->update($data);
-            return redirect()->route('laporan.index')->with('success', 'Laporan ' .$message. 'disimpan di draft.');
+        // kendaraan per orang + reimburse BBM kendaraan mandiri (tidak boleh menggagalkan simpan laporan)
+        $peringatanKendaraan = [];
+        try {
+            $peringatanKendaraan = KendaraanLaporan::simpanDariForm($laporan, $request, (string) session('user_id'));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Simpan kendaraan/reimburse laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+            $peringatanKendaraan[] = 'Data kendaraan/reimburse gagal disimpan, silakan edit laporan atau hubungi admin.';
+        }
+        $peringatanKendaraan = $peringatanKendaraan ? ' ' . implode(' ', array_unique($peringatanKendaraan)) : '';
+
+        if (! LaporanKerja::adaKolomJenisMitra()) {
+            unset($data['jenis_pekerjaan_mitra']); // sebelum migrate: abaikan, alur lama tetap jalan
         }
         $laporan->update($data);
-        return redirect()->route('laporan.index')->with('success', 'Laporan ' .$message. 'berhasil di post.');
+        $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request);
+        if ($request->status === 'draft') {
+            return redirect()->route('laporan.index')->with('success', 'Laporan ' .$message. 'disimpan di draft.' . $peringatanKendaraan);
+        }
+        return redirect()->route('laporan.index')->with('success', 'Laporan ' .$message. 'berhasil di post.' . $peringatanKendaraan);
     }
 
     /**
@@ -517,19 +556,105 @@ class LaporanKerjaController extends Controller
         return response()->json(['success' => false, 'message' => 'Gambar tidak ditemukan'], 404);
     }
 
+    /**
+     * Jam per orang dari form ("Beda jam"). Tidak boleh menggagalkan simpan laporan.
+     * Mengembalikan teks peringatan (diawali spasi) atau ''.
+     */
+    private function simpanJamOrang(LaporanKerja $laporan, Request $request): string
+    {
+        if (! $request->has('jam_orang')) {
+            return ''; // form lama (cache browser) tanpa bagian jam per orang: data kehadiran dibiarkan
+        }
+        try {
+            $peringatan = \App\Services\KehadiranLaporan::simpanDariForm($laporan->fresh(), $request, (string) session('user_id'));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Simpan jam per orang laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+            $peringatan = ['Jam per orang gagal disimpan, semua dianggap ikut jam laporan. Silakan edit laporan atau hubungi admin.'];
+        }
+
+        return $peringatan ? ' ' . implode(' ', array_unique($peringatan)) : '';
+    }
+
+    /** Tanggal selesai yang disimpan; kosong = aturan lama (jam selesai <= jam mulai berarti besok). */
+    /** Jenis pekerjaan mitra hanya disimpan untuk laporan mitra; selain itu null. */
+    private function jenisPekerjaanMitra(Request $request): ?string
+    {
+        if ($request->jenis_kegiatan !== 'mitra') {
+            return null;
+        }
+        $jenis = (string) $request->input('jenis_pekerjaan_mitra');
+
+        return array_key_exists($jenis, LaporanKerja::JENIS_MITRA) ? $jenis : null;
+    }
+
+    private function tanggalSelesai(Request $request): string
+    {
+        return LaporanKerja::tentukanTanggalSelesai(
+            $request->tanggal_kegiatan,
+            $request->jam_mulai,
+            $request->jam_selesai,
+            $request->tanggal_selesai
+        );
+    }
+
+    private function keteranganLewatHari(Request $request): string
+    {
+        if (! $request->tanggal_kegiatan || ! $request->jam_mulai || ! $request->jam_selesai) {
+            return '';
+        }
+        $selesai = $this->tanggalSelesai($request);
+
+        return $selesai !== \Carbon\Carbon::parse($request->tanggal_kegiatan)->toDateString() ? ' (selesai ' . $selesai . ')' : '';
+    }
+
+    /**
+     * Work order milik teknisi yang login, sudah selesai, dan belum punya laporan.
+     * null jika tidak memenuhi / tabel work order belum ada.
+     */
+    private function workOrderUntukLaporan($id): ?\App\Models\WorkOrder
+    {
+        if (! $id || ! ctype_digit((string) $id)) {
+            return null;
+        }
+        try {
+            $wo = \App\Models\WorkOrder::with('jenis', 'penugasan', 'pelanggan')->find((int) $id);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        return $wo && $wo->status === 'selesai' && ! $wo->laporan_kerja_id && $wo->ditugaskanKe(session('user_id')) ? $wo : null;
+    }
+
     private function validateRequest($request){
         $request->validate([
             'tanggal_kegiatan' => 'required|date',
             'jam_mulai' => 'required',
             'jam_selesai' => 'required',
+            'tanggal_selesai' => [
+                'nullable', 'date', 'after_or_equal:tanggal_kegiatan',
+                function ($attribute, $value, $fail) use ($request) {
+                    if ($request->tanggal_kegiatan && \Carbon\Carbon::parse($request->tanggal_kegiatan)->diffInDays(\Carbon\Carbon::parse($value)) > LaporanKerja::MAKS_HARI) {
+                        $fail('Tanggal selesai maksimal ' . LaporanKerja::MAKS_HARI . ' hari setelah tanggal kegiatan.');
+                    }
+                },
+            ],
             'jenis_kegiatan' => 'required|string',
             'keterangan_kegiatan' => 'required|string',
             'alamat_kegiatan' => 'required|string',
             'status' => 'required|in:draft,pending',
             'customer_id' => 'nullable',
+            // jenis pekerjaan laporan mitra: wajib saat dikirim (pending), draft boleh kosong
+            'jenis_pekerjaan_mitra' => [
+                'nullable',
+                \Illuminate\Validation\Rule::in(array_keys(LaporanKerja::JENIS_MITRA)),
+                \Illuminate\Validation\Rule::requiredIf(fn () => $request->jenis_kegiatan === 'mitra' && $request->status === 'pending'),
+            ],
             'fotos' => 'nullable', // Bisa kosong
             'fotos.*' => 'image|mimes:jpeg,png,jpg,gif,svg|max:5120', // Validasi untuk setiap file dalam array 'fotos'
-            'kendaraan_id' => 'nullable',
-        ]);
+        ] + KendaraanLaporan::aturanValidasi($request), [
+            'tanggal_selesai.after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal kegiatan.',
+            'jenis_pekerjaan_mitra.required' => 'Pilih jenis pekerjaan (perbaikan / pemasangan / migrasi / pemutusan) untuk laporan mitra.',
+            'jenis_pekerjaan_mitra.in' => 'Jenis pekerjaan mitra tidak dikenal.',
+        ] + KendaraanLaporan::pesanValidasi());
     }
 }

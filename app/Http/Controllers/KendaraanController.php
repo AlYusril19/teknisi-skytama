@@ -37,6 +37,9 @@ class KendaraanController extends Controller
             'harga_bbm' => 'required|numeric|min:0',
             'aktif' => 'nullable|boolean',
             'keterangan' => 'nullable|string',
+            'kepemilikan' => 'nullable|in:kantor,pribadi',
+            'menit_per_km' => 'nullable|numeric|min:0',
+            'penyusutan_per_km' => 'nullable|numeric|min:0',
         ], [
             'nama.required' => 'Nama kendaraan wajib diisi.',
             'jenis.required' => 'Jenis kendaraan wajib diisi.',
@@ -48,6 +51,7 @@ class KendaraanController extends Controller
         ]);
 
         $validated['aktif'] = $request->boolean('aktif');
+        $validated['kepemilikan'] = $validated['kepemilikan'] ?? 'kantor';
 
         Kendaraan::create($validated);
 
@@ -85,9 +89,13 @@ class KendaraanController extends Controller
             'harga_bbm' => 'required|numeric|min:0',
             'aktif' => 'nullable|boolean',
             'keterangan' => 'nullable|string',
+            'kepemilikan' => 'nullable|in:kantor,pribadi',
+            'menit_per_km' => 'nullable|numeric|min:0',
+            'penyusutan_per_km' => 'nullable|numeric|min:0',
         ]);
 
         $validated['aktif'] = $request->boolean('aktif');
+        $validated['kepemilikan'] = $validated['kepemilikan'] ?? 'kantor';
 
         $kendaraan->update($validated);
 

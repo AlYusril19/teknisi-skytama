@@ -41,7 +41,7 @@ class TeknisiBerandaController extends Controller
             ->count();
 
         // Laporan untuk periode sekarang
-        $laporanSekarang = LaporanKerja::with('teknisi')
+        $laporanSekarang = LaporanKerja::with(\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'])
             ->where(function ($query) use ($tanggalAwal, $tanggalAkhir, $userId) {
                 $query->whereBetween('tanggal_kegiatan', [$tanggalAwal, $tanggalAkhir])
                     ->where('status', 'selesai')
@@ -53,10 +53,12 @@ class TeknisiBerandaController extends Controller
                     });
             })
             ->get();
+        // jam milik user ini (tim susulan / pulang lebih awal), di memori saja
+        $laporanSekarang->each(fn ($l) => $l->terapkanJamUntuk($userId));
 
 
         // Laporan untuk periode bulan sebelumnya
-        $laporanKemarin = LaporanKerja::with('teknisi')
+        $laporanKemarin = LaporanKerja::with(\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'])
             ->where(function ($query) use ($tanggalAwalBulanLalu, $tanggalAkhirBulanLalu, $userId) {
                 $query->whereBetween('tanggal_kegiatan', [$tanggalAwalBulanLalu, $tanggalAkhirBulanLalu])
                     ->where('status', 'selesai')
@@ -68,6 +70,7 @@ class TeknisiBerandaController extends Controller
                     });
             })
             ->get();
+        $laporanKemarin->each(fn ($l) => $l->terapkanJamUntuk($userId));
 
         // laporan lembur
         $jamLemburSekarang = $laporanSekarang->filter(function ($laporan) {

@@ -12,7 +12,14 @@
   const cfg = window.AppConfig || {};
   const POLL_MS = 3000;
 
+  // jenis percakapan: 'laporan' (komentar laporan kerja) atau 'reimburse' (komentar pengajuan reimburse)
+  const JENIS = {
+    laporan: { fetch: id => '/chat-laporan/' + id + '/fetch', store: '/chat-laporan', kunci: 'laporan_id', mention: true },
+    reimburse: { fetch: id => '/chat-reimburse/' + id + '/fetch', store: '/chat-reimburse', kunci: 'reimburse_id', mention: false },
+  };
+
   const state = {
+    jenis: 'laporan',
     laporanId: null,
     lastId: 0,
     lastDate: null,
@@ -329,12 +336,12 @@
     try {
       const headers = { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
       if (!initial) headers['X-Idle-Ignore'] = '1'; // polling otomatis bukan aktivitas user
-      const res = await fetch(url('/chat-laporan/' + laporanId + '/fetch?after=' + (initial ? 0 : state.lastId)), {
+      const res = await fetch(url(JENIS[state.jenis].fetch(laporanId) + '?after=' + (initial ? 0 : state.lastId)), {
         headers,
         credentials: 'same-origin',
       });
       if (window.SesiIdle && window.SesiIdle.handle(res)) return;
-      if (!res.ok) throw new Error(res.status === 403 ? 'Anda tidak memiliki akses ke laporan ini.' : 'Gagal memuat komentar.');
+      if (!res.ok) throw new Error(res.status === 403 ? 'Anda tidak memiliki akses ke ' + (state.jenis === 'reimburse' ? 'pengajuan' : 'laporan') + ' ini.' : 'Gagal memuat komentar.');
       const data = await res.json();
       if (laporanId !== state.laporanId) return; // modal sudah pindah laporan
 
@@ -353,7 +360,7 @@
       if (initial) scrollToBottom(false);
       state.lastId = Math.max(state.lastId, data.last_id || 0);
 
-      if (data.messages.length && window.Notifikasi) window.Notifikasi.refresh();
+      if (data.messages.length && window.Notifikasi && state.jenis === 'laporan') window.Notifikasi.refresh();
     } catch (err) {
       if (initial) {
         listEl.innerHTML = '';
@@ -410,7 +417,7 @@
     autoResize();
 
     try {
-      const res = await fetch(url('/chat-laporan'), {
+      const res = await fetch(url(JENIS[state.jenis].store), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -420,7 +427,7 @@
         },
         credentials: 'same-origin',
         body: JSON.stringify({
-          laporan_id: state.laporanId,
+          [JENIS[state.jenis].kunci]: state.laporanId,
           komentar: text,
           reply_to_id: replyTo ? replyTo.id : null,
           mention_ids: mentions.map(p => p.id),
@@ -456,8 +463,12 @@
     }
   }
 
-  function open(laporanId) {
+  function open(laporanId, jenis) {
     if (!modal) return;
+    state.jenis = JENIS[jenis] ? jenis : 'laporan';
+    // reimburse: tanpa @mention & balas-kutip (cukup percakapan admin <-> teknisi)
+    modalEl.classList.toggle('chat-sederhana', !JENIS[state.jenis].mention);
+    if (inputEl) inputEl.placeholder = JENIS[state.jenis].mention ? 'Tulis komentar... ketik @ untuk menyebut user' : 'Tulis komentar...';
     state.laporanId = Number(laporanId);
     state.lastId = 0;
     state.participants = [];
@@ -524,14 +535,21 @@
 
     // tombol "Comment" di halaman mana pun
     document.addEventListener('click', e => {
-      const trigger = e.target.closest('[data-chat-laporan]');
+      const trigger = e.target.closest('[data-chat-laporan], [data-chat-reimburse]');
       if (!trigger) return;
       e.preventDefault();
-      open(trigger.dataset.chatLaporan);
+      if (trigger.dataset.chatReimburse) {
+        open(trigger.dataset.chatReimburse, 'reimburse');
+        // badge belum dibaca pada tombol langsung hilang setelah dibuka
+        trigger.querySelectorAll('.notif-chat').forEach(b => { b.style.display = 'none'; b.textContent = ''; });
+      } else {
+        open(trigger.dataset.chatLaporan);
+      }
     });
   }
 
   window.ChatLaporan = { open };
+  window.ChatReimburse = { open: id => open(id, 'reimburse') };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);

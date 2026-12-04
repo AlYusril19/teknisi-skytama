@@ -74,6 +74,9 @@
                             <span class="badge bg-label-info">
                                 {{ $item->jenis }}
                             </span>
+                            @if(($item->kepemilikan ?? 'kantor') === 'pribadi')
+                                <span class="badge bg-label-warning">Pribadi</span>
+                            @endif
                         </td>
 
                         <td>

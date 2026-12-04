@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\HakAkses;
 use App\Services\UserMirror;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -41,7 +42,9 @@ class LoginController extends Controller
                 'api_token' => $token,
                 'user_id' => $user['id'],
                 'user_name' => $user['name'],
-                'user_role' => $user['role'],
+                // role efektif di web ini (bisa diatur superadmin), role asli dari gudang tetap disimpan
+                'user_role' => HakAkses::peranUntuk($user['id'], $user['role']),
+                'user_role_gudang' => $user['role'],
                 'user_email' => $user['email'],
                 'user_photo' => $user['photo'],
                 'id_telegram' => $user['id_telegram'],
@@ -59,16 +62,17 @@ class LoginController extends Controller
                     Auth::login($mirror);
                 }
 
-                // Redirect ke dashboard atau halaman lain
-                if ($user['role'] === 'mitra') {
-                    return redirect()->route('mitra.index')->with('success', 'Login successful');
+                // Redirect ke halaman pertama yang boleh dibuka role ini
+                $halaman = HakAkses::halamanAwal(session('user_role'));
+                if ($halaman) {
+                    return redirect($halaman)->with('success', 'Login successful');
                 }
-                if ($user['role'] === 'staff' || $user['role'] === 'magang') {
-                    return redirect()->route('teknisi.index')->with('success', 'Login successful');
-                }
-                if ($user['role'] === 'admin' || $user['role'] === 'superadmin') {
-                    return redirect()->route('admin.index')->with('success', 'Login successful');
-                }
+
+                // role belum diberi akses (mis. operator baru): jangan tampilkan halaman kosong
+                $role = session('user_role');
+                self::clearSession();
+
+                return redirect('/login')->with('error', 'Akun Anda (role ' . $role . ') belum diberi akses ke web ini. Hubungi superadmin.');
             } else {
                 return view('layouts.app_sneat_error');
             }
@@ -94,7 +98,7 @@ class LoginController extends Controller
     {
         Auth::logout();
         session()->forget([
-            'api_token', 'user_id', 'user_name', 'user_role', 'user_email',
+            'api_token', 'user_id', 'user_name', 'user_role', 'user_role_gudang', 'user_email',
             'user_photo', 'id_telegram', 'nohp', 'last_activity_at',
         ]);
         session()->regenerateToken();

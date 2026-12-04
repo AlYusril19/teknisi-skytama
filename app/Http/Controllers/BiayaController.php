@@ -54,7 +54,8 @@ class BiayaController extends Controller
             'jam_lembur' => 'nullable',
             'kabel' => 'nullable',
             'transport' => 'nullable',
-            'jarak_tempuh' => 'nullable'
+            'jarak_tempuh' => 'nullable',
+            'markup_persen' => 'nullable|numeric|min:0|max:1000',
         ]);
         try {
             DB::beginTransaction();
@@ -80,7 +81,9 @@ class BiayaController extends Controller
                 'jam_lembur' => $request->jam_lembur,
                 'kabel' => $request->kabel,
                 'transport' => $request->transport,
-                'jarak_tempuh' => $request->jarak_tempuh
+                'jarak_tempuh' => $request->jarak_tempuh,
+                // kosong = ikut markup global di Pengaturan Tagihan
+                'markup_persen' => $request->filled('markup_persen') ? $request->markup_persen : null,
             ]);
             DB::commit();
             return redirect()->route('biaya-admin.index')->with('success', 'Biaya berhasil disimpan.');
@@ -123,7 +126,8 @@ class BiayaController extends Controller
             'jam_lembur' => 'nullable',
             'kabel' => 'nullable',
             'transport' => 'nullable',
-            'jarak_tempuh' => 'nullable'
+            'jarak_tempuh' => 'nullable',
+            'markup_persen' => 'nullable|numeric|min:0|max:1000',
         ]);
         $customerId = $biaya->customer_id;
         // dd($customerId);
@@ -142,7 +146,9 @@ class BiayaController extends Controller
                 'jam_lembur' => $request->jam_lembur,
                 'kabel' => $request->kabel,
                 'transport' => $request->transport,
-                'jarak_tempuh' => $request->jarak_tempuh
+                'jarak_tempuh' => $request->jarak_tempuh,
+                // kosong = ikut markup global di Pengaturan Tagihan
+                'markup_persen' => $request->filled('markup_persen') ? $request->markup_persen : null,
             ]);
             DB::commit();
             return redirect()->route('biaya-admin.index')->with('success', 'Biaya berhasil disimpan.');

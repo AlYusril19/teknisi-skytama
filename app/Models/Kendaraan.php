@@ -17,6 +17,9 @@ class Kendaraan extends Model
         'harga_bbm',
         'aktif',
         'keterangan',
+        'kepemilikan',
+        'menit_per_km',
+        'penyusutan_per_km',
     ];
 
     protected $casts = [

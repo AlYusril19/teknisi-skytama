@@ -28,7 +28,7 @@
       content="width=device-width, initial-scale=1.0, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0"
     />
 
-    <title>@yield('title', 'Dashboard') | Laporan Kerja Teknisi</title>
+    <title>@yield('title', judulHalaman()) | Laporan Kerja Teknisi</title>
 
     <meta name="description" content="" />
 
@@ -56,7 +56,6 @@
     <link rel="stylesheet" href="{{ asset('sneat') }}/assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.css" />
     <link rel="stylesheet" href="{{ asset('sneat') }}/assets/vendor/libs/select2/select2.css" />
 
-    <link rel="stylesheet" href="{{ asset('sneat') }}/assets/vendor/libs/apex-charts/apex-charts.css" />
 
     <!-- Page CSS -->
     @include('assets.css.main_css')
@@ -162,7 +161,7 @@
               <ul class="menu-sub">
                 <li class="menu-item {{ \Route::is('laporan-mitra.index') ? 'active' : '' }}">
                   <a href="{{ route('laporan-mitra.index') }}" class="menu-link">
-                    <div data-i18n="Without menu">Daftar Kegiatan</div>
+                    <div data-i18n="Without menu">Monitoring &amp; Daftar Kegiatan</div>
                   </a>
                 </li>
               </ul>
@@ -183,6 +182,12 @@
                   </a>
                 </li>
               </ul>
+            </li>
+            <li class="menu-item {{ \Route::is('aduan-mitra.*') ? 'active' : '' }}">
+              <a href="{{ route('aduan-mitra.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-error-alt"></i>
+                <div>Aduan Kejanggalan</div>
+              </a>
             </li>
 
             <li class="menu-header small text-uppercase">
@@ -290,7 +295,7 @@
     <!-- endbuild -->
 
     <!-- Vendors JS -->
-    <script src="{{ asset('sneat') }}/assets/vendor/libs/apex-charts/apexcharts.js"></script>
+    {{-- apexcharts (1,2 MB) hanya dimuat di halaman yang memakai grafik (lihat admin/dashboard) --}}
     <script src="{{ asset('sneat') }}/assets/vendor/libs/select2/select2.js"></script>
 
     <!-- Main JS -->

@@ -1,6 +1,10 @@
 @extends('layouts.app_sneat_admin')
 
 @section('content')
+@php
+  // operator / role tanpa izin ini hanya Accept/Reject + pilih shift; tagihan dirapikan admin lewat "Ubah tagihan"
+  $opsiTagihan = punyaIzin('laporan.opsi_tagihan');
+@endphp
 
 <div class="row">
   <div class="col-md-12">
@@ -18,7 +22,11 @@
                 {{-- keterangan staff kerja --}}
                 <div class="flex-grow-1 me-3">
                   <div class="me-2">
-                    <h5 class="mb-0 text-heading">{{ $laporan->jenis_kegiatan }}</h5>
+                    <h5 class="mb-0 text-heading">{{ $laporan->jenis_kegiatan }}
+                      @if ($laporan->jenis_kegiatan === 'mitra')
+                        <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaJenisMitra($laporan->jenis_pekerjaan_mitra) }} align-middle">{{ \App\Models\LaporanKerja::labelJenisMitra($laporan->jenis_pekerjaan_mitra) }}</span>
+                      @endif
+                    </h5>
                     <small class="fw-medium">Staff: </small>
                     <small>{{ $laporan->user['name'] ?? '-' }}</small>
 
@@ -46,6 +54,9 @@
                     {{ \Carbon\Carbon::parse($laporan->jam_mulai)->format('H:i') ?? '-' }}
                     -
                     {{ \Carbon\Carbon::parse($laporan->jam_selesai)->format('H:i') }}
+                    @if ($laporan->labelLewatHari())
+                      <span class="badge bg-label-warning" title="Selesai {{ $laporan->waktuSelesai()->format('d-m-Y') }}">{{ trim($laporan->labelLewatHari()) }}</span>
+                    @endif
                   </p>
 
                   @if ($laporan->customer_name)
@@ -53,6 +64,8 @@
                   @endif
                 </div>
               </div>
+
+              @include('admin.partials.garis_waktu_tim', ['garisWaktu' => $laporan->garisWaktu ?? []])
 
               <h6 class="mb-0 mt-3">Keterangan Kegiatan :</h6>
               <p class="mb-2 pb-1">
@@ -76,7 +89,11 @@
                   <h6 class="mb-0 text-dark">Daftar Barang Keluar</h6>
                   <ul class="mb-0">
                     @foreach ($laporan->barangKeluarView as $barang)
-                      <li>{{ $barang['nama'] ?? '-' }} | x{{ $barang['jumlah'] ?? '-' }} {{ $barang['satuan'] ?? '' }}</li>
+                      <li>{{ $barang['nama'] ?? '-' }} | x{{ $barang['jumlah'] ?? '-' }} {{ $barang['satuan'] ?? '' }}
+                        @if (! empty($barang['oleh']) && (string) $barang['oleh'] !== (string) $laporan->user_id)
+                          <small class="fst-italic">· oleh {{ \App\Services\KehadiranLaporan::nama($barang['oleh']) }}</small>
+                        @endif
+                      </li>
                     @endforeach
                   </ul>
                 </div>
@@ -88,7 +105,11 @@
                   <h6 class="mb-0 text-dark">Daftar Barang Kembali</h6>
                   <ul class="mb-0">
                     @foreach ($laporan->barangKembaliView as $barang)
-                      <li>{{ $barang['nama'] ?? '-' }} | x{{ $barang['jumlah'] ?? '-' }} {{ $barang['satuan'] ?? '' }}</li>
+                      <li>{{ $barang['nama'] ?? '-' }} | x{{ $barang['jumlah'] ?? '-' }} {{ $barang['satuan'] ?? '' }}
+                        @if (! empty($barang['oleh']) && (string) $barang['oleh'] !== (string) $laporan->user_id)
+                          <small class="fst-italic">· oleh {{ \App\Services\KehadiranLaporan::nama($barang['oleh']) }}</small>
+                        @endif
+                      </li>
                     @endforeach
                   </ul>
                 </div>
@@ -101,7 +122,18 @@
               @method('PUT')
 
               <div class="card-body border-top">
-                @if ($laporan->customer_id)
+                @if ($laporan->jenis_kegiatan === 'mitra')
+                  {{-- admin bisa mengoreksi jenis pekerjaan mitra yang dipilih teknisi --}}
+                  <div class="mb-2">
+                    <select name="jenis_pekerjaan_mitra" class="form-select form-select-sm" title="Jenis pekerjaan mitra">
+                      <option value="">Jenis pekerjaan: {{ \App\Models\LaporanKerja::labelJenisMitra($laporan->jenis_pekerjaan_mitra) }}</option>
+                      @foreach (\App\Models\LaporanKerja::JENIS_MITRA as $nilai => $label)
+                        <option value="{{ $nilai }}" @selected($laporan->jenis_pekerjaan_mitra === $nilai)>{{ $label }}</option>
+                      @endforeach
+                    </select>
+                  </div>
+                @endif
+                @if ($laporan->customer_id && $opsiTagihan)
                   <div class="row mb-2">
                     <div class="col-6">
                       <div class="input-group mt-0">
@@ -110,6 +142,8 @@
                         <span class="input-group-text">%</span>
                       </div>
                     </div>
+                    {{-- jumlah kendaraan manual hanya untuk laporan lama; laporan baru memakai kendaraan per orang dari teknisi --}}
+                    @unless ($laporan->kendaraan_per_orang)
                     @if ($laporan->transport_hari_ini)
                       <div class="kendaraan-wrapper d-none col-6">
                         <input type="number" class="form-control" name="kendaraan" placeholder="jumlah kendaraan" min="0">
@@ -119,7 +153,12 @@
                           <input type="number" class="form-control" name="kendaraan" placeholder="jumlah kendaraan" min="0">
                         </div>
                     @endif
+                    @endunless
                   </div>
+                @endif
+
+                @if ($laporan->kendaraan_per_orang && isset($laporan->rumus_kendaraan))
+                  @include('admin.partials.kendaraan_approval', ['laporan' => $laporan, 'bisaKoreksi' => $opsiTagihan, 'kendaraanPilihan' => $kendaraanPilihan ?? collect()])
                 @endif
                 {{--  --}}
                 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
@@ -150,11 +189,11 @@
 
                   {{-- Shift, Mobil, Transport --}}
                   <div class="d-flex flex-column">
-                    @if($laporan->customer_id)
-                      <div class="d-flex gap-1 mb-1">
-                        <input type="checkbox" name="libur_nasional"> <span>LibNas</span>
-                      </div>
+                    @if ($laporan->customer_id && $laporan->hari_libur_nama)
+                      {{-- tarif hari libur otomatis dari menu Hari Libur (tidak ada lagi centang LibNas) --}}
+                      <span class="badge bg-label-danger mb-1" title="Tarif hari libur dipakai otomatis dari kalender Hari Libur"><i class="bx bx-calendar-star"></i> {{ $laporan->hari_libur_nama }}</span>
                     @endif
+                    @if ($opsiTagihan)
                     @if (!$laporan->customer_id)
                       <div class="d-flex gap-1 mb-1">
                         <input type="checkbox" name="transport"> <span>Transport</span>
@@ -165,30 +204,52 @@
                           data-sudah-transport="{{ $laporan->transport_hari_ini ? 1 : 0 }}">
                         <span>Transport</span>
                       </div>
-                      <div class="mobil-wrapper d-none gap-1 mb-1"> 
+                      @unless ($laporan->kendaraan_per_orang)
+                      <div class="mobil-wrapper d-none gap-1 mb-1">
                         <input type="checkbox" name="mobil">
                         <span>Mobil</span>
                       </div>
+                      @endunless
                       <small class="text-danger ms-2">
                         (Sudah ada Transport ⚠️)
                       </small>
-                    @else
+                    @elseif (! $laporan->kendaraan_per_orang)
                       <div class="d-flex gap-1 mb-1">
                         <input type="checkbox" name="mobil"> <span>Mobil</span>
                       </div>
                     @endif
-                    <div class="d-flex gap-1 mb-1">
-                      {{-- <input type="checkbox" name="shift" value="2"> <span>Shift 2</span> --}}
-                      <input type="time" class="form-control" id="shift" name="shift" placeholder="Jam Masuk">
+                    @endif {{-- akhir opsi tagihan --}}
+                    <div class="mb-1">
+                      {{-- shift menentukan jam normal; di luar shift = lembur. Diatur di menu Biaya > Shift Kerja --}}
+                      <select name="shift_id" class="form-select form-select-sm" title="Shift kerja (jam normal)">
+                        <option value="">Tanpa shift ({{ \App\Services\PengaturanTagihan::get('jam_normal_mulai') }}–{{ \App\Services\PengaturanTagihan::get('jam_normal_selesai') }})</option>
+                        @foreach ($shifts as $shift)
+                          <option value="{{ $shift->id }}" {{ $laporan->shift_saran == $shift->id ? 'selected' : '' }}>{{ $shift->label() }}</option>
+                        @endforeach
+                      </select>
+                      @if ($shifts->isEmpty() && punyaIzin('shift'))
+                        <a href="{{ route('shift-kerja.index') }}" class="small">Atur shift</a>
+                      @endif
                     </div>
                   </div>
                 </div>
                 {{--  --}}
+                @if ($opsiTagihan)
+                  {{-- ringkasan tagihan, dihitung ulang otomatis setiap pilihan di form berubah --}}
+                  <div class="small border rounded p-2 mt-2" data-live-tagihan="{{ route('laporan-admin.pratinjau', $laporan->id) }}">
+                    <span class="text-muted">Menghitung tagihan…</span>
+                  </div>
+                @endif
                 <div class="card-body border-top">
                   <div class="d-flex justify-content-between">
                     <div class="d-flex gap-1">
                       <button type="submit" name="status" value="selesai" class="btn badge bg-label-success">Accept</button>
                       <button type="submit" name="status" value="reject" class="btn badge bg-label-danger">Reject</button>
+                      @if ($opsiTagihan)
+                      <button type="button" class="btn badge bg-label-info" data-pratinjau-tagihan="{{ route('laporan-admin.pratinjau', $laporan->id) }}" title="Lihat rincian tagihan sebelum Accept">
+                        <i class="bx bx-calculator me-1"></i>Tagihan
+                      </button>
+                      @endif
 
                       <button type="button" class="btn badge bg-label-primary"
                         data-chat-laporan="{{ $laporan->id }}">
@@ -273,6 +334,9 @@
 </script>
 
 {{-- komentar laporan: modal live chat & badge di-handle global oleh layouts/partials/chat_laporan --}}
+
+{{-- pratinjau tagihan sebelum Accept --}}
+<script src="{{ asset('js/pratinjau-tagihan.js') }}?v={{ filemtime(public_path('js/pratinjau-tagihan.js')) }}"></script>
 
  {{-- Script Transport Exist Mitra --}}
 {{-- <script>

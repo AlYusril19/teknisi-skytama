@@ -1,71 +1,59 @@
 @extends('layouts.app_sneat')
 
+@section('title', 'Laporan Kegiatan')
+
 @section('content')
-{{-- <h5 class="pb-1 mb-6">Data Peserta</h5> --}}
 <div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        {{-- <h5 class="mb-0">Daftar Laporan Kerja</h5> --}}
-        <a href="{{ route('laporan.create') }}" class="btn btn-primary mb-0">Buat Laporan</a>
-        <form action="{{ route('laporan.index') }}" method="GET">
-            <div class="input-group">
-                <input type="text" name="search" class="form-control" placeholder="jenis / kegiatan" value="{{ request('search') }}">
-                <button type="submit" class="btn btn-primary me-2"><i class="bx bx-search"></i></button>
-                <select name="filter" class="form-select" onchange="this.form.submit()">
-                    <option value="">Semua Laporan</option>
-                    <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan Lembur</option>
-                    {{-- <option value="transport" {{ request('filter') == 'transport' ? 'selected' : '' }}>Kegiatan Keluar</option> --}}
-                </select>
+    <div class="card-header card-header-toolbar">
+        <div class="d-flex gap-2">
+            <a href="{{ route('laporan.create') }}" class="btn btn-primary flex-grow-1"><i class="bx bx-plus me-1"></i> Buat Laporan</a>
+            <a href="{{ route('laporan-gabung.index') }}" class="btn btn-outline-primary flex-grow-1" title="Tim susulan / pengganti: ikut laporan yang sudah dibuat PIC pertama"><i class="bx bx-group me-1"></i> Gabung</a>
+        </div>
+        <form action="{{ route('laporan.index') }}" method="GET" class="d-flex flex-wrap gap-2">
+            <div class="input-group flex-grow-1" style="min-width: 12rem;">
+                <input type="search" name="search" class="form-control" placeholder="Cari jenis / kegiatan" value="{{ request('search') }}">
+                <button type="submit" class="btn btn-primary" title="Cari"><i class="bx bx-search"></i></button>
             </div>
+            <select name="filter" class="form-select w-auto flex-grow-1" onchange="this.form.submit()">
+                <option value="">Semua Laporan</option>
+                <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan Lembur</option>
+            </select>
         </form>
     </div>
     <div class="table-responsive">
-        <table class="table">
-            <caption class="ms-4">
-                Data Laporan
-            </caption>
+        <table class="table table-stack align-middle">
             <thead>
-                <tr align="center">
-                    {{-- <th width="5%">No</th> --}}
-                    <th>Tanggal</th>
+                <tr>
+                    <th class="text-center">Tanggal</th>
                     <th>Jenis</th>
                     <th>Kegiatan</th>
-                    <th>status</th>
-                    <th>Aksi</th>
+                    <th class="text-center">Status</th>
+                    <th class="text-center">Aksi</th>
                 </tr>
             </thead>
             <tbody class="table-border-bottom-0">
-                @foreach($laporan as $data)
+                @forelse($laporan as $data)
                     <tr>
-                        {{-- <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td> --}}
-                        <td align="center">{{ $data->tanggal_kegiatan }}</td>
-                        <td>{{ $data->jenis_kegiatan }} {{ $data->mitra['nama'] ?? ''}}</td>
-                        <td>
-                            {!! nl2br(e($data->keterangan_kegiatan)) !!}
+                        <td class="text-center text-nowrap" data-label="Tanggal">{{ $data->tanggal_kegiatan }}</td>
+                        <td data-label="Jenis"><span class="text-capitalize">{{ $data->jenis_kegiatan }}</span> {{ $data->mitra['nama'] ?? ''}}</td>
+                        <td class="ts-full">
+                            <div>{!! nl2br(e($data->keterangan_kegiatan)) !!}</div>
                             @foreach ($data->support as $item)
-                              <p class="mb-0 text-primary">&commat;{{ $item['name'] }}</p>
+                              <span class="d-inline-block me-2 text-primary small">&commat;{{ $item['name'] }}</span>
                             @endforeach
                             @foreach ($data->supportHelper as $helper)
-                              <p class="mb-0 text-primary">&commat;{{ $helper['name'] }} ~ <small>Helper</small></p>
+                              <span class="d-inline-block me-2 text-primary small">&commat;{{ $helper['name'] }} <span class="text-muted">~ Helper</span></span>
                             @endforeach
                             @if ($data->kendaraan)
-                                @if ($data->kendaraan->jenis === 'Mobil')
-                                <br>
-                                  <h4 class="d-inline-block me-1">🚗</h4><small>{{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}</small>
-                                @endif
-                                @if ($data->kendaraan->jenis === 'Motor')
-                                <br>
-                                  <h4 class="d-inline-block me-1">🛵</h4><small>{{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}</small>
-                                @else
-                                <br>
-                                  <h4 class="d-inline-block me-1">🚲</h4><small>{{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}</small>
-                                @endif
+                                <div class="small text-muted mt-1">
+                                    {{ $data->kendaraan->jenis === 'Mobil' ? '🚗' : ($data->kendaraan->jenis === 'Motor' ? '🛵' : '🚲') }}
+                                    {{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}
+                                </div>
                             @endif
                         </td>
-                        <td align="center">
-                          <div class="d-flex flex-column align-items-center">
-                            <span class="badge bg-label-{{ $data->status === 'draft' ? 'primary' : 
-                                                          ($data->status === 'pending' ? 'warning' : 
-                                                          ($data->status === 'reject' ? 'danger' : 'success')) }} mb-1">
+                        <td class="text-center" data-label="Status">
+                          <div class="d-flex flex-wrap flex-md-column align-items-center gap-1">
+                            <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($data->status) }} badge-status">
                               {{ $data->status ?? 'null' }}
                             </span>
 
@@ -73,7 +61,7 @@
                               <button type="button" class="btn badge bg-label-primary px-2 py-1" data-chat-laporan="{{ $data->id }}">
                                 <span class="d-flex align-items-center" data-laporan-id="{{ $data->id }}">
                                   <i class="bx bx-comment-detail me-1"></i>
-                                  <span>Comment</span>
+                                  <span>Komentar</span>
                                   <span class="notif-chat badge rounded-pill bg-danger ms-1"
                                         style="{{ $data->chatCount > 0 ? '' : 'display:none' }}">
                                     {{ $data->chatCount ?: '' }}
@@ -84,8 +72,12 @@
                           </div>
                         </td>
 
-                        <td align="center">
-                            <div class="dropdown">
+                        <td class="text-center ts-aksi">
+                            <button type="button" class="btn btn-sm btn-outline-primary d-md-none" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}"><i class="bx bx-show-alt me-1"></i> Detail</button>
+                            @if ($data->status != 'selesai' && $data->status != 'pending')
+                                <a class="btn btn-sm btn-outline-secondary d-md-none" href="{{ route('laporan.edit', $data->id) }}"><i class="bx bx-edit-alt me-1"></i> Edit</a>
+                            @endif
+                            <div class="dropdown {{ $data->status != 'selesai' && $data->status != 'pending' && (string) $data->user_id === (string) session('user_id') ? '' : 'd-none d-md-block' }}">
                                 <button type="button" class="btn p-0 dropdown-toggle hide-arrow" data-bs-toggle="dropdown">
                                     <i class="bx bx-dots-vertical-rounded"></i>
                                 </button>
@@ -98,7 +90,7 @@
                                         <a class="dropdown-item" href="{{ route('laporan.edit', $data->id) }}"><i class="bx bx-edit-alt me-2"></i> Edit</a>
                                     @endif
                                     @if ($data->status != 'selesai' && $data->status != 'pending')
-                                        @if ($data->user_id === session('user_id'))
+                                        @if ((string) $data->user_id === (string) session('user_id'))
                                             <form action="{{ route('laporan.destroy', $data->id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus data ini?');">
                                                 @csrf
                                                 @method('DELETE')
@@ -110,18 +102,20 @@
                             </div>
                         </td>
                     </tr>
-                @endforeach
+                @empty
+                    <tr><td colspan="5" class="text-center text-muted py-4 ts-full">Belum ada laporan.</td></tr>
+                @endforelse
             </tbody>
         </table>
     </div>
 </div>
-<div class="mt-4 justify-content-center">
-    {{ $laporan->links('pagination::bootstrap-5') }}
+<div class="mt-4">
+    {{ $laporan->withQueryString()->links('pagination::bootstrap-5') }}
 </div>
 
 <!-- Modal -->
 <div class="modal fade" id="laporanModal" tabindex="-1" aria-labelledby="laporanModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-lg">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
     <div class="modal-content">
       <div class="modal-header">
         <h5 class="modal-title" id="laporanModalLabel">Detail Laporan Kerja</h5>
@@ -164,7 +158,7 @@
       </div>
       
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
       </div>
     </div>
   </div>
@@ -190,14 +184,15 @@
 {{-- end modal image --}}
 
 @endsection
-{{-- Redirect to Chat Whastapp --}}
+
+@section('js')
+{{-- Redirect to Chat Whastapp (dulu tercetak di luar section = sebelum <html>) --}}
 @if (session('whatsappLink'))
     <script>
-        window.open('{{ session('whatsappLink') }}', '_blank');
+        window.open(@json(session('whatsappLink')), '_blank');
     </script>
 @endif
 
-@section('js')
 {{-- menampilkan show button --}}
 <script>
     function timeFormat(timeString) {
@@ -218,7 +213,7 @@
             var laporanId = button.getAttribute('data-id');
             
             // Lakukan ajax untuk mengambil data laporan
-            fetch(`/laporan/${laporanId}`)
+            fetch(@json(url('/laporan')) + '/' + laporanId, { headers: { 'Accept': 'application/json' } })
                 .then(response => response.json())
                 .then(data => {
                     // Isi data laporan
@@ -228,7 +223,7 @@
                     document.getElementById('laporanMitra').textContent = data.laporan.mitra;
                     document.getElementById('laporanKeterangan').textContent = data.laporan.keterangan_kegiatan;
                     document.getElementById('laporanJamMulai').textContent = timeFormat(data.laporan.jam_mulai);
-                    document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai);
+                    document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai) + ((data.laporan.tanggal_selesai && String(data.laporan.tanggal_selesai).slice(0, 10) !== String(data.laporan.tanggal_kegiatan).slice(0, 10)) ? ' (selesai ' + String(data.laporan.tanggal_selesai).slice(0, 10) + ')' : '');
                     document.getElementById('laporanAlamat').textContent = data.laporan.alamat_kegiatan;
 
                     // Isi daftar barang keluar
@@ -308,7 +303,7 @@
                         li.classList.add('avatar', 'avatar-sm', 'pull-up');
 
                         var img = document.createElement('img');
-                        img.src = `/storage/${foto.file_path}`;
+                        img.src = @json(asset('storage')) + '/' + foto.file_path;
                         img.alt = 'Dokumentasi';
                         img.style.cursor = 'pointer';
                         img.onclick = function() {

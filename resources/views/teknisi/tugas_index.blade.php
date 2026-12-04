@@ -1,0 +1,62 @@
+@extends('layouts.app_sneat')
+
+@section('content')
+@php
+    $kartu = function ($w, $tombol = null) {
+        return view('teknisi.partials.kartu_tugas', ['w' => $w, 'tombol' => $tombol])->render();
+    };
+@endphp
+
+<h4 class="fw-bold mb-3">Tugas</h4>
+
+@php $urgen = $tersedia->where('urgen', true)->merge($lain->where('urgen', true)); @endphp
+@if ($urgen->isNotEmpty())
+    <div class="alert alert-danger">
+        🚨 <strong>{{ $urgen->count() }} gangguan massal urgen</strong>: {{ $urgen->map(fn ($w) => $w->sasaran())->implode('; ') }}. Ambil atau gabung untuk membantu.
+    </div>
+@endif
+<p class="small text-muted">Urutan: urgen → gangguan massal → diutamakan → prioritas → yang masuk lebih dulu.</p>
+
+<h6 class="text-muted">Tersedia untuk diambil <span class="badge bg-danger">{{ $tersedia->count() }}</span></h6>
+@forelse ($tersedia as $w)
+    {!! $kartu($w, 'ambil') !!}
+@empty
+    <div class="card mb-3"><div class="card-body text-center text-muted py-4">Tidak ada pekerjaan yang menunggu diambil.</div></div>
+@endforelse
+
+<h6 class="text-muted mt-4">Tugas saya <span class="badge bg-primary">{{ $saya->count() }}</span></h6>
+@forelse ($saya as $w)
+    {!! $kartu($w) !!}
+@empty
+    <div class="card mb-3"><div class="card-body text-center text-muted py-4">Belum ada tugas yang Anda ambil.</div></div>
+@endforelse
+
+@if ($lain->isNotEmpty())
+    <h6 class="text-muted mt-4">Sedang dikerjakan teknisi lain <span class="small fw-normal">(bisa ikut membantu)</span></h6>
+    @foreach ($lain as $w)
+        <div class="position-relative">
+            {!! $kartu($w, 'gabung') !!}
+        </div>
+        <div class="small text-muted mt-n2 mb-3 ms-1">Tim: {{ $w->penugasan->map(fn ($t) => $nama[$t->user_id] ?? '#' . $t->user_id)->implode(', ') }}</div>
+    @endforeach
+@endif
+
+@if ($selesai->isNotEmpty())
+    <h6 class="text-muted mt-4">Selesai / dibatalkan (20 terakhir)</h6>
+    <div class="card">
+        <ul class="list-group list-group-flush">
+            @foreach ($selesai as $w)
+                <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                    <a href="{{ route('tugas.show', $w->id) }}">{{ $w->nomor }} · {{ $w->sasaran() }}</a>
+                    <span>
+                        @if ($w->status === 'selesai' && ! $w->laporan_kerja_id)
+                            <span class="badge bg-label-warning">laporan belum dibuat</span>
+                        @endif
+                        {!! $w->badgeStatus() !!}
+                    </span>
+                </li>
+            @endforeach
+        </ul>
+    </div>
+@endif
+@endsection

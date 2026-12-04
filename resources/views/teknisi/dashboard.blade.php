@@ -5,7 +5,7 @@
         <div class="col-xxl-6 mb-3 order-0">
             @extends('modal_himbauan')
             <div class="card">
-                <div class="d-flex align-items-start row">
+                <div class="d-flex align-items-start row g-0">
                     <div class="col-sm-7">
                         <div class="card-body">
                             <h5 class="card-title text-primary mb-3">Welcome {{ $userRole!=='magang' ? $userRole : '' }} {{ $userName }} 🎉</h5>

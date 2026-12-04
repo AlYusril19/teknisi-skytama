@@ -36,7 +36,7 @@ class PenagihanMitraController extends Controller
 
         $penagihans = Penagihan::with('laporan_kerja.tagihan')
             ->whereYear('tanggal_tagihan', $tahunDipilih)
-            ->where('customer_id', $customerIds)
+            ->whereIn('customer_id', $customerIds)
             ->orderByRaw("FIELD(status, 'baru', 'angsur', 'lunas')")
             ->orderBy('tanggal_tagihan', 'desc')
             ->get();
@@ -104,7 +104,10 @@ class PenagihanMitraController extends Controller
      */
     public function show(string $id)
     {
-        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')->findOrFail($id);
+        // hanya tagihan milik pelanggan mitra ini (dulu tanpa cek: mitra lain bisa menebak id)
+        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')
+            ->whereIn('customer_id', getCustomerId(session('user_id')))
+            ->findOrFail($id);
         $tanggalTagihan = $penagihan->tanggal_tagihan;
         
         return view('mitra.mitra_penagihan_show', compact([
@@ -116,6 +119,8 @@ class PenagihanMitraController extends Controller
 
     public function showBarang(Request $request)
     {
+        // hanya tagihan milik pelanggan mitra ini
+        abort_unless(Penagihan::whereKey($request->penagihan_id)->whereIn('customer_id', getCustomerId(session('user_id')))->exists(), 404);
         $penjualans = Penjualan::where('penagihan_id', $request->penagihan_id)->get();
         $tagihanBarang = [];
         foreach ($penjualans as $penjualan) {

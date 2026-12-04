@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\PengaturanTagihan;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Halaman pengaturan mesin hitung tagihan (khusus superadmin).
+ * Nilai disimpan di tabel `pengaturan`; kunci yang tidak diisi memakai default di PengaturanTagihan.
+ */
+class PengaturanTagihanController extends Controller
+{
+    private const ANGKA = [
+        'pembagi_jam' => 'required|numeric|min:1|max:1000',
+        'durasi_shift_jam' => 'required|numeric|min:1|max:24',
+        'markup_persen' => 'required|numeric|min:0|max:1000',
+        'toleransi_jarak_persen' => 'required|numeric|min:0|max:100',
+        'menit_per_km_motor' => 'required|numeric|min:0',
+        'menit_per_km_mobil' => 'required|numeric|min:0',
+        'bbm_per_km_motor' => 'required|numeric|min:0',
+        'bbm_per_km_mobil' => 'required|numeric|min:0',
+    ];
+
+    public function index()
+    {
+        return view('admin.admin_pengaturan_tagihan', [
+            'nilai' => PengaturanTagihan::semua(),
+            'lemburTingkat' => PengaturanTagihan::tingkat('lembur_tingkat'),
+            'liburTingkat' => PengaturanTagihan::tingkat('libur_tingkat'),
+            'mesinAktif' => PengaturanTagihan::mesinBaruAktif(),
+        ]);
+    }
+
+    public function update(Request $request)
+    {
+        $request->validate(self::ANGKA + [
+            'tagihan_baru_aktif' => 'nullable|boolean',
+            'tagihan_baru_mulai' => 'nullable|date',
+            'jam_normal_mulai' => 'required|date_format:H:i',
+            'jam_normal_selesai' => 'required|date_format:H:i|after:jam_normal_mulai',
+            'lembur_tingkat' => 'required|array|min:1',
+            'lembur_tingkat.*.mulai_jam' => 'required|integer|min:1|max:24',
+            'lembur_tingkat.*.pengali' => 'required|numeric|min:0.1|max:10',
+            'libur_tingkat' => 'required|array|min:1',
+            'libur_tingkat.*.mulai_jam' => 'required|integer|min:1|max:24',
+            'libur_tingkat.*.pengali' => 'required|numeric|min:0.1|max:10',
+        ], [
+            'jam_normal_selesai.after' => 'Jam normal selesai harus setelah jam mulai.',
+        ], [
+            'lembur_tingkat.*.mulai_jam' => 'mulai jam ke- (lembur)',
+            'lembur_tingkat.*.pengali' => 'pengali (lembur)',
+            'libur_tingkat.*.mulai_jam' => 'mulai jam ke- (hari libur)',
+            'libur_tingkat.*.pengali' => 'pengali (hari libur)',
+        ]);
+
+        $data = $request->only(array_keys(self::ANGKA));
+        $data['tagihan_baru_aktif'] = $request->boolean('tagihan_baru_aktif') ? '1' : '0';
+        $data['tagihan_baru_mulai'] = $request->input('tagihan_baru_mulai') ?: null;
+        $data['jam_normal_mulai'] = $request->input('jam_normal_mulai');
+        $data['jam_normal_selesai'] = $request->input('jam_normal_selesai');
+        $data['lembur_tingkat'] = $this->rapikanTingkat($request->input('lembur_tingkat'));
+        $data['libur_tingkat'] = $this->rapikanTingkat($request->input('libur_tingkat'));
+
+        // jam pertama wajib ada, kalau tidak jam ke-1 tidak punya pengali yang jelas
+        foreach (['lembur_tingkat', 'libur_tingkat'] as $kunci) {
+            if (json_decode($data[$kunci], true)[0]['mulai_jam'] !== 1) {
+                return back()->withInput()->with('error', 'Tingkat ' . ($kunci === 'lembur_tingkat' ? 'lembur' : 'hari libur') . ' harus dimulai dari jam ke-1.');
+            }
+        }
+
+        try {
+            PengaturanTagihan::simpan($data, session('user_id'));
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan pengaturan tagihan: ' . $e->getMessage());
+
+            return back()->withInput()->with('error', 'Pengaturan gagal disimpan. Pastikan migrasi sudah dijalankan.');
+        }
+
+        return redirect()->route('pengaturan-tagihan.index')->with('success', 'Pengaturan tagihan berhasil disimpan.');
+    }
+
+    /** Urutkan, buang duplikat jam yang sama (ambil yang terakhir), simpan sebagai JSON. */
+    private function rapikanTingkat(array $baris): string
+    {
+        $hasil = [];
+        foreach ($baris as $b) {
+            $hasil[(int) $b['mulai_jam']] = ['mulai_jam' => (int) $b['mulai_jam'], 'pengali' => (float) $b['pengali']];
+        }
+        ksort($hasil);
+
+        return json_encode(array_values($hasil));
+    }
+}

@@ -13,6 +13,11 @@ class Tagihan extends Model
     protected $fillable = [
         'laporan_id', 
         'nama_biaya', 
-        'total_biaya'
+        'total_biaya',
+        'rincian',
+    ];
+
+    protected $casts = [
+        'rincian' => 'array',
     ];
 }

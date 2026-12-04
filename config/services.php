@@ -31,4 +31,12 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+
+    // API Billing Skytama (master pelanggan). Server-to-server dengan X-API-Key (cukup hak baca).
+    'billing' => [
+        'url' => rtrim((string) env('BILLING_API_URL', ''), '/'),
+        'key' => env('BILLING_API_KEY'),
+        'timeout' => (int) env('BILLING_API_TIMEOUT', 5),
+    ],
+
 ];

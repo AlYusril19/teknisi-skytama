@@ -1,93 +1,82 @@
-@extends('layouts.app_sneat_blank')
+@extends('layouts.app_sneat')
+
+@section('title', 'Riwayat Laporan')
 
 @section('content')
-
-<div class="row">
-    <div class="col-md-12">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <div class="input-group">
-                    {{-- @if (request('transaksi'))
-                        <button onclick="window.history.back();" class="btn btn-secondary me-2">Back</button>
-                    @else
-                        <h5 class="mb-0">Daftar Laporan Kerja</h5>
-                    @endif --}}
-                    <button onclick="window.history.back();" class="btn btn-secondary me-2">Back</button>
-                </div>
-                <form action="{{ route('laporan-all.index') }}" method="GET">
-                    <div class="input-group">
-                        <input type="text" name="search" class="form-control" placeholder="kegiatan" value="{{ request('search') }}">
-                        <button type="submit" class="btn btn-primary me-2"><i class="bx bx-search"></i></button>
-                        <select name="filter" class="form-select" onchange="this.form.submit()">
-                            <option value="">Semua Laporan</option>
-                            <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan Lembur</option>
-                        </select>
-                    </div>
-                </form>
+<div class="card">
+    <div class="card-header card-header-toolbar">
+        <h5 class="mb-0">Riwayat Laporan Selesai</h5>
+        <form action="{{ route('laporan-all.index') }}" method="GET" class="d-flex flex-wrap gap-2">
+            @if (request('transaksi'))
+                <input type="hidden" name="transaksi" value="{{ request('transaksi') }}">
+            @endif
+            <div class="input-group flex-grow-1" style="min-width: 12rem;">
+                <input type="search" name="search" class="form-control" placeholder="Cari kegiatan" value="{{ request('search') }}">
+                <button type="submit" class="btn btn-primary" title="Cari"><i class="bx bx-search"></i></button>
             </div>
-            <div class="table-responsive">
-                <table class="table">
-                    <caption class="ms-4">
-                        Data Laporan
-                    </caption>
-                    <thead>
-                        <tr align="center">
-                            <th width="5%">No</th>
-                            <th>Teknisi</th>
-                            <th>Tanggal</th>
-                            <th>Kegiatan</th>
-                            <th>Jam Kerja</th>
-                            <th>Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody class="table-border-bottom-0">
-                        @foreach($laporan as $data)
-                            <tr class="
-                            {{ $data->jam_selesai < $data->jam_mulai ? 'table-danger' : '' }}
-                            {{ $data->jam_selesai > "17:00" ? 'table-warning' : '' }}
-                            ">
-                                <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                <td>{{ $data->user['name'] ?? '-' }}</td>
-                                @if ($data->jam_selesai < $data->jam_mulai)
-                                    <td align="center">{{ $data->tanggal_kegiatan }} <br> {{ \Carbon\Carbon::parse($data->tanggal_kegiatan)->addDay()->format('Y-m-d') }}</td> {{-- Tanggal ditambah 1 --}}
-                                @else
-                                    <td align="center">{{ $data->tanggal_kegiatan }}</td>
-                                @endif
-                                <td>
-                                    {!! nl2br(e($data->keterangan_kegiatan)) !!}
-                                    @foreach ($data->support as $item)
-                                        <p class="mb-0 text-primary">&commat;{{ $item['name'] }}</p>
-                                    @endforeach
-                                    @if ($data->diskon != null)
-                                        <div class="badge bg-danger rounded-pill ms-auto">{{ $data->diskon }}% Off</div>
-                                    @endif
-                                </td>
-                                
-                                <td align="center">{{ formatTime($data->jam_mulai) }} - {{  formatTime($data->jam_selesai) }}</td>
-                                <td align="center">
-                                    <div class="dropdown">
-                                        <button type="button" class="btn p-0 dropdown-toggle hide-arrow" data-bs-toggle="dropdown">
-                                            <i class="bx bx-dots-vertical-rounded"></i>
-                                        </button>
-                                        <div class="dropdown-menu">
-                                            <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}">
-                                                <i class="bx bx-show-alt me-2"></i> Show
-                                            </button>
-                                        </div>
-                                    </div>
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
+            <select name="filter" class="form-select w-auto flex-grow-1" onchange="this.form.submit()">
+                <option value="">Semua Laporan</option>
+                <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan Lembur</option>
+            </select>
+        </form>
     </div>
+    <div class="px-4 pb-2 small text-muted">
+        <span class="badge bg-label-warning">kuning</span> selesai di atas 17:00 &nbsp;
+        <span class="badge bg-label-danger">merah</span> lewat tengah malam
+    </div>
+    <div class="table-responsive">
+        <table class="table table-stack align-middle">
+            <thead>
+                <tr>
+                    <th class="text-center" width="5%">No</th>
+                    <th>Teknisi</th>
+                    <th class="text-center">Tanggal</th>
+                    <th>Kegiatan</th>
+                    <th class="text-center">Jam Kerja</th>
+                    <th class="text-center">Aksi</th>
+                </tr>
+            </thead>
+            <tbody class="table-border-bottom-0">
+                @forelse($laporan as $data)
+                    <tr class="{{ $data->jam_selesai < $data->jam_mulai ? 'table-danger' : ($data->jam_selesai > '17:00' ? 'table-warning' : '') }}">
+                        <td class="text-center d-none d-md-table-cell"><strong>{{ $laporan->firstItem() + $loop->index }}</strong></td>
+                        <td data-label="Teknisi" class="fw-semibold">{{ $data->user['name'] ?? '-' }}</td>
+                        <td class="text-center text-nowrap" data-label="Tanggal">
+                            {{ $data->tanggal_kegiatan }}
+                            @if ($data->jam_selesai < $data->jam_mulai)
+                                <br class="d-none d-md-inline"><span class="d-md-none">→</span> {{ \Carbon\Carbon::parse($data->tanggal_kegiatan)->addDay()->format('Y-m-d') }}
+                            @endif
+                        </td>
+                        <td class="ts-full">
+                            <div>{!! nl2br(e($data->keterangan_kegiatan)) !!}</div>
+                            @foreach ($data->support as $item)
+                                <span class="d-inline-block me-2 text-primary small">&commat;{{ $item['name'] }}</span>
+                            @endforeach
+                            @if ($data->diskon != null)
+                                <span class="badge bg-danger rounded-pill">{{ $data->diskon }}% Off</span>
+                            @endif
+                        </td>
+                        <td class="text-center text-nowrap" data-label="Jam Kerja">{{ formatTime($data->jam_mulai) }} - {{ formatTime($data->jam_selesai) }}{{ $data->labelLewatHari() }}</td>
+                        <td class="text-center ts-aksi">
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}">
+                                <i class="bx bx-show-alt me-1"></i> Detail
+                            </button>
+                        </td>
+                    </tr>
+                @empty
+                    <tr><td colspan="6" class="text-center text-muted py-4 ts-full">Tidak ada laporan.</td></tr>
+                @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+<div class="mt-4">
+    {{ $laporan->withQueryString()->links('pagination::bootstrap-5') }}
 </div>
 
 <!-- Modal -->
 <div class="modal fade" id="laporanModal" tabindex="-1" aria-labelledby="laporanModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-lg">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
     <div class="modal-content">
       <div class="modal-header">
         <h5 class="modal-title" id="laporanModalLabel">Detail Laporan Kerja</h5>
@@ -156,14 +145,13 @@
 {{-- end modal image --}}
 
 @endsection
-{{-- Redirect to Chat Whastapp --}}
-@if (session('whatsappLink'))
-    <script>
-        window.open('{{ session('whatsappLink') }}', '_blank');
-    </script>
-@endif
 
 @section('js')
+@if (session('whatsappLink'))
+    <script>
+        window.open(@json(session('whatsappLink')), '_blank');
+    </script>
+@endif
 <script>
     function timeFormat(timeString) {
         // Asumsikan timeString dalam format "HH:MM:SS"
@@ -183,7 +171,7 @@
             var laporanId = button.getAttribute('data-id');
             
             // Lakukan ajax untuk mengambil data laporan
-            fetch(`/laporan/${laporanId}`)
+            fetch(@json(url('/laporan')) + '/' + laporanId, { headers: { 'Accept': 'application/json' } })
                 .then(response => response.json())
                 .then(data => {
                     // Isi data laporan
@@ -193,7 +181,7 @@
                     document.getElementById('laporanMitra').textContent = data.laporan.mitra;
                     document.getElementById('laporanKeterangan').textContent = data.laporan.keterangan_kegiatan;
                     document.getElementById('laporanJamMulai').textContent = timeFormat(data.laporan.jam_mulai);
-                    document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai);
+                    document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai) + ((data.laporan.tanggal_selesai && String(data.laporan.tanggal_selesai).slice(0, 10) !== String(data.laporan.tanggal_kegiatan).slice(0, 10)) ? ' (selesai ' + String(data.laporan.tanggal_selesai).slice(0, 10) + ')' : '');
                     document.getElementById('laporanAlamat').textContent = data.laporan.alamat_kegiatan;
 
                     // Isi daftar barang keluar
@@ -273,7 +261,7 @@
                         li.classList.add('avatar', 'avatar-sm', 'pull-up');
 
                         var img = document.createElement('img');
-                        img.src = `/storage/${foto.file_path}`;
+                        img.src = @json(asset('storage')) + '/' + foto.file_path;
                         img.alt = 'Dokumentasi';
                         img.style.cursor = 'pointer';
                         img.onclick = function() {

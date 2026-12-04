@@ -6,10 +6,16 @@ use ApiResponse;
 use App\Models\Biaya;
 use App\Models\ChatLaporan;
 use App\Models\GajiDetailDefault;
+use App\Models\HariLibur;
+use App\Services\KendaraanLaporan;
 use App\Models\LaporanKerja;
+use App\Models\ShiftKerja;
 use App\Models\Tagihan;
 use App\Models\UserApi;
+use App\Services\KalkulatorTagihan;
+use App\Services\KehadiranLaporan;
 use App\Services\NotifikasiService;
+use App\Services\PengaturanTagihan;
 use BarangHelper;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
@@ -47,6 +53,15 @@ class LaporanKerjaAdminController extends Controller
                 $query->where('jenis_kegiatan', 'like', '%' . $request->search . '%')
                     ->orWhere('keterangan_kegiatan', 'like', '%' . $request->search . '%');
             });
+        }
+
+        // filter jenis pekerjaan mitra ('kosong' = laporan mitra lama yang belum berjenis)
+        if (! LaporanKerja::adaKolomJenisMitra()) {
+            // sebelum migrate: filter jenis diabaikan
+        } elseif ($request->jenis_mitra === 'kosong') {
+            $laporanQuery->where('jenis_kegiatan', 'mitra')->whereNull('jenis_pekerjaan_mitra');
+        } elseif (array_key_exists((string) $request->jenis_mitra, LaporanKerja::JENIS_MITRA)) {
+            $laporanQuery->where('jenis_pekerjaan_mitra', $request->jenis_mitra);
         }
 
         // Cek apakah mitra dipilih
@@ -119,6 +134,39 @@ class LaporanKerjaAdminController extends Controller
                 ->exists();
         }
 
+        // tandai laporan di hari libur (kalender Hari Libur) agar centang LibNas terisi otomatis
+        try {
+            $tanggalLaporan = $laporans->map(fn ($l) => \Carbon\Carbon::parse($l->tanggal_kegiatan)->toDateString())->unique()->values();
+            $daftarLibur = HariLibur::whereIn('tanggal', $tanggalLaporan)->get()
+                ->keyBy(fn ($h) => $h->tanggal->toDateString());
+        } catch (\Throwable $e) {
+            $daftarLibur = collect();
+        }
+        foreach ($laporans as $laporan) {
+            $libur = $daftarLibur->get(\Carbon\Carbon::parse($laporan->tanggal_kegiatan)->toDateString());
+            $laporan->hari_libur_nama = $libur ? $libur->nama . ' (' . (HariLibur::JENIS[$libur->jenis] ?? $libur->jenis) . ')' : null;
+        }
+
+        // kendaraan per orang + reimburse (laporan baru) agar rumusnya bisa dicek admin sebelum Accept
+        $kendaraanPilihan = collect();
+        try {
+            if (KendaraanLaporan::tersedia()) {
+                $kendaraanPilihan = \App\Models\Kendaraan::where('aktif', true)->orderBy('nama')->get();
+                $mesinBaru = PengaturanTagihan::mesinBaruAktif();
+                foreach ($laporans as $laporan) {
+                    if (! $laporan->kendaraan_per_orang) {
+                        continue;
+                    }
+                    $biayaCustomer = $laporan->customer_id ? Biaya::where('customer_id', $laporan->customer_id)->first() : null;
+                    $laporan->orang_kendaraan = KendaraanLaporan::daftar($laporan);
+                    $laporan->rumus_kendaraan = KendaraanLaporan::rumus($laporan, $biayaCustomer, $mesinBaru);
+                    $laporan->daftar_reimburse = \App\Models\Reimburse::where('laporan_id', $laporan->id)->get();
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Rumus kendaraan di halaman approval gagal: ' . $e->getMessage());
+        }
+
         // ambil customer 1x saja
         $customers = collect(
             ApiResponse::get('/api/get-customer')->json()
@@ -156,10 +204,21 @@ class LaporanKerjaAdminController extends Controller
                 json_decode($laporan->barang_kembali, true),
                 $barangGlobal
             );
+
+            // garis waktu tim (kosong bila semua ikut jam laporan)
+            $laporan->garisWaktu = KehadiranLaporan::garisWaktu($laporan);
+        }
+
+        // shift kerja: saran shift berdasarkan jam mulai laporan (admin tetap bisa mengganti)
+        $shifts = ShiftKerja::daftarAktif();
+        foreach ($laporans as $laporan) {
+            $laporan->shift_saran = ShiftKerja::cocokUntuk($laporan->jam_mulai, $shifts)?->id;
         }
 
         return view('admin.admin_laporan_kerja_update', [
-            'laporans' => $laporans
+            'laporans' => $laporans,
+            'shifts' => $shifts,
+            'kendaraanPilihan' => $kendaraanPilihan,
         ]);
     }
 
@@ -217,186 +276,90 @@ class LaporanKerjaAdminController extends Controller
         $response = ApiResponse::get('/api/get-barang');
         $barangs = $response->json();
         $laporan = LaporanKerja::with('penagihan', 'teknisi', 'komentar', 'kendaraan')->findOrFail($id);
+        $this->batasiOpsiTagihan($request, $laporan);
+        $this->liburOtomatis($request, $laporan);
         $data = $request->all();
+        unset($data['jenis_pekerjaan_mitra']); // hanya lewat koreksi khusus laporan mitra di bawah
         $barangKeluar = json_decode($laporan->barang, true);
         $barangKembali = json_decode($laporan->barang_kembali, true);
         $userName = UserApi::getUserById($laporan->user_id);
         $chatIdTeknisi = $userName['id_telegram'];
 
-        $jamMulaiKerja = strtotime($laporan->jam_mulai);
-        $jamSelesaiKerja = strtotime($laporan->jam_selesai);
-        $jamMulai = strtotime("06:00:00");
-        // $jamSelesai = strtotime("17:00:00");
-        if ($request->shift) {
-            $jamSelesai = strtotime($request->shift) + 32400; // 9 jam kerja
-        } else {
-            $jamSelesai = strtotime("17:00:00");
-        }
-        if ($jamSelesaiKerja <= $jamMulaiKerja) {
-            $jamSelesaiKerja += 86400; //Tambah 1 hari
-        }
-
-        $biayaJarakTempuh = 0;
-        $biayaTransport = 0;
-
-        if ($laporan->customer_id) {
-            $biaya = Biaya::where('customer_id', $laporan->customer_id)->first();
-            if ($biaya === null) {
-                return redirect()->back()->with('error', 'Harap masukkan Biaya Customer yang bersangkutan');
-            }
-            // rumus biaya jarak tempuh
-            if ($biaya->jarak_tempuh != null) {
-                if ($laporan->kendaraan === null) {
-                    return redirect()->back()->with('error', 'Laporan belum memilih kendaraan, biaya jarak tempuh tidak dapat dihitung');
-                }
-                $konsumsiBBM = $laporan->kendaraan->konsumsi_bbm;
-                $hargaBBM = $laporan->kendaraan->harga_bbm;
-                $jarakTempuh = $biaya->jarak_tempuh * 1.05; // toleransi 5%
-                // jika pakai mobil
-                // if ($request->mobil) {
-                //     $durasiTempuh = $jarakTempuh * 1.76; // hitung waktu tempuh
-                //     $bbm = 667 * ($jarakTempuh * 2);
-                //     $commentMobil = ' dan mobil';
-                // }else {
-                //     $durasiTempuh = $jarakTempuh * 1.56; // hitung waktu tempuh
-                //     $bbm = 232 * ($jarakTempuh * 2); // hitung konsumsi BBM
-                // }
-                $durasiTempuh = $jarakTempuh * 1.56; // hitung waktu tempuh
-                $bbm = ($hargaBBM / $konsumsiBBM) * ($jarakTempuh * 2); // hitung konsumsi BBM
-                $biayaDurasi = 274 * ($durasiTempuh * 2); // biaya jarak tempuh teknisi
-                $biayaJarakTempuh = $bbm + $biayaDurasi;
-            }
-
-            // rumus jika kendaraan lebih dari 1
-            if ($request->kendaraan > 1) {
-                $biayaJarakTempuh *= $request->kendaraan;
-            }
-
-            // $biayaTransport = $biaya->transport;
-        }
-
-        $biayaStaff = GajiDetailDefault::where('teknisi_id', $laporan->user_id)->where('aktif', 1)->get();
-        $biayaRole = GajiDetailDefault::where('role', $userName['role'])->where('aktif', 1)->get();
-        $itemBiaya = $biayaStaff->isNotEmpty() ? $biayaStaff : $biayaRole;
-        // Jika ada biaya di staff atau role
-        if ($itemBiaya->isNotEmpty()) {
-            $biayaDetails = $this->rumusGaji($itemBiaya);
-            $biayaKerja = $biayaDetails['biayaKerja'];
-            $biayaLembur = $biayaDetails['biayaLembur'];
-        }else {
-            return redirect()->back()->with('error', 'terjadi kesalahan update, harap hubungi SPV perihal input gaji');
-        }
-
-        $comment = '';
-        // jika tag teknisi lain
-        if ($laporan->teknisi()->count() > 0) {
-            $jumlahTeknisi = $laporan->teknisi()->count() + 1;
-            $comment .= ' '.$jumlahTeknisi.'x';
-            // $biayaTransport *= $jumlahTeknisi;
-            foreach ($laporan->teknisi as $teknisi) {
-                $userTag = UserApi::getUserById($teknisi->teknisi_id);
-                $biayaStaff = GajiDetailDefault::where('teknisi_id', $userTag['id'])->where('aktif', 1)->get();
-                $biayaRole = GajiDetailDefault::where('role', $userTag['role'])->where('aktif', 1)->get();
-                $itemBiaya = $biayaStaff->isNotEmpty() ? $biayaStaff : $biayaRole;
-
-                if ($itemBiaya->isNotEmpty()) {
-                    $biayaDetails = $this->rumusGaji($itemBiaya);
-                    $biayaKerja += $biayaDetails['biayaKerja'];
-                    $biayaLembur += $biayaDetails['biayaLembur'];
-                    $biayaTransport = $biayaDetails['biayaTransport'];
-                    $biayaTransport *= $jumlahTeknisi;
-                }else {
-                    return redirect()->back()->with('error', 'terjadi kesalahan update, harap hubungi SPV perihal input gaji');
-                }
-            }
-        }
-
-        // jika ada diskon
+        $shiftKerja = $this->shiftDipilih($request);
         if ($request->diskon > 0) {
             $laporan->update(['diskon' => $request->diskon]);
-            $diskon = (100-$request->diskon) / 100;
-            $biayaKerja *= $diskon;
-            $biayaLembur *= $diskon;
-            $biayaTransport *= $diskon;
-            $comment .= ' ('.$request->diskon. '% Off)';
         }
-        $commentTagihan = $comment ?? '';
-        $commentTransport = $commentMobil ?? '';
-
-        $biayaTransport += $biayaJarakTempuh; // biaya transport + biaya kendaraan
+        // koreksi jenis pekerjaan mitra oleh admin (kosong = biarkan isian teknisi)
+        if (LaporanKerja::adaKolomJenisMitra() && $laporan->jenis_kegiatan === 'mitra' && $request->filled('jenis_pekerjaan_mitra') && $request->jenis_pekerjaan_mitra !== $laporan->jenis_pekerjaan_mitra) {
+            $laporan->update(['jenis_pekerjaan_mitra' => $request->jenis_pekerjaan_mitra]);
+        }
 
         // Format pesan WhatsApp
         $pesanWhatsApp = "Laporan *" . $userName['name'] . "* :\n" .
                         "Tanggal: " . $laporan->tanggal_kegiatan . "\n" .
-                        "Jam Kerja : " . $laporan->jam_mulai . " - " . $laporan->jam_selesai . "\n".
+                        "Jam Kerja : " . $laporan->jam_mulai . " - " . $laporan->jam_selesai . ($laporan->lewatHari() > 0 ? ' (selesai ' . $laporan->waktuSelesai()->toDateString() . ')' : '') . "\n".
                         "Jenis Kegiatan: " . $laporan->jenis_kegiatan . "\n" .
                         "Keterangan Kegiatan: " . $laporan->keterangan_kegiatan . "\n" .
                         "Barang Keluar: ";
         // Jika status diubah menjadi selesai, kirim data barang ke web lama
         if ($request->status === 'selesai') {
-            // rumus hitung jam kerja
-            if ($request->libur_nasional) { // Jika Libur nasional jam kerja x2
-                if ($jamSelesaiKerja <= $jamSelesai && $jamSelesaiKerja >= $jamMulai) { // Tidak ada lembur
-                    $totalBiayaKerja = ceil(($jamSelesaiKerja - $jamMulaiKerja)/3600) * $biayaKerja * 2;
-                    $this->createTagihan($laporan->id, 'Biaya Kerja' . $commentTagihan, $totalBiayaKerja);
-                } else { // Ada Lembur
-                    $totalBiayaKerja = ceil(($jamSelesai - $jamMulaiKerja)/3600) * $biayaKerja * 2;
-                    $totalBiayaLembur = ceil(($jamSelesaiKerja - $jamSelesai)/3600) * $biayaLembur;
-                    $this->createTagihan($laporan->id, 'Biaya Kerja' . $commentTagihan, $totalBiayaKerja);
-                    $this->createTagihan($laporan->id, 'Biaya Lembur' . $commentTagihan, $totalBiayaLembur);
-                    
+            // cek stok Gudang dulu (stok Gudang global per barang; semua baris semua orang dijumlahkan).
+            // Gagal mengambil data stok = lewati cek, Gudang tetap memeriksa saat penjualan dikirim.
+            if ($barangKeluar) {
+                try {
+                    $pesanStok = KehadiranLaporan::cekStok($barangKeluar, $laporan->user_id, ApiResponse::get('/api/get-barang-global')->json());
+                } catch (\Throwable $e) {
+                    $pesanStok = null;
                 }
-            } elseif ($jamMulaiKerja >= $jamMulai && $jamMulaiKerja <= $jamSelesai) { // Jika hari kerja biasa
-                if ($jamSelesaiKerja <= $jamSelesai && $jamSelesaiKerja >= $jamMulai) { // Tidak ada lembur
-                    $totalBiayaKerja = ceil(($jamSelesaiKerja - $jamMulaiKerja)/3600) * $biayaKerja;
-                    $this->createTagihan($laporan->id, 'Biaya Kerja' . $commentTagihan, $totalBiayaKerja);
-                } else { // Ada Lembur
-                    $totalBiayaKerja = ceil(($jamSelesai - $jamMulaiKerja)/3600) * $biayaKerja;
-                    $totalBiayaLembur = ceil(($jamSelesaiKerja - $jamSelesai)/3600) * $biayaLembur;
-                    $this->createTagihan($laporan->id, 'Biaya Kerja' . $commentTagihan, $totalBiayaKerja);
-                    $this->createTagihan($laporan->id, 'Biaya Lembur' . $commentTagihan, $totalBiayaLembur);
-                    
+                if ($pesanStok) {
+                    return redirect()->back()->with('error', 'Laporan belum di-Accept. ' . $pesanStok);
+                }
+            }
+            // koreksi kendaraan dari admin (hanya role dengan izin opsi tagihan; operator sudah dibuang di batasiOpsiTagihan)
+            try {
+                KendaraanLaporan::terapkanKoreksi($laporan, KendaraanLaporan::koreksiDariRequest($request), session('user_name'));
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Gagal menyimpan koreksi kendaraan laporan ' . $laporan->id . ': ' . $e->getMessage());
+            }
+            // catat shift yang dipakai menghitung tagihan (kolom opsional, aman jika belum dimigrasi)
+            if ($shiftKerja) {
+                try {
+                    $laporan->update(['shift_id' => $shiftKerja->id]);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('Gagal menyimpan shift_id laporan ' . $laporan->id . ': ' . $e->getMessage());
+                }
+            }
+            if (PengaturanTagihan::mesinBaruAktif()) {
+                // mesin hitung baru (pengaturan admin): tingkat lembur, kalender libur, transport per orang, markup
+                // dihitung dulu sebelum ada yang disimpan; jika gagal, laporan tetap pending
+                try {
+                    $hasil = (new KalkulatorTagihan())->hitung($laporan, $this->opsiTagihan($request));
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::error('Mesin tagihan gagal untuk laporan ' . $laporan->id . ': ' . $e->getMessage());
+                    return redirect()->back()->with('error', 'Perhitungan tagihan gagal, laporan belum di-Accept. Matikan mesin hitung baru di Pengaturan Tagihan jika masalah berlanjut.');
+                }
+                if (!$hasil['ok']) {
+                    return redirect()->back()->with('error', $hasil['error']);
+                }
+                foreach ($hasil['baris'] as $baris) {
+                    $this->createTagihan($laporan->id, $baris['nama'], $baris['total'], $baris['rincian']);
                 }
             } else {
-                // Semua jam lembur
-                $totalBiayaLembur = ceil(($jamSelesaiKerja - $jamMulaiKerja)/3600) * $biayaLembur;
-                $this->createTagihan($laporan->id, 'Biaya Lembur' . $commentTagihan, $totalBiayaLembur);
-            }
-
-            // biaya transport mitra
-            if ($laporan->customer_id) {
-
-                // cek apakah sudah ada transport hari ini untuk customer yang sama
-                $sudahAdaTransport = LaporanKerja::where('customer_id', $laporan->customer_id)
-                    ->whereDate('tanggal_kegiatan', $laporan->tanggal_kegiatan)
-                    ->where('user_id', $laporan->user_id)
-                    ->where('status', 'selesai')
-                    ->whereHas('tagihan', function ($q) {
-                        $q->where('nama_biaya', 'like', '%Transport%');
-                    })
-                    ->exists();
-
-                // LOGIKA HYBRID
-                if (!$sudahAdaTransport) {
-                    // laporan pertama hari itu → otomatis kena
-                    $this->createTagihan($laporan->id, 'Biaya Transport', $biayaTransport);
-                } 
-                elseif ($request->boolean('transport_mitra')) {
-                    // sudah pernah ada → admin harus centang manual
-                    $this->createTagihan($laporan->id, 'Biaya Transport', $biayaTransport);
+                // ===== rumus lama (dipakai selama mesin baru belum diaktifkan) =====
+                $hasil = $this->hitungTagihanLama($laporan, $request);
+                if (! $hasil['ok']) {
+                    return redirect()->back()->with('error', $hasil['error']);
                 }
-            }
-
-
-            if ($request->transport) {
-                $this->createTagihan($laporan->id, 'Biaya Transport' . $commentTagihan, $biayaTransport);
-            }
+                foreach ($hasil['baris'] as $b) {
+                    $this->createTagihan($laporan->id, $b['nama'], $b['total'], $b['rincian']);
+                }
+            } // akhir rumus lama
 
             $message = '';
             if ($barangKeluar) {
                 $responseKeluar = ApiResponse::post('/api/penjualan', [
                     'user_id' => $laporan->user_id,
-                    'barang' => $barangKeluar,
+                    'barang' => KehadiranLaporan::barangUntukGudang($barangKeluar),
                     'kegiatan' => $laporan->jenis_kegiatan,
                     'tanggal_penjualan' => $laporan->tanggal_kegiatan,
                     'customer_id' => $laporan->customer_id,
@@ -404,7 +367,7 @@ class LaporanKerjaAdminController extends Controller
                 ]);
                 if ($responseKeluar->failed()) {
                     $laporan->tagihan()->delete();
-                    return redirect()->back()->with('error', 'Gagal mencatat barang keluar (cek stok barang).');
+                    return redirect()->back()->with('error', 'Gagal mencatat barang keluar (cek stok barang). Pesan Gudang: ' . KehadiranLaporan::pesanGudang($responseKeluar));
                 }
                 // pesan WA 
                 foreach ($barangKeluar as $barang) {
@@ -412,7 +375,7 @@ class LaporanKerjaAdminController extends Controller
                     $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
                     // Jika barang ditemukan, tambahkan ke array hasil dengan nama
                     if ($barangDetail) {
-                        $pesanWhatsApp .= "\n- " . $barangDetail['nama_barang'] . " (" . $barang['jumlah'] . "x)";
+                        $pesanWhatsApp .= "\n- " . $barangDetail['nama_barang'] . " (" . $barang['jumlah'] . "x)" . $this->labelPemilik($barang, $laporan);
                     }
                 }
                 $message .= 'barang keluar ';
@@ -420,7 +383,7 @@ class LaporanKerjaAdminController extends Controller
             if ($barangKembali) {
                 $responseKembali = ApiResponse::post('/api/pembelian', [
                     'user_id' => $laporan->user_id,
-                    'barang' => $barangKembali,
+                    'barang' => KehadiranLaporan::barangUntukGudang($barangKembali),
                     'kegiatan' => $laporan->jenis_kegiatan,
                     'tanggal_pembelian' => $laporan->tanggal_kegiatan,
                     'laporan_id' => $laporan->id
@@ -511,8 +474,12 @@ class LaporanKerjaAdminController extends Controller
             $laporan->update($data);
             $messageTeknisi = "Laporan Anda telah di reject oleh Admin <b>" . session('user_name') . "</b>, harap dicek kembali";
             sendMessage($messageTeknisi, $chatIdTeknisi);
+            if ($request->status === 'reject') {
+                // data KPI: laporan diminta revisi (Audit gagal tidak menggagalkan reject)
+                \App\Services\Audit::catat('laporan.reject', $laporan, null, 'Laporan #' . $laporan->id . ' direject untuk revisi', null, ['user_id' => $laporan->user_id]);
+            }
         }
-        
+
         return redirect()->back()->with('error', 'Laporan dibatalkan.'. $message);
     }
 
@@ -524,19 +491,328 @@ class LaporanKerjaAdminController extends Controller
         //
     }
 
-    private function createTagihan($laporanId, $namaBiaya, $totalBiaya)
+    /**
+     * Rumus lama (dipakai selama mesin baru belum diaktifkan). Tidak menyimpan apa pun:
+     * menghasilkan baris tagihan, dipakai saat Accept dan untuk pratinjau/live update di halaman approval.
+     *
+     * @return array{ok: bool, error: ?string, baris: array, perjalanan?: ?array}
+     */
+    private function hitungTagihanLama(LaporanKerja $laporan, Request $request): array
+    {
+        $userName = UserApi::getUserById($laporan->user_id);
+        $baris = [];
+        $jamMulaiKerja = strtotime($laporan->jam_mulai);
+        $jamSelesaiKerja = strtotime($laporan->jam_selesai);
+        $jamMulai = strtotime("06:00:00");
+        // $jamSelesai = strtotime("17:00:00");
+        $shiftKerja = $this->shiftDipilih($request);
+        if ($shiftKerja) {
+            // jam normal = jam di dalam shift yang dipilih admin (menu Shift Kerja)
+            [$jamMulai, $jamSelesai] = $shiftKerja->jendela($jamMulaiKerja);
+        } elseif ($request->shift) {
+            $jamSelesai = strtotime($request->shift) + 32400; // input jam masuk versi lama: 9 jam kerja
+        } else {
+            $jamSelesai = strtotime("17:00:00");
+        }
+        // durasi asli dari tanggal + jam (kegiatan bisa lewat hari). Untuk laporan < 24 jam
+        // hasilnya sama dengan aturan lama "jam selesai <= jam mulai = tambah 1 hari".
+        $jamSelesaiKerja = $jamMulaiKerja + $laporan->durasiDetik();
+
+        $biayaJarakTempuh = 0;
+        $perjalanan = null;
+        $biayaTransport = 0;
+
+        if ($laporan->customer_id) {
+            $biaya = Biaya::where('customer_id', $laporan->customer_id)->first();
+            if ($biaya === null) {
+                return ['ok' => false, 'error' => 'Harap masukkan Biaya Customer yang bersangkutan', 'baris' => []];
+            }
+            // biaya perjalanan = biaya kendaraan + ganti waktu perjalanan per orang (KendaraanLaporan::rumus)
+            $perjalanan = KendaraanLaporan::rumus($laporan, $biaya, false, KendaraanLaporan::koreksiDariRequest($request), [
+                'mobil' => $request->boolean('mobil'),
+                'jumlah' => (int) $request->kendaraan,
+            ]);
+            $biayaJarakTempuh = $perjalanan['total'];
+
+            $biayaTransport = $biaya->transport;
+        }
+
+        $biayaStaff = GajiDetailDefault::where('teknisi_id', $laporan->user_id)->where('aktif', 1)->get();
+        $biayaRole = GajiDetailDefault::where('role', $userName['role'])->where('aktif', 1)->get();
+        $itemBiaya = $biayaStaff->isNotEmpty() ? $biayaStaff : $biayaRole;
+        // Jika ada biaya di staff atau role
+        // tarif per orang + jam masing-masing (tim susulan / pulang lebih awal); tanpa jam khusus = jam laporan
+        $tarifOrang = [];
+        if ($itemBiaya->isNotEmpty()) {
+            $biayaDetails = $this->rumusGaji($itemBiaya);
+            $biayaKerja = $biayaDetails['biayaKerja'];
+            $biayaLembur = $biayaDetails['biayaLembur'];
+            $tarifOrang[] = ['id' => $laporan->user_id, 'kerja' => $biayaDetails['biayaKerja'], 'lembur' => $biayaDetails['biayaLembur']];
+        }else {
+            return ['ok' => false, 'error' => 'terjadi kesalahan update, harap hubungi SPV perihal input gaji', 'baris' => []];
+        }
+
+        $comment = '';
+        // jika tag teknisi lain
+        if ($laporan->teknisi()->count() > 0) {
+            $jumlahTeknisi = $laporan->teknisi()->count() + 1;
+            $comment .= ' '.$jumlahTeknisi.'x';
+            $biayaTransport *= $jumlahTeknisi;
+            foreach ($laporan->teknisi as $teknisi) {
+                $userTag = UserApi::getUserById($teknisi->teknisi_id);
+                $biayaStaff = GajiDetailDefault::where('teknisi_id', $userTag['id'])->where('aktif', 1)->get();
+                $biayaRole = GajiDetailDefault::where('role', $userTag['role'])->where('aktif', 1)->get();
+                $itemBiaya = $biayaStaff->isNotEmpty() ? $biayaStaff : $biayaRole;
+
+                if ($itemBiaya->isNotEmpty()) {
+                    $biayaDetails = $this->rumusGaji($itemBiaya);
+                    $biayaKerja += $biayaDetails['biayaKerja'];
+                    $biayaLembur += $biayaDetails['biayaLembur'];
+                    $tarifOrang[] = ['id' => $teknisi->teknisi_id, 'kerja' => $biayaDetails['biayaKerja'], 'lembur' => $biayaDetails['biayaLembur']];
+                }else {
+                    return ['ok' => false, 'error' => 'terjadi kesalahan update, harap hubungi SPV perihal input gaji', 'baris' => []];
+                }
+            }
+        }
+
+        // jika ada diskon
+        $faktorDiskon = 1;
+        if ($request->diskon > 0) {
+            $diskon = (100-$request->diskon) / 100;
+            $faktorDiskon = $diskon;
+            $biayaKerja *= $diskon;
+            $biayaLembur *= $diskon;
+            $biayaTransport *= $diskon;
+            $comment .= ' ('.$request->diskon. '% Off)';
+        }
+        $commentTagihan = $comment ?? '';
+
+        $biayaTransport += $biayaJarakTempuh; // biaya transport + biaya kendaraan
+
+        $rincianTransport = $perjalanan ? ['mesin' => 'lama', 'jenis' => 'transport', 'transport_dasar' => $biayaTransport - $biayaJarakTempuh, 'perjalanan' => $perjalanan] : null;
+
+        // rumus hitung jam kerja (per orang; hasil sama dengan rumus lama bila semua ikut jam laporan)
+        $totalKerja = null;
+        $totalLembur = null;
+        foreach ($tarifOrang as $t) {
+            $rentang = null;
+            try {
+                if (KehadiranLaporan::adaJamKhusus($laporan)) {
+                    $rentang = KehadiranLaporan::jamUntuk($laporan, $t['id']);
+                }
+            } catch (\Throwable $e) {
+                $rentang = null;
+            }
+            if ($rentang) {
+                $mulaiOrang = strtotime($rentang[0]->format('H:i:s'));
+                $selesaiOrang = $mulaiOrang + ($rentang[1]->getTimestamp() - $rentang[0]->getTimestamp());
+                [$batasMulai, $batasSelesai] = $shiftKerja ? $shiftKerja->jendela($mulaiOrang) : [$jamMulai, $jamSelesai];
+            } else {
+                [$mulaiOrang, $selesaiOrang, $batasMulai, $batasSelesai] = [$jamMulaiKerja, $jamSelesaiKerja, $jamMulai, $jamSelesai];
+            }
+            [$k, $l] = $this->rumusJamLama($mulaiOrang, $selesaiOrang, $batasMulai, $batasSelesai, (bool) $request->libur_nasional,
+                $t['kerja'] * $faktorDiskon, $t['lembur'] * $faktorDiskon);
+            if ($k !== null) {
+                $totalKerja = ($totalKerja ?? 0) + $k;
+            }
+            if ($l !== null) {
+                $totalLembur = ($totalLembur ?? 0) + $l;
+            }
+        }
+        if ($totalKerja !== null) {
+            $baris[] = ['nama' => 'Biaya Kerja' . $commentTagihan, 'total' => $totalKerja, 'rincian' => null];
+        }
+        if ($totalLembur !== null) {
+            $baris[] = ['nama' => 'Biaya Lembur' . $commentTagihan, 'total' => $totalLembur, 'rincian' => null];
+        }
+
+        // biaya transport mitra
+        if ($laporan->customer_id) {
+
+            // cek apakah sudah ada transport hari ini untuk customer yang sama
+            $sudahAdaTransport = LaporanKerja::where('customer_id', $laporan->customer_id)
+                ->whereDate('tanggal_kegiatan', $laporan->tanggal_kegiatan)
+                ->where('user_id', $laporan->user_id)
+                ->where('status', 'selesai')
+                ->whereHas('tagihan', function ($q) {
+                    $q->where('nama_biaya', 'like', '%Transport%');
+                })
+                ->exists();
+
+            // LOGIKA HYBRID
+            if (!$sudahAdaTransport) {
+                // laporan pertama hari itu → otomatis kena
+                $baris[] = ['nama' => 'Biaya Transport', 'total' => $biayaTransport, 'rincian' => $rincianTransport];
+            } 
+            elseif ($request->boolean('transport_mitra')) {
+                // sudah pernah ada → admin harus centang manual
+                $baris[] = ['nama' => 'Biaya Transport', 'total' => $biayaTransport, 'rincian' => $rincianTransport];
+            }
+        }
+
+
+        if ($request->transport) {
+            $baris[] = ['nama' => 'Biaya Transport' . $commentTagihan, 'total' => $biayaTransport, 'rincian' => $rincianTransport];
+        }
+
+        return ['ok' => true, 'error' => null, 'baris' => $baris, 'perjalanan' => $perjalanan];
+    }
+
+    /**
+     * Rumus jam lama untuk satu orang. Mengembalikan [biaya kerja|null, biaya lembur|null];
+     * null = baris itu tidak muncul (sama seperti cabang rumus lama).
+     */
+    private function rumusJamLama(int $mulai, int $selesai, int $batasMulai, int $batasSelesai, bool $libur, float $tarifKerja, float $tarifLembur): array
+    {
+        if ($libur) { // Jika Libur nasional jam kerja x2
+            if ($selesai <= $batasSelesai && $selesai >= $batasMulai) { // Tidak ada lembur
+                return [ceil(($selesai - $mulai) / 3600) * $tarifKerja * 2, null];
+            }
+
+            return [ceil(($batasSelesai - $mulai) / 3600) * $tarifKerja * 2, ceil(($selesai - $batasSelesai) / 3600) * $tarifLembur];
+        }
+        if ($mulai >= $batasMulai && $mulai <= $batasSelesai) { // hari kerja biasa
+            if ($selesai <= $batasSelesai && $selesai >= $batasMulai) { // Tidak ada lembur
+                return [ceil(($selesai - $mulai) / 3600) * $tarifKerja, null];
+            }
+
+            return [ceil(($batasSelesai - $mulai) / 3600) * $tarifKerja, ceil(($selesai - $batasSelesai) / 3600) * $tarifLembur];
+        }
+
+        // Semua jam lembur
+        return [null, ceil(($selesai - $mulai) / 3600) * $tarifLembur];
+    }
+
+    /** " [oleh Nama]" bila barang dikeluarkan oleh anggota tim selain pembuat laporan. */
+    private function labelPemilik(array $barang, LaporanKerja $laporan): string
+    {
+        $oleh = (string) ($barang['user_id'] ?? '');
+
+        return $oleh !== '' && $oleh !== (string) $laporan->user_id ? ' [oleh ' . KehadiranLaporan::nama($oleh) . ']' : '';
+    }
+
+    private function createTagihan($laporanId, $namaBiaya, $totalBiaya, $rincian = null)
     {
         Tagihan::create([
             'laporan_id' => $laporanId,
             'nama_biaya' => $namaBiaya,
-            'total_biaya' => $totalBiaya
+            'total_biaya' => $totalBiaya,
+            'rincian' => $rincian,
         ]);
+    }
+
+    /** Opsi dari form Accept yang dipakai mesin hitung tagihan. */
+    private function opsiTagihan(Request $request): array
+    {
+        return [
+            'shift' => $request->shift ?: null,
+            'shift_kerja' => $this->shiftDipilih($request),
+            'libur_nasional' => $request->boolean('libur_nasional'),
+            'libur_form' => $request->boolean('libur_form'),
+            'mobil' => $request->boolean('mobil'),
+            'kendaraan' => (int) $request->kendaraan,
+            'diskon' => (float) $request->diskon,
+            'transport_mitra' => $request->boolean('transport_mitra'),
+            'transport' => $request->boolean('transport'),
+            'koreksi_kendaraan' => KendaraanLaporan::koreksiDariRequest($request),
+        ];
+    }
+
+    /** Pratinjau rincian tagihan sebelum Accept (tidak menyimpan apa pun). */
+    /**
+     * Pratinjau / live update tagihan sebelum Accept (tidak menyimpan apa pun).
+     * Memakai rumus yang sedang aktif: mesin baru jika diaktifkan, selain itu rumus lama.
+     */
+    public function pratinjau(Request $request, LaporanKerja $laporan)
+    {
+        $this->validateRequest($request);
+        $this->batasiOpsiTagihan($request, $laporan);
+        $this->liburOtomatis($request, $laporan);
+        $mesinBaru = PengaturanTagihan::mesinBaruAktif();
+        $libur = $request->boolean('libur_nasional') ? HariLibur::pada($laporan->tanggal_kegiatan) : null;
+        try {
+            if ($mesinBaru) {
+                $hasil = (new KalkulatorTagihan())->hitung($laporan, $this->opsiTagihan($request));
+            } else {
+                $lama = $this->hitungTagihanLama($laporan->loadMissing('teknisi', 'kendaraan'), $request);
+                $baris = array_map(fn ($b) => ['nama' => $b['nama'], 'total' => round((float) $b['total'])], $lama['baris']);
+                $hasil = [
+                    'ok' => $lama['ok'],
+                    'error' => $lama['error'],
+                    'baris' => $baris,
+                    'total' => array_sum(array_column($baris, 'total')),
+                    'peringatan' => $lama['perjalanan']['peringatan'] ?? [],
+                    'ringkasan' => [
+                        'hari_libur' => $libur ? (HariLibur::JENIS[$libur->jenis] ?? $libur->jenis) . ': ' . $libur->nama : null,
+                        'perjalanan' => $lama['perjalanan'] ?? null,
+                    ],
+                ];
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Pratinjau tagihan gagal untuk laporan ' . $laporan->id . ': ' . $e->getMessage());
+            $hasil = ['ok' => false, 'error' => 'Perhitungan gagal: ' . $e->getMessage(), 'baris' => [], 'total' => 0, 'peringatan' => [], 'ringkasan' => []];
+        }
+        $hasil['mesin_baru_aktif'] = $mesinBaru;
+
+        return response()->json($hasil);
+    }
+
+    /**
+     * Role tanpa izin "laporan.opsi_tagihan" (mis. operator) hanya boleh Accept/Reject + memilih shift.
+     * Opsi tagihan dari form diabaikan. Tagihan bisa dirapikan admin setelahnya lewat menu "Ubah tagihan".
+     */
+    private function batasiOpsiTagihan(Request $request, LaporanKerja $laporan): void
+    {
+        if (\App\Services\HakAkses::punya('laporan.opsi_tagihan')) {
+            return;
+        }
+        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan'] as $kunci) {
+            $request->request->remove($kunci);
+            $request->query->remove($kunci);
+        }
+    }
+
+    /**
+     * Hari libur selalu otomatis dari kalender Hari Libur (tidak ada lagi centang LibNas di form),
+     * berlaku untuk laporan mitra seperti centang LibNas sebelumnya.
+     */
+    private function liburOtomatis(Request $request, LaporanKerja $laporan): void
+    {
+        foreach (['libur_nasional', 'libur_form'] as $kunci) {
+            $request->request->remove($kunci);
+            $request->query->remove($kunci);
+        }
+        $libur = false;
+        try {
+            $libur = $laporan->customer_id && HariLibur::pada($laporan->tanggal_kegiatan);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Cek hari libur gagal: ' . $e->getMessage());
+        }
+        // libur_form = keputusan libur sudah ditentukan di sini, mesin baru tidak menebak ulang
+        $request->merge(['libur_form' => '1'] + ($libur ? ['libur_nasional' => 'on'] : []));
+    }
+
+    /** Shift yang dipilih admin di form Accept (null = tanpa shift / jam normal). */
+    private function shiftDipilih(Request $request): ?ShiftKerja
+    {
+        if (! $request->filled('shift_id')) {
+            return null;
+        }
+        try {
+            return ShiftKerja::find((int) $request->shift_id);
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     private function validateRequest($request) {
         $request->validate([  
             'diskon' => 'nullable|numeric|min:0|max:100',  
             'kendaraan' => 'nullable|numeric|min:0|max:10', 
+            'shift_id' => 'nullable|integer|min:1',
+            'jenis_pekerjaan_mitra' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(LaporanKerja::JENIS_MITRA))],
+            'koreksi_kendaraan' => 'nullable|array',
+            'koreksi_kendaraan.*' => 'nullable|integer|exists:kendaraan,id',
         ], [  
             'diskon.min' => 'Diskon tidak boleh kurang dari 0.',  
             'diskon.max' => 'Diskon tidak boleh lebih dari 100.',  

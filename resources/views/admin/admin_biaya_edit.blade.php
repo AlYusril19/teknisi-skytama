@@ -65,6 +65,17 @@
                         </div>
                     </div>
 
+                    <div class="row mb-3">
+                        <label class="col-sm-2 col-form-label" for="markup_persen">Markup Tenaga</label>
+                        <div class="col-sm-10">
+                            <div class="input-group">
+                                <input type="number" class="form-control" id="markup_persen" name="markup_persen" step="0.01" min="0" placeholder="kosongkan = ikut pengaturan global" value="{{ old('markup_persen', $biaya->markup_persen) }}">
+                                <span class="input-group-text">%</span>
+                            </div>
+                            <div class="form-text">Hanya dipakai mesin hitung tagihan baru (lihat Pengaturan Tagihan). Kosongkan agar mengikuti markup global.</div>
+                        </div>
+                    </div>
+
                     <div class="mt-4">
                         <button type="submit" class="btn btn-primary me-2">Simpan</button>
                         <a href="{{ route('biaya-admin.index') }}" class="btn btn-outline-secondary">Batal</a>

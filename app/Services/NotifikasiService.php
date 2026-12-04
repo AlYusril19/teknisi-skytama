@@ -22,7 +22,8 @@ class NotifikasiService
 
     public static function isAdmin(?string $role = null): bool
     {
-        return in_array($role ?? session('user_role'), ['admin', 'superadmin'], true);
+        // semua role panel admin (admin, superadmin, operator, role buatan superadmin) melihat semua laporan
+        return \App\Services\HakAkses::portal($role ?? session('user_role')) === 'admin';
     }
 
     /**
@@ -42,7 +43,7 @@ class NotifikasiService
             return $query;
         }
 
-        if ($role === 'mitra') {
+        if (\App\Services\HakAkses::portal($role) === 'mitra') {
             return $query->whereIn('customer_id', getCustomerId($userId)->all());
         }
 
@@ -186,9 +187,11 @@ class NotifikasiService
                     continue;
                 }
 
-                $halaman = self::isAdmin($user['role'] ?? null)
+                $peranPenerima = \App\Services\HakAkses::peranUntuk($userId, $user['role'] ?? null);
+                $portalPenerima = \App\Services\HakAkses::portal($peranPenerima);
+                $halaman = $portalPenerima === 'admin'
                     ? route('laporan-admin.create')
-                    : (in_array($user['role'] ?? null, ['staff', 'magang'], true) ? route('laporan.index') : url('/'));
+                    : ($portalPenerima === 'teknisi' ? route('laporan.index') : url('/'));
 
                 $pesan = "💬 <b>Anda disebut dalam komentar laporan</b>\n"
                     . 'Dari: <b>' . $esc($pengirim) . "</b>\n"

@@ -17,6 +17,13 @@
                         <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan Lembur</option>
                         <option value="transport" {{ request('filter') == 'transport' ? 'selected' : '' }}>Kegiatan Keluar</option>
                     </select>
+                    <select name="jenis_mitra" class="form-select me-2" onchange="this.form.submit()" title="Jenis pekerjaan mitra">
+                        <option value="">Semua Jenis Mitra</option>
+                        @foreach (\App\Models\LaporanKerja::JENIS_MITRA as $nilai => $label)
+                            <option value="{{ $nilai }}" @selected(request('jenis_mitra') === $nilai)>{{ $label }}</option>
+                        @endforeach
+                        <option value="kosong" @selected(request('jenis_mitra') === 'kosong')>Belum ditentukan</option>
+                    </select>
                     <select name="mitra" class="form-select" onchange="this.form.submit()">
                         <option value="">Pilih Mitra</option>
                         @foreach ($customers as $cust)
@@ -51,8 +58,8 @@
                          ">
                             <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
                             <td align="center">{{ $data->user['name'] ?? '-' }}</td>
-                            @if ($data->jam_selesai < $data->jam_mulai)
-                                <td>{{ $data->tanggal_kegiatan }} <br> {{ \Carbon\Carbon::parse($data->tanggal_kegiatan)->addDay()->format('Y-m-d') }}</td> {{-- Tanggal ditambah 1 --}}
+                            @if ($data->lewatHari() > 0)
+                                <td>{{ $data->tanggal_kegiatan }} <br> {{ $data->waktuSelesai()->format('Y-m-d') }}</td>
                             @else
                                 <td>{{ $data->tanggal_kegiatan }}</td>
                             @endif
@@ -60,6 +67,9 @@
                             <td>
                                 {{ $data->jenis_kegiatan }}
                                 {{ $data->mitra['nama'] ?? '' }}
+                                @if ($data->jenis_kegiatan === 'mitra')
+                                    <br><span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaJenisMitra($data->jenis_pekerjaan_mitra) }}">{{ \App\Models\LaporanKerja::labelJenisMitra($data->jenis_pekerjaan_mitra) }}</span>
+                                @endif
                             </td>
                             <td>
                                 {!! nl2br(e($data->keterangan_kegiatan)) !!}
@@ -87,9 +97,9 @@
                                 @endif
                             </td>
                             <td align="center">
-                                <span class="badge bg-label-{{ $data->status === 'draft' ? 'primary' : ($data->status === 'pending' ? 'warning' : 'success') }}">{{ $data->status ?? 'null' }}</span>
+                                <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($data->status) }} badge-status">{{ $data->status ?? 'null' }}</span>
                             </td>
-                            <td>{{ formatTime($data->jam_mulai) }} - {{  formatTime($data->jam_selesai) }}</td>
+                            <td>{{ formatTime($data->jam_mulai) }} - {{  formatTime($data->jam_selesai) }}{{ $data->labelLewatHari() }}</td>
                             <td align="center">
                                 <div class="dropdown">
                                     <button type="button" class="btn p-0 dropdown-toggle hide-arrow" data-bs-toggle="dropdown">
@@ -99,6 +109,12 @@
                                         <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}">
                                             <i class="bx bx-show-alt me-2"></i> Show
                                         </button>
+                                        @if ($data->status === 'selesai' && ! $data->penagihan_id && punyaIzin('tagihan.ubah'))
+                                            <a class="dropdown-item" href="{{ route('tagihan-laporan.edit', $data->id) }}">
+                                                <i class="bx bx-receipt me-2"></i> Ubah tagihan
+                                            </a>
+                                        @endif
+                                        @if (punyaIzin('laporan.approve'))
                                         <div class="ms-auto">
                                             <form method="POST" action="{{ route('laporan-admin.update', $data->id) ?? '-' }}" enctype="multipart/form-data">
                                                 @csrf
@@ -108,6 +124,7 @@
                                                 </button>
                                             </form>
                                         </div>
+                                        @endif
                                     </div>
                                 </div>
                             </td>
@@ -285,7 +302,7 @@
                     document.getElementById('laporanJenis').textContent = data.laporan.jenis_kegiatan;
                     document.getElementById('laporanKeterangan').innerHTML = data.laporan.keterangan_kegiatan.replace(/\n/g, '<br/>');
                     document.getElementById('laporanJamMulai').textContent = timeFormat(data.laporan.jam_mulai);
-                    document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai);
+                    document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai) + ((data.laporan.tanggal_selesai && String(data.laporan.tanggal_selesai).slice(0, 10) !== String(data.laporan.tanggal_kegiatan).slice(0, 10)) ? ' (selesai ' + String(data.laporan.tanggal_selesai).slice(0, 10) + ')' : '');
                     document.getElementById('laporanAlamat').textContent = data.laporan.alamat_kegiatan;
 
 

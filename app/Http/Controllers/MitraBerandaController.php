@@ -23,9 +23,9 @@ class MitraBerandaController extends Controller
 
         $customerId = getCustomerId($userId)->first();
 
+        // status dikelompokkan: dulu orWhere tanpa kurung ikut memuat tagihan "angsur" pelanggan mitra lain
         $penagihan = Penagihan::where('customer_id', $customerId)
-            ->where('status', 'baru')
-            ->orWhere('status', 'angsur')
+            ->whereIn('status', ['baru', 'angsur'])
             ->get();
         
         return view('mitra.dashboard',[

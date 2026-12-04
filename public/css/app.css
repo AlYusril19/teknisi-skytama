@@ -298,3 +298,87 @@
 }
 .sesi-idle-warning.show { transform: translate(-50%, 0); }
 .sesi-idle-warning i { font-size: 1.5rem; color: #ffab00; }
+
+/* =========================================================
+   Responsif & konsistensi (dipakai semua portal)
+   ========================================================= */
+
+/* Tabel jadi kartu bertumpuk di layar kecil.
+   Pakai: <table class="table table-stack"> + <td data-label="Judul kolom">.
+   Kolom dengan class .ts-full memakai lebar penuh tanpa label, .ts-aksi dirata kanan. */
+@media (max-width: 767.98px) {
+  .table-stack thead { display: none; }
+  .table-stack, .table-stack tbody, .table-stack tr, .table-stack td { display: block; width: 100%; }
+  .table-stack tr {
+    border: 1px solid var(--app-border);
+    border-radius: 0.6rem;
+    margin: 0 0 0.75rem;
+    padding: 0.6rem 0.85rem;
+    background: #fff;
+  }
+  .table-stack > :not(caption) > * > * { border-bottom-width: 0; box-shadow: none; }
+  .table-stack td {
+    padding: 0.25rem 0 !important;
+    text-align: left !important;
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    white-space: normal;
+  }
+  .table-stack td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 34%;
+    max-width: 34%;
+    color: var(--app-muted);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    padding-top: 0.1rem;
+  }
+  .table-stack td > * { min-width: 0; }
+  .table-stack td.ts-full { display: block; }
+  .table-stack td.ts-aksi { justify-content: flex-end; border-top: 1px dashed var(--app-border); margin-top: 0.35rem; padding-top: 0.5rem !important; }
+  .table-stack td.ts-aksi::before { content: none; }
+  .table-stack td:empty { display: none; }
+  .table-stack caption { display: none; }
+  .card > .table-responsive > .table-stack,
+  .card > .table-stack { padding: 0 0.75rem; }
+  /* tabel-stack di dalam .table-responsive tidak perlu scroll horizontal */
+  .table-responsive:has(> .table-stack) { overflow-x: visible; }
+}
+
+/* Target sentuh nyaman di HP: tombol & kontrol form minimal 40px */
+@media (max-width: 575.98px) {
+  .btn:not(.btn-sm):not(.btn-xs):not(.btn-icon):not(.badge):not(.btn-close),
+  .form-control:not(.form-control-sm), .form-select:not(.form-select-sm) { min-height: 40px; }
+  .card-header .btn-toolbar-stack { width: 100%; }
+  .container-p-y:not([class^="pt-"]):not([class*=" pt-"]) { padding-top: 1rem !important; }
+  .modal-footer > .btn { flex: 1 1 auto; }
+  .pagination { flex-wrap: wrap; justify-content: center; }
+}
+
+/* Header kartu dengan tombol + filter yang membungkus rapi di HP */
+.card-header-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+@media (max-width: 575.98px) {
+  .card-header-toolbar > * { flex: 1 1 100%; }
+  .card-header-toolbar .input-group { flex-wrap: nowrap; }
+}
+
+/* Badge status laporan seragam di semua portal */
+.badge-status { text-transform: capitalize; min-width: 4.5rem; }
+
+/* Di HP: cegah halaman bergeser ke samping karena selisih gutter .row Sneat (beberapa px).
+   Tabel lebar tetap bisa digeser di dalam .table-responsive masing-masing. */
+@media (max-width: 767.98px) {
+  .layout-page .content-wrapper { overflow-x: clip; }
+}
+
+/* Chat reimburse memakai modal komentar laporan tanpa @mention & balas-kutip */
+.chat-sederhana .chat-reply-btn,
+.chat-sederhana #chatLaporanMentionBtn { display: none !important; }

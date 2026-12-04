@@ -14,6 +14,19 @@ class ItemGaji extends Model
         'jenis',
         'jumlah',
         'aktif',
+        'metode',
+        'dasar_tarif_jam',
+        'dasar_lembur',
+        'dasar_libur',
+        'transport_harian',
+    ];
+
+    protected $casts = [
+        'aktif' => 'boolean',
+        'dasar_tarif_jam' => 'boolean',
+        'dasar_lembur' => 'boolean',
+        'dasar_libur' => 'boolean',
+        'transport_harian' => 'boolean',
     ];
     public function detailGaji()
     {
