@@ -23,7 +23,7 @@ class LoginController extends Controller
         ]);
 
         // Request ke API login web Laravel lama
-        $urlApi = env('APP_URL_API');
+        $urlApi = config('api.base_url');
         $response = Http::post($urlApi . '/api/login', [
             'email' => $request->email,
             'password' => $request->password,

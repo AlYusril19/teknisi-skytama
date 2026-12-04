@@ -266,7 +266,7 @@ class AdminBerandaController extends Controller
         }
 
         // Kirim request ke API untuk update profile
-        $urlApi = env('APP_URL_API');
+        $urlApi = config('api.base_url');
         $response = Http::withToken($token)->put($urlApi . '/api/user/update', $data);
 
         // Jika request berhasil

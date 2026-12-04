@@ -15,21 +15,21 @@ class ApiResponse
 {
     public static function get($endpoint, $token = null)
     {
-        $urlApi = env('APP_URL_API');
+        $urlApi = config('api.base_url');
         $token = $token ?? session('api_token');
 
         return Http::withToken($token)->get($urlApi . $endpoint);
     }
     public static function post($endpoint, $data = [], $token = null)
     {
-        $urlApi = env('APP_URL_API');
+        $urlApi = config('api.base_url');
         $token = $token ?? session('api_token');
 
         return Http::withToken($token)->post($urlApi . $endpoint, $data);
     }
     public static function delete($endpoint, $data = [], $token = null)
     {
-        $urlApi = env('APP_URL_API');
+        $urlApi = config('api.base_url');
         $token = $token ?? session('api_token');
 
         return Http::withToken($token)->delete($urlApi . $endpoint, $data);

@@ -544,6 +544,18 @@ class LaporanKerjaController extends Controller
         $galeri = Galeri::find($id);
 
         if ($galeri) {
+            // hanya pembuat laporan atau rekan yang di-tag / gabung, dan hanya selama laporan masih bisa diedit
+            $laporan = LaporanKerja::with('teknisi')->find($galeri->laporan_id);
+            $userId = (string) session('user_id');
+            $terlibat = $laporan && ((string) $laporan->user_id === $userId
+                || $laporan->teknisi->contains(fn ($t) => (string) $t->teknisi_id === $userId));
+            if (! $terlibat) {
+                return response()->json(['success' => false, 'message' => 'Anda tidak berhak menghapus foto laporan ini.'], 403);
+            }
+            if (! in_array($laporan->status, ['draft', 'reject'], true)) {
+                return response()->json(['success' => false, 'message' => 'Laporan sudah dikirim, foto tidak dapat dihapus.'], 422);
+            }
+
             // Hapus file gambar dari storage
             Storage::disk('public')->delete($galeri->file_path);
 

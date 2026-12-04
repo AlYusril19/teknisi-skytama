@@ -1,344 +1,729 @@
-# Dokumentasi Aplikasi Teknisi (Laporan Kerja, Penagihan & Gaji)
+# Dokumentasi Web Teknisi — Desain Alur & Peta Kode
 
-> Disusun dari pembacaan kode dan graph `graphify` (`graphify-out/graph.json`, 917 node · 1458 edge · 161 komunitas).
-> Kondisi kode: branch `master` @ `cfca4b3` (Beta-Version-1.7.11) + perubahan yang belum di-commit (fitur **Kendaraan**).
+> Kondisi kode: `master` @ `698e563` (Beta-Version-1.9.0). Laravel 10, database `teknisi_by_claude`.
+> Dokumen ini adalah **peta kerja**: alur bisnis, tabel, file, dan aturan yang harus dijaga saat mengubah web.
+> Riwayat keputusan desain (kenapa sesuatu dibuat begitu) ada di [`RANCANGAN-FSM.md`](RANCANGAN-FSM.md) — indeksnya di §17.
+
+**Cara memakai dokumen ini saat mau mengubah sesuatu**
+
+1. Cari modulnya di §6–§13 → lihat *file kunci*, *tabel*, dan *status*.
+2. Baca bagian "Hati-hati" di modul itu dan aturan production di §15.
+3. Setelah mengubah, perbarui bagian modul ini di dokumen (dan RANCANGAN-FSM bila ada keputusan baru).
 
 ---
 
-## 1. Gambaran Umum
+## Daftar isi
 
-Aplikasi Laravel 10 untuk mengelola pekerjaan lapangan teknisi:
+1. [Gambaran umum & sistem luar](#1-gambaran-umum--sistem-luar)
+2. [Struktur kode](#2-struktur-kode)
+3. [Login, portal, role & izin](#3-login-portal-role--izin)
+4. [Peta route per portal](#4-peta-route-per-portal)
+5. [Peta menu sidebar admin](#5-peta-menu-sidebar-admin)
+6. [Laporan kerja (teknisi)](#6-laporan-kerja-teknisi)
+7. [Approval laporan & mesin tagihan](#7-approval-laporan--mesin-tagihan)
+8. [Penagihan, pembayaran, aduan mitra, portal mitra](#8-penagihan-pembayaran-aduan-mitra-portal-mitra)
+9. [Kendaraan & reimburse](#9-kendaraan--reimburse)
+10. [Work order, tugas teknisi, tiket](#10-work-order-tugas-teknisi-tiket)
+11. [Gangguan jaringan (pemantau Billing)](#11-gangguan-jaringan-pemantau-billing)
+12. [KPI & skema KPI](#12-kpi--skema-kpi)
+13. [Jadwal kerja, shift, cuti/izin](#13-jadwal-kerja-shift-cutiizin)
+14. [Pendukung: gaji, notifikasi, chat, audit, sesi](#14-pendukung-gaji-notifikasi-chat-audit-sesi)
+15. [Aturan production: cara menambah fitur dengan aman](#15-aturan-production-cara-menambah-fitur-dengan-aman)
+16. [Scheduler, deploy, pengujian](#16-scheduler-deploy-pengujian)
+17. [Indeks RANCANGAN-FSM.md](#17-indeks-rancangan-fsmmd)
+18. [Temuan & risiko yang masih terbuka](#18-temuan--risiko-yang-masih-terbuka)
 
-1. **Teknisi / helper** membuat *laporan kerja* (jam kerja, kegiatan, barang keluar/kembali, foto, kendaraan).
-2. **Admin** memverifikasi laporan → sistem menghitung **tagihan** (biaya kerja, lembur, transport, barang) dan mencatat barang ke **web gudang**.
-3. Admin mengelompokkan tagihan per bulan menjadi **penagihan (invoice)** untuk mitra/customer.
-4. **Mitra** melihat laporan & tagihan, lalu mengunggah **bukti pembayaran**; admin menyetujui.
-5. Notifikasi dikirim via **Telegram** (melalui API eksternal).
+---
 
-### Arsitektur: aplikasi ini adalah "klien" dari API lama
+## 1. Gambaran umum & sistem luar
 
-Aplikasi ini **tidak menyimpan user, customer, maupun stok barang**. Semua data itu ada di aplikasi Laravel lain ("web lama"/"web gudang") dan diakses lewat HTTP dengan token Bearer.
+Web ini mengelola pekerjaan lapangan ISP/teknisi:
+
+| Siapa | Apa yang dilakukan |
+|---|---|
+| **Teknisi / helper / magang** (portal teknisi) | Membuat laporan kerja, mengambil & mengerjakan work order, gabung laporan tim, reimburse BBM, lihat KPI & jadwal sendiri |
+| **Admin, operator, kepala teknisi, GM, QC, owner** (portal admin, dibatasi izin) | Approve laporan → tagihan, penagihan & pembayaran, work order & tiket, tindak gangguan jaringan, KPI, jadwal, gaji, pengaturan |
+| **Mitra** (portal mitra) | Melihat laporan pekerjaan untuknya (dengan jenis pekerjaan), tagihan, upload bukti bayar, mengajukan aduan |
+
+### Arsitektur: web ini klien dari dua API
 
 ```mermaid
 flowchart LR
-    B[Browser] -->|session cookie| APP[App Teknisi<br/>Laravel 10]
-    APP -->|"ApiResponse::get/post/delete<br/>Bearer api_token"| API[(Web lama / Gudang<br/>APP_URL_API)]
-    APP --> DB[(MySQL lokal<br/>DB: teknisi)]
-    APP --> FS[(storage/app/public<br/>foto & bukti bayar)]
-    API --> TG[Telegram Bot]
+    B[Browser] -->|session cookie| APP[Web Teknisi<br/>Laravel 10]
+    APP --> DB[(MySQL lokal<br/>teknisi_by_claude)]
+    APP --> FS[(storage/app/public<br/>foto, nota, bukti)]
+    APP -->|"ApiResponse (Bearer api_token)<br/>BACA + TULIS"| GD[(Web Gudang<br/>APP_URL_API)]
+    APP -->|"BillingClient (X-API-Key)<br/>HANYA BACA"| BL[(Web Billing<br/>BILLING_API_URL/api/v1)]
+    GD --> TG[Telegram Bot]
+    CRON[cron: schedule:run] --> APP
 ```
 
-| Disimpan di **API eksternal** | Disimpan di **DB lokal** |
-|---|---|
-| User (nama, role, status, id_telegram, foto) | `laporan_kerja`, `teknisi` (tag), `galeri` |
-| Customer / mitra | `tagihan`, `penagihan`, `penjualan`, `pembayaran` |
-| Barang, stok, penjualan & pembelian barang | `biaya` (tarif per customer), `kendaraan` |
-| Pengiriman pesan/foto Telegram | `item_gaji`, `gaji_detail_default`, `gaji_staff`, `gaji_detail` |
-| | `chat_laporan` (komentar laporan) |
+| Sistem | Isinya | Dipakai untuk | Pintu di kode |
+|---|---|---|---|
+| **Gudang** (`APP_URL_API`) | User (login, role asli, id_telegram), customer/mitra, barang & stok, penjualan/pembelian barang, kirim Telegram | Login, nama teknisi, barang keluar/kembali, kirim notifikasi | `app/Helpers/helpers.php` (`ApiResponse`, `BarangHelper`, `sendMessage*`), `UserApi`, `UserMirror` |
+| **Billing** (`services.billing.url` + `/api/v1`) | Pelanggan internet, layanan & paket, desa, rating pelanggan, router MikroTik, status PPPoE offline | Tiket, work order, pelanggan billing, pemantau gangguan | `app/Services/Billing/BillingClient.php` (gagal → `BillingTidakTersedia`, halaman tetap jalan) |
+| **DB lokal** | Semua data operasional web ini (laporan, tagihan, WO, KPI, jadwal, dll.) | — | `app/Models/*` |
 
-Konfigurasi kunci di `.env`: `APP_URL_API` (base URL API eksternal), `DB_*`, `QUEUE_CONNECTION` (default `sync` → job Telegram dieksekusi langsung).
+- Tabel `users` lokal adalah **cermin** user Gudang (`UserMirror::sync` saat login), dipakai untuk join/daftar nama. Sumber kebenaran tetap Gudang.
+- **Billing tidak pernah ditulis** oleh web ini. Folder `billing - by Claude` hanya dibaca.
+- `.env` penting: `APP_URL_API`, `BILLING_API_URL`, `BILLING_API_KEY`, `DB_*`, `SESSION_IDLE_TIMEOUT` (opsional), `FSM_*` (opsional, lihat `config/fsm.php`). Jangan pernah menyalin isi `.env` ke repo.
 
 ---
 
-## 2. Struktur Kode
+## 2. Struktur kode
 
 ```
 app/
-├── Helpers/helpers.php          ← autoload "files" di composer.json; fungsi global + ApiResponse + BarangHelper
+├── Console/
+│   ├── Kernel.php                     ← jadwal: fsm:pantau-jaringan (5 mnt), fsm:ingat-jadwal (15 mnt)
+│   └── Commands/                      ← PantauJaringanCommand, IngatJadwalCommand
+├── Helpers/helpers.php                ← fungsi global: ApiResponse, BarangHelper, formatRupiah, sendMessage, getTeknisi, getInv, ...
 ├── Http/
-│   ├── Controllers/             ← 17 controller (lihat §4), backup/ = salinan lama, tidak dipakai route
-│   └── Middleware/
-│       ├── AuthWithToken.php    ← alias 'auth.api'
-│       └── RoleMiddleware.php   ← alias 'role'
-├── Jobs/SendTelegramNotification.php
-└── Models/                      ← 18 model Eloquent (UserApi = wrapper API, bukan tabel)
-resources/views/{admin,teknisi,mitra,kendaraan,auth,layouts}/
-routes/web.php                   ← semua route aplikasi (api.php hanya default Sanctum)
-public/sneat/                    ← template UI Sneat (vendor, bukan kode aplikasi)
+│   ├── Controllers/                   ← ±40 controller (daftar per modul di §6–§14); backup/ = salinan lama, TIDAK di-route
+│   └── Middleware/                    ← AuthWithToken (auth.api), PortalMiddleware (portal), IzinMiddleware (izin),
+│                                         RoleMiddleware (role), IdleTimeout (global web)
+├── Jobs/SendTelegramNotification.php  ← kirim Telegram lewat Gudang
+├── Models/                            ← model Eloquent (UserApi = pembungkus API, bukan tabel)
+└── Services/                          ← LOGIKA BISNIS ADA DI SINI (controller tipis)
+    ├── AlurWorkOrder, PrioritasWorkOrder          (work order)
+    ├── PantauJaringan                             (gangguan jaringan)
+    ├── KalkulatorTagihan, PengaturanTagihan       (tagihan)
+    ├── KehadiranLaporan, KendaraanLaporan         (laporan tim, kendaraan & reimburse)
+    ├── JadwalKerja, RosterJadwal                  (jadwal kerja)
+    ├── Kpi/{HitungKpi, HitungKpiOperator, SkemaKpi, PengaturanKpi, JamKantor}
+    ├── HakAkses, Audit, NotifikasiService, KomentarReimburse, UserMirror
+    └── Billing/{BillingClient, BillingTidakTersedia}
+config/fsm.php        ← ambang prioritas WO (rating tinggi, massal, urgen, tiket massal)
+config/services.php   ← billing.url / billing.key
+routes/web.php        ← SEMUA route (api.php tidak dipakai)
+resources/views/
+├── layouts/app_sneat_admin.blade.php   ← sidebar admin (menu per izin, §5)
+├── layouts/app_sneat*.blade.php        ← layout teknisi & mitra
+├── admin/ teknisi/ mitra/ kendaraan/ laporan/ auth/
+└── assets/js/main_js.blade.php         ← JS global (pesan sukses hilang sendiri; error & peringatan tetap = class alert-tetap; format rupiah, select2)
+public/js/sesi-idle.js                  ← ping aktivitas untuk idle logout
+docs/                                    ← dokumen ini, RANCANGAN-FSM.md, USULAN-REVISI-TAGIHAN.md
 ```
 
-### Node paling sentral (graphify "God Nodes")
+**Pola yang dipakai di seluruh kode (ikuti saat menambah fitur):**
 
-| Node | Edge | Peran |
-|---|---|---|
-| `Controller` | 23 | Base class semua controller |
-| `LaporanKerja` | 23 | Model inti; hampir semua fitur bergantung padanya |
-| `ApiResponse` | 22 | Satu-satunya pintu ke API eksternal |
-| `getTeknisi()` | 15 | Ambil nama teknisi yang di-tag (via `UserApi`) |
-| `UserApi` | 15 | Ambil data user dari API, di-cache 60 detik |
-| `Penagihan` | 14 | Invoice per customer |
-
-Artinya: perubahan pada `ApiResponse`, `UserApi`, atau `LaporanKerja` berdampak ke hampir seluruh aplikasi.
+- Logika di `Services` sebagai *static method*, controller hanya validasi + panggil service + redirect.
+- Tiap service yang membaca tabel baru punya pengecekan "tabel sudah dimigrasi?" (`tersedia()`, `Schema::hasTable`) dan `try/catch` → web lama tetap jalan bila migrasi belum dijalankan.
+- Pengaturan disimpan di tabel `pengaturan` (kunci-nilai) dengan **default di kode** (`DEFAULTS`), jadi tabel kosong = perilaku lama.
+- Aksi penting dicatat `Audit::catat(...)`; gagal mencatat tidak menggagalkan aksi.
+- Notifikasi Telegram selalu di dalam `try/catch` dan dicatat ke log bila gagal.
 
 ---
 
-## 3. Autentikasi & Otorisasi
+## 3. Login, portal, role & izin
+
+### 3.1 Login
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant L as LoginController
-    participant API as API eksternal
-    participant S as Session
-    U->>L: POST /login (email, password)
-    L->>API: POST /api/login
-    API-->>L: token + user{id,name,role,status,...}
-    L->>S: simpan api_token, user_id, user_role, id_telegram, ...
-    alt status != 'aktif'
-        L-->>U: layouts.app_sneat_error
-    else role = mitra
-        L-->>U: redirect mitra.index
-    else role = staff / magang
-        L-->>U: redirect teknisi.index
-    else role = admin / superadmin
-        L-->>U: redirect admin.index
-    end
+    participant G as API Gudang
+    participant H as HakAkses
+    U->>L: POST /login
+    L->>G: POST /api/login
+    G-->>L: token + user {id, name, role, status, id_telegram}
+    L->>L: UserMirror::sync (cermin ke tabel users)
+    L->>L: session: api_token, user_id, user_name, user_role, ...
+    L->>H: role efektif = peran_user (lokal) ?? role Gudang
+    H-->>U: redirect ke halamanAwal(role) sesuai portal
 ```
 
-- **`auth.api`** (`AuthWithToken`): jika `session('api_token')` kosong → redirect `/login`; jika ada, header `Authorization: Bearer` disisipkan.
-- **`role:...`** (`RoleMiddleware`): cek `getUserRole()` (= `session('user_role')`) ada di daftar role, selain itu `abort(403)`.
-- **Logout** hanya menghapus `api_token` dari session.
-- Tidak ada tabel `users` yang dipakai untuk login; model `User` adalah sisa default Laravel.
+- Status user ≠ `aktif` → halaman error.
+- **Role efektif** = role yang diatur superadmin di menu *Role & Akses* (tabel `peran_user`); bila tidak ada, role dari Gudang. Role di Gudang tidak pernah diubah.
+- `HakAkses::segarkanSesi()` dipanggil di middleware, jadi perubahan role langsung berlaku tanpa login ulang.
 
-### Peta Route per Role (`routes/web.php`)
+### 3.2 Middleware
 
-| Role | Prefix / resource | Controller |
+| Alias | Kelas | Fungsi |
 |---|---|---|
-| publik | `/`, `/login`, `/logout` | `LoginController` |
-| **mitra** | `/mitra` | `MitraBerandaController` (dashboard + profil) |
-| | `/laporan-mitra` | `LaporanKerjaMitraController` |
-| | `/penagihan-mitra`, `/coming-soon`, `/show-barang` | `PenagihanMitraController` |
-| | `/pembayaran-mitra` | `PembayaranMitraController` |
-| **staff, magang** | `/teknisi` | `TeknisiBerandaController` (dashboard + profil) |
-| | `/laporan`, `/laporan-all`, `DELETE /delete-image/{id}` | `LaporanKerjaController` |
-| **admin, superadmin** | `/admin` | `AdminBerandaController` |
-| | `/laporan-admin` | `LaporanKerjaAdminController` |
-| | `/biaya-admin` | `BiayaController` |
-| | `/penagihan-admin`, `/tagihan-show/{id}` | `PenagihanController`, `PembayaranController` |
-| | `/pembayaran-admin` | `PembayaranController` |
-| | `/item-gaji`, `/gaji-default`, `/gaji-staff` | `ItemGajiController`, `GajiDetailDefaultController`, `GajiStaffController` |
-| | `/kendaraan` *(baru)* | `KendaraanController` |
-| **tanpa middleware** ⚠️ | `/chat-laporan`, `/chat-laporan/{laporan}/fetch` | `ChatLaporanController` |
+| `auth.api` | `AuthWithToken` | Wajib punya `api_token` di session, selain itu ke `/login` |
+| `portal:admin\|teknisi\|mitra` | `PortalMiddleware` | Portal role efektif harus cocok; jika tidak, diarahkan ke halaman awalnya |
+| `izin:a,b` | `IzinMiddleware` | Lolos bila role punya **salah satu** izin (superadmin selalu lolos) |
+| `role:superadmin` | `RoleMiddleware` | Khusus menu Role & Akses |
+| (global web) | `IdleTimeout` | Logout otomatis setelah `session.idle_timeout` menit (default 10) tanpa aktivitas; aktivitas dilaporkan `POST /sesi/ping` dari `public/js/sesi-idle.js`; request polling dengan header `X-Idle-Ignore` tidak dihitung |
+
+### 3.3 Role bawaan & izin (`app/Services/HakAkses.php`)
+
+Role bisa ditambah/diubah superadmin (tabel `peran`); `HakAkses::BAWAAN` dipakai sebagai seed & fallback bila tabel belum ada.
+
+| Role | Portal | Izin bawaan |
+|---|---|---|
+| superadmin, owner | admin | `*` (semua) |
+| admin | admin | laporan.lihat, laporan.approve, laporan.opsi_tagihan, tagihan.ubah, dashboard, penagihan, pembayaran, biaya, reimburse, kendaraan, hari_libur, shift |
+| gm | admin | dashboard, laporan.lihat, penagihan, pembayaran, biaya, reimburse, pelanggan.lihat, audit.lihat |
+| kepala_teknisi | admin | laporan.lihat, laporan.approve, work_order, tiket, pelanggan.lihat, jenis_pekerjaan, kendaraan, shift |
+| operator | admin | laporan.lihat, laporan.approve, tiket, pelanggan.lihat |
+| petugas_qc | admin | laporan.lihat, pelanggan.lihat |
+| staff, magang | teknisi | — |
+| mitra | mitra | — |
+
+> Isi di DB lokal/production bisa berbeda dari tabel di atas karena sudah diubah lewat menu Role & Akses. Cek menu itu untuk kondisi sebenarnya.
+
+**Daftar izin** (`HakAkses::IZIN`): `laporan.lihat`, `laporan.approve`, `laporan.opsi_tagihan`, `tagihan.ubah`, `dashboard`, `penagihan`, `pembayaran`, `biaya`, `reimburse`, `work_order`, `tiket`, `pelanggan.lihat`, `jenis_pekerjaan`, `audit.lihat`, `kendaraan`, `hari_libur`, `shift`, `gaji`, `pengaturan_tagihan`.
+
+**Menambah izin baru:** tambahkan kode di `HakAkses::IZIN` (otomatis muncul di checklist Role & Akses) → pakai `izin:kode_baru` di route → tampilkan menu dengan `HakAkses::punya('kode_baru')` di sidebar. Role lama tidak otomatis punya izin baru (kecuali `*`), jadi beri tahu admin untuk mencentangnya, atau tambahkan ke `BAWAAN` bila memang default.
 
 ---
 
-## 4. Alur Bisnis Utama
+## 4. Peta route per portal
 
-### 4.1 Siklus Status Laporan Kerja
+Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
+
+### 4.1 Publik & umum (`auth.api` saja)
+
+| URL | Controller | Keterangan |
+|---|---|---|
+| `/`, `/login`, `/logout` | `LoginController` | |
+| `/notifikasi`, `/notifikasi/baca-semua` | lonceng navbar | `NotifikasiService::ringkasan()` |
+| `/chat-laporan/{laporan}` (+fetch/store) | `ChatLaporanController` | Komentar laporan, akses dicek `NotifikasiService::bolehAkses` |
+| `/chat-reimburse/...` | `ChatReimburseController` | Komentar reimburse |
+| `/pengajuan-izin/{id}/bukti` | | Lihat bukti cuti/izin/sakit |
+| `POST /sesi/ping` | | Penanda aktivitas (idle timeout) |
+
+### 4.2 Portal mitra (`portal:mitra`)
+
+| URL | Controller | Fungsi |
+|---|---|---|
+| `/mitra` | `MitraBerandaController` | Beranda + profil |
+| `/laporan-mitra` | `LaporanKerjaMitraController` | Laporan untuk mitra ini, filter & ringkasan per jenis pekerjaan (§8.4) |
+| `/penagihan-mitra`, `/show-barang`, `/coming-soon` | `PenagihanMitraController` | Tagihan |
+| `/pembayaran-mitra` | `PembayaranMitraController` | Upload bukti bayar |
+| `/aduan-mitra` | `AduanMitraController@mitra*` | Ajukan & pantau aduan |
+
+### 4.3 Portal teknisi (`portal:teknisi`)
+
+| URL | Controller | Fungsi |
+|---|---|---|
+| `/teknisi` | `TeknisiBerandaController` | Beranda + profil |
+| `/laporan`, `/laporan-all`, `DELETE /delete-image/{id}` | `LaporanKerjaController` | Laporan kerja (§6) |
+| `/laporan-gabung` (index/create/store) | `GabungLaporanController` | Tim susulan / pengganti bergabung ke laporan (§6.3) |
+| `/tugas` (index, show, aksi, ambil, gabung, jadwal-ulang) | `TugasTeknisiController` | Work order dari sisi teknisi (§10.2) |
+| `/kpi-saya` | `KpiSayaController` | Nilai KPI sendiri |
+| `/jadwal-saya` (+ajukan, batal) | `JadwalSayaController` | Jadwal sendiri, ajukan cuti/izin/sakit |
+| `/reimburse-saya` (CRUD) | `ReimburseSayaController` | Reimburse BBM mandiri |
+
+### 4.4 Portal admin (`portal:admin` + `izin:...`)
+
+| Grup URL | Izin | Controller |
+|---|---|---|
+| `/admin` (beranda) | dashboard | `AdminBerandaController` (akun/profil: `admin.create`) |
+| `/laporan-admin` index/show | laporan.lihat | `LaporanKerjaAdminController` |
+| `/laporan-admin` create (antrean) / update (approve) | laporan.approve | idem |
+| `/laporan-admin/{laporan}/pratinjau` | laporan.opsi_tagihan | idem `pratinjau` (hitung tagihan live) |
+| `/tagihan-laporan/{laporan}` edit/update | tagihan.ubah | `TagihanLaporanController` |
+| `/biaya-admin` | biaya | `BiayaController` |
+| `/penagihan-admin`, `/tagihan-show/{id}` | penagihan | `PenagihanController` |
+| `/pembayaran-admin` | pembayaran | `PembayaranController` |
+| `/reimburse-admin` index/update | reimburse | `ReimburseController` |
+| `/kpi-saya-admin`, `/jadwal-saya-admin` | (portal admin) | KPI & jadwal milik admin sendiri |
+| `/item-gaji`, `/gaji-staff`, `/gaji-default`, `/kpi*`, `/kpi-skema*` | gaji | `ItemGaji`, `GajiStaff`, `GajiDetailDefault`, `Kpi`, `KpiSkema` |
+| `/kendaraan` | kendaraan | `KendaraanController` |
+| `/hari-libur` (+cek) | hari_libur | `HariLiburController` |
+| `/shift-kerja` | shift | `ShiftKerjaController` |
+| `/jadwal-kerja` (pola, tanggal, hari, pilih, batch, ekspor, impor, pengajuan setujui/tolak) | shift | `JadwalKerjaController` |
+| `/pengaturan-tagihan` | pengaturan_tagihan | `PengaturanTagihanController` |
+| `/pelanggan-billing` (index/show/cari) | pelanggan.lihat (+ tiket/work_order untuk cari) | `PelangganBillingController` |
+| `/work-order` (resource, tugaskan, batalkan, saran, tautkan-tiket, jadwal-ulang tolak, desa) | work_order | `WorkOrderController` |
+| `/aduan` (index/show/proses/putuskan) | penagihan | `AduanMitraController` |
+| `/gangguan` (index/periksa/tindak, pengecualian store/cabut) | tiket | `GangguanController` |
+| `/tiket` (index/create/store/show, tutup/buka/tautkan) | tiket | `TiketController` |
+| `/jenis-pekerjaan` | jenis_pekerjaan | `JenisPekerjaanController` |
+| `/audit-log` | audit.lihat | `AuditLogController` |
+| `/peran`, `/peran-user` | `role:superadmin` | `PeranController` |
+
+> Saat menambah route admin, **selalu** taruh di grup `portal:admin` + `izin:...` yang sesuai. Route tanpa izin = bisa dibuka semua role admin.
+
+---
+
+## 5. Peta menu sidebar admin
+
+File: `resources/views/layouts/app_sneat_admin.blade.php`. Menu dan **judul grup** hanya muncul bila user punya izinnya (judul grup tampil bila minimal satu anak tampil). Badge & helper dihitung di blok `@php` paling atas, dibungkus `try/catch`.
+
+| Grup | Menu (izin) |
+|---|---|
+| — | Dashboard (dashboard) |
+| **Operasional** | Work Order (work_order) · Tiket Pelanggan (tiket) · Gangguan Jaringan + badge jumlah belum ditindak (tiket) · Laporan Kerja → Daftar Kegiatan (laporan.approve) / Riwayat Laporan (laporan.lihat) · Pelanggan Billing (pelanggan.lihat) |
+| **Keuangan** | Penagihan (penagihan) · Pembayaran (pembayaran) · Reimburse (reimburse) · Aduan Mitra + badge (penagihan) |
+| **SDM & Kinerja** | Gaji → Gaji Staff / Item Gaji (gaji) · KPI → Nilai KPI Bulanan / Skema KPI / Pengaturan KPI (gaji) · Jadwal & Jam Kerja → Jadwal Kerja / Shift Kerja (shift) / Hari Libur (hari_libur) |
+| **Pengaturan** | Tarif & Tagihan → Biaya Customer (biaya) / Pengaturan Tagihan (pengaturan_tagihan) · Kendaraan · Jenis Pekerjaan · Role & Akses (superadmin) · Audit Log (audit.lihat) |
+| **Akun Saya** | KPI Saya (hanya bila `SkemaKpi::dinilai`) · Jadwal Saya (hanya bila `JadwalKerja::punyaJadwal`) · Profil Akun |
+
+Menambah menu: letakkan di grup yang sesuai fungsinya, bungkus `@if(HakAkses::punya('izin'))`, dan tambahkan kondisinya ke variabel penentu judul grup di blok `@php`.
+
+---
+
+## 6. Laporan kerja (teknisi)
+
+**File kunci:** `LaporanKerjaController`, `GabungLaporanController`, `Services/KehadiranLaporan`, `Services/KendaraanLaporan`, `Models/LaporanKerja`, view `teknisi/laporan*`.
+**Tabel:** `laporan_kerja`, `teknisi` (tag rekan, `helper` bool), `galeri` (foto), `laporan_kehadiran` (jam per orang), `laporan_kendaraan`, `chat_laporan`.
+
+### 6.1 Status laporan
 
 ```mermaid
 stateDiagram-v2
-    [*] --> draft: teknisi simpan draft
-    [*] --> pending: teknisi post
-    draft --> pending: teknisi edit & post
-    draft --> draft: edit
-    pending --> selesai: admin approve (hitung tagihan + catat barang)
-    pending --> reject: admin reject (notif Telegram ke teknisi)
-    reject --> draft: teknisi perbaiki
-    reject --> pending: teknisi post ulang
-    selesai --> pending: admin "cancel" (hapus tagihan & barang di gudang)
+    [*] --> draft: simpan draft
+    [*] --> pending: kirim
+    draft --> pending: edit & kirim
+    pending --> selesai: admin Accept (tagihan + barang ke Gudang)
+    pending --> reject: admin Reject (Telegram ke teknisi)
+    reject --> pending: perbaiki & kirim
+    selesai --> pending: admin Cancel (hapus tagihan & transaksi Gudang; tidak bisa bila sudah masuk penagihan)
 ```
 
-- Teknisi hanya bisa edit/hapus saat status `draft` atau `reject` (`LaporanKerjaController::edit/destroy`).
-- Laporan `selesai` yang sudah masuk `penagihan` tidak bisa di-cancel.
+- Teknisi hanya bisa edit/hapus saat `draft` atau `reject`. Rekan yang di-tag (bukan pembuat) hanya boleh menyimpan sebagai `draft`.
+- `LaporanKerja::MAKS_HARI = 7`: batas lama laporan (tanggal selesai) dihitung dari tanggal kegiatan; lewat tengah malam didukung (`tanggal_selesai`, `tentukanTanggalSelesai`).
+- Warna status: `LaporanKerja::WARNA_STATUS`.
 
-### 4.2 Teknisi Membuat Laporan — `LaporanKerjaController`
+### 6.2 Membuat laporan (`LaporanKerjaController@create/store/update`)
 
-1. **`create`** mengambil dari API: daftar barang, barang kembali, customer, teknisi & helper yang bisa di-tag; dari DB: daftar `Kendaraan`.
-2. **`store`** (validasi `validateRequest`):
-   - `barang` / `barang_kembali` disimpan sebagai **JSON** `[{id, jumlah}]` di kolom laporan (belum mengurangi stok).
-   - `customer_id` hanya diisi jika `jenis_kegiatan = 'mitra'`.
-   - Foto → `storage/app/public/dokumentasi_foto`, dicatat di `galeri`.
-   - Tag teknisi → tabel `teknisi` (`helper=false`), tag helper → `helper=true`.
-   - `status` = `draft` atau `pending`.
-3. **`update`** menghapus semua tag lalu membuat ulang. User yang bukan pembuat hanya boleh menyimpan sebagai `draft`.
-4. **`index`** menampilkan laporan milik user *atau* yang men-tag user, urut `reject → draft → pending → selesai`, dengan jumlah chat belum dibaca. Filter `lembur` = `jam_selesai > 17:00` atau `< 05:00`.
+1. `create` mengambil dari Gudang: barang, barang kembali, customer, daftar teknisi/helper; dari DB: kendaraan.
+2. `store`:
+   - `jenis_kegiatan = mitra` → `customer_id` wajib dan **`jenis_pekerjaan_mitra` wajib** (`perbaikan | pemasangan | migrasi | pemutusan`, `LaporanKerja::JENIS_MITRA`). Kolom nullable: laporan lama tetap `null` dan tampil "Belum diisi".
+   - `barang` / `barang_kembali` disimpan sebagai JSON `[{id, jumlah, user_id?}]` — **belum** mengurangi stok; stok baru dipotong saat admin Accept.
+   - Foto ke `storage/app/public/dokumentasi_foto` + tabel `galeri`.
+   - Tag rekan → tabel `teknisi`. Rekan dengan jam berbeda dicentang "Beda jam" → baris `laporan_kehadiran` (`KehadiranLaporan::simpanDariForm`).
+   - Kendaraan per orang & reimburse nota BBM (`KendaraanLaporan::simpanDariForm`, §9).
+3. `index` menampilkan laporan milik user atau yang men-tag user, urutan `reject → draft → pending → selesai`.
 
-### 4.3 Admin Memverifikasi Laporan — `LaporanKerjaAdminController`
+### 6.3 Laporan tim: jam per orang, tim susulan, serah terima (RANCANGAN §12)
 
-- **`create`** = halaman antrean laporan `pending` (6 per halaman), termasuk flag `transport_hari_ini` (apakah sudah ada laporan selesai dengan biaya transport untuk customer + teknisi + tanggal yang sama).
-- **`update`** = inti perhitungan. Ringkasannya:
+Masalah yang diselesaikan: tim susulan yang di-tag ikut "mulai" dari jam tim pertama, dan bila tiap tim membuat laporan sendiri, barang bisa dikeluarkan dua kali.
+
+Aturan (`KehadiranLaporan`):
+- **Satu pekerjaan = satu laporan**; jam dicatat **per orang** di `laporan_kehadiran`. Orang tanpa baris = ikut jam laporan (laporan lama tidak berubah).
+- **Gabung** (`/laporan-gabung`): teknisi yang datang belakangan memilih laporan terbuka (status `draft/pending/reject`, maks `HARI_GABUNG = 3` hari) lalu mengisi jam mulai/selesai sendiri + rekan + kendaraan.
+- **Serah terima**: tim pertama yang pulang lebih dulu cukup diisi jam selesainya; tim pengganti gabung dengan alasan serah terima. Jam laporan = mulai paling awal s/d selesai paling akhir (`terapkanRentang`).
+- **Barang per orang**: tiap baris barang boleh membawa `user_id` (dikeluarkan oleh). Stok dicek terhadap pemiliknya (`cekStok`), ke Gudang dikirim per pemilik (`barangUntukGudang`).
+- Tagihan & KPI memakai jam masing-masing (`jamUntuk`, `LaporanKerja::terapkanJamUntuk`).
+- Garis waktu siapa datang/pulang tampil di detail laporan (`garisWaktu`).
+
+---
+
+## 7. Approval laporan & mesin tagihan
+
+**File kunci:** `LaporanKerjaAdminController` (`create` = antrean, `update` = Accept/Reject/Cancel, `pratinjau`), `Services/KalkulatorTagihan`, `Services/PengaturanTagihan`, `Services/KendaraanLaporan`, `TagihanLaporanController`, `PengaturanTagihanController`, `BiayaController`.
+**Tabel:** `tagihan`, `biaya` (tarif per mitra), `pengaturan` (kunci `tagihan_*`, dll.), `hari_libur`, `shift_kerja`, `item_gaji`, `gaji_detail_default`.
+
+### 7.1 Alur Accept
 
 ```mermaid
 flowchart TD
-    A[update laporan] --> B{customer_id?}
-    B -- ya --> C[Biaya customer wajib ada<br/>hitung biaya jarak tempuh<br/>dari jarak_tempuh + kendaraan]
-    B -- tidak --> D
-    C --> D[Ambil tarif gaji GajiDetailDefault<br/>per teknisi, fallback per role]
-    D --> E[rumusGaji: tarif/jam = total gaji / 26 / 8<br/>lembur = 2x]
-    E --> F{ada teknisi di-tag?}
-    F -- ya --> G[jumlahkan tarif semua teknisi<br/>label 'Nx']
-    F -- tidak --> H
-    G --> H{diskon?}
-    H -- ya --> I[kali (100-diskon)%]
-    H -- tidak --> J
-    I --> J{status}
-    J -- selesai --> K[Buat Tagihan: Kerja / Lembur<br/>Transport / Barang<br/>POST /api/penjualan & /api/pembelian]
-    J -- cancel --> L[POST penjualan-destroy & pembelian-destroy<br/>hapus tagihan, status → pending]
-    J -- reject --> M[update status<br/>sendMessage Telegram ke teknisi]
+    A[Admin buka antrean pending] --> B[Pilih shift, opsi tagihan:<br/>diskon, transport, koreksi kendaraan]
+    B --> P[Pratinjau live<br/>izin laporan.opsi_tagihan]
+    B --> C{Accept}
+    C --> D{PengaturanTagihan::mesinBaruAktif?}
+    D -- ya --> E[KalkulatorTagihan::hitung]
+    D -- tidak --> F[Rumus lama di controller]
+    E --> G[Simpan baris tagihan:<br/>Kerja, Lembur, Transport, Barang]
+    F --> G
+    G --> H[POST Gudang /api/penjualan & /api/pembelian<br/>barang keluar & kembali]
+    H -- gagal stok --> X[Rollback tagihan, tampil pesan Gudang]
+    H -- ok --> I[status selesai + audit]
 ```
 
-**Rumus biaya** (semua dalam rupiah):
+- Di antrean, kendaraan per orang & nota reimburse laporan ditampilkan agar rumusnya bisa dicek sebelum Accept.
+- **Reject** → status `reject` + Telegram ke teknisi. **Cancel** laporan selesai → hapus tagihan & transaksi Gudang, status kembali `pending` (diblokir bila sudah punya `penagihan_id`).
+- **Ubah tagihan setelah approve** (izin `tagihan.ubah`): `TagihanLaporanController`, hanya selama laporan belum masuk penagihan.
 
-| Komponen | Rumus |
+### 7.2 Rumus (mesin baru, `KalkulatorTagihan`)
+
+Semua angka dari `PengaturanTagihan::DEFAULTS` (bisa diubah di menu *Pengaturan Tagihan*). Saklar `tagihan_baru_aktif` (default `0` = rumus lama tetap dipakai).
+
+| Komponen | Aturan |
 |---|---|
-| Tarif kerja / jam | `(Σ item 'tambah' − Σ item 'potong') / 26 / 8` |
-| Tarif lembur / jam | `tarif kerja × 2` |
-| Jam normal | 06:00 s/d 17:00, atau `shift + 9 jam` jika `shift` diisi |
-| Biaya kerja | `ceil(jam dalam jam normal) × tarif kerja` (×2 jika `libur_nasional`) |
-| Biaya lembur | `ceil(jam di luar jam normal) × tarif lembur` |
-| Jarak tempuh | `jarak = biaya.jarak_tempuh × 1.05`; `BBM = (harga_bbm / konsumsi_bbm) × jarak × 2`; `durasi = jarak × 1.56`; `biaya durasi = 274 × durasi × 2`; total dikali jumlah kendaraan |
-| Transport mitra | Otomatis untuk laporan **pertama** hari itu (customer+teknisi+tanggal sama); berikutnya hanya jika admin mencentang `transport_mitra` |
-| Biaya barang | `Σ harga_jual × jumlah` dari `GET /api/get-penjualan/{laporan}` |
+| Tarif / jam | Σ komponen gaji (`gaji_detail_default` per orang, fallback per role) ÷ `pembagi_jam` (208 = 26×8) |
+| Jam normal | `jam_normal_mulai`–`jam_normal_selesai` (06:00–17:00), atau jam masuk shift + `durasi_shift_jam` |
+| Lembur | Jam di luar jam normal, dibulatkan ke atas, pengali bertingkat `lembur_tingkat`; hari libur (menu Hari Libur) pakai `libur_tingkat` |
+| Tim | Dihitung per orang dengan jam masing-masing (§6.3); helper/magang memakai tarifnya sendiri |
+| Transport | 1× per mitra per hari (laporan berikutnya hanya bila admin mencentang); per orang dari komponen gaji |
+| Perjalanan | jarak `biaya.jarak_tempuh` × (1 + `toleransi_jarak_persen`); BBM dari kendaraan (atau `bbm_per_km_motor/mobil`); waktu tempuh × `biaya_waktu_per_menit` |
+| Kendaraan pribadi | Penyusutan per km (kolom tagihan di `kendaraan`) |
+| Markup | `markup_persen`, bisa ditimpa per mitra di halaman Biaya |
+| Diskon | Persen dari admin saat approve |
+| Barang | Σ harga jual × jumlah dari transaksi Gudang |
 
-Jika `POST /api/penjualan` gagal (mis. stok kurang), tagihan yang sudah dibuat dihapus dan proses dibatalkan. Setelah sukses, komentar laporan (`chat_laporan`) dihapus dan link WhatsApp ringkasan laporan dikirim ke view.
+Usulan perubahan rumus yang belum dikerjakan: `docs/USULAN-REVISI-TAGIHAN.md`.
 
-### 4.4 Penagihan (Invoice) — `PenagihanController`
+**Hati-hati:** rumus lama masih aktif di production selama saklar `0`. Perubahan di `KalkulatorTagihan` tidak memengaruhi laporan yang sudah approve (tagihannya tersimpan), tetapi memengaruhi pratinjau dan approve berikutnya.
 
-- **`index`**: per customer (dari API), hitung **sisa tagihan** = `Σ tagihan laporan + Σ penjualan − Σ pembayaran (selain cancel)` untuk penagihan yang belum `lunas`.
-- **`show`**: untuk bulan/tahun terpilih, tampilkan laporan `selesai` yang **belum** punya `penagihan_id` + penjualan barang dari API yang belum tercatat.
-- **`store` (generate)**: buat `Penagihan` status `baru`, diskon = rata-rata diskon laporan, set `penagihan_id` pada laporan, dan salin penjualan barang API ke tabel `penjualan`.
-- Nomor invoice: `getInv($id)` = `customer_id + user_id + yymm(tanggal_tagihan) + id`.
+---
 
-### 4.5 Pembayaran
+## 8. Penagihan, pembayaran, aduan mitra, portal mitra
+
+**File kunci:** `PenagihanController`, `PembayaranController`, `PenagihanMitraController`, `PembayaranMitraController`, `AduanMitraController`, `LaporanKerjaMitraController`.
+**Tabel:** `penagihan`, `penjualan`, `pembayaran`, `aduan_mitra`.
+
+### 8.1 Penagihan (invoice)
+
+- `index`: per customer, sisa = Σ tagihan laporan + Σ penjualan barang − Σ pembayaran (selain cancel), untuk penagihan yang belum `lunas`.
+- `show` (pilih bulan): laporan `selesai` tanpa `penagihan_id` + penjualan barang Gudang yang belum tercatat.
+- `store` (generate): buat `penagihan` status `baru`, set `penagihan_id` ke laporan, salin penjualan Gudang ke tabel `penjualan`.
+- Nomor invoice: `getInv($id)`.
+
+### 8.2 Pembayaran
 
 ```mermaid
 sequenceDiagram
     participant M as Mitra
-    participant PM as PembayaranMitraController
     participant A as Admin
-    participant PA as PembayaranController
-    M->>PM: store (nominal + foto bukti)
-    PM->>PM: validasi ≤ sisa tagihan
-    PM->>PM: Pembayaran status=pending
-    PM-->>A: Telegram: pesan + foto bukti (sendMessageAdmin/sendPhotoAdmin)
-    A->>PA: update action=accept
-    PA->>PA: status=transfer, penagihan → angsur / lunas
-    PA-->>M: Telegram: "Tagihan disetujui"
-    Note over A,PA: action=cancel → pembayaran cancel,<br/>penagihan kembali baru/angsur
+    M->>M: upload nominal + foto bukti (≤ sisa tagihan) → pembayaran pending
+    M-->>A: Telegram ke admin (pesan + foto)
+    A->>A: accept → status transfer; penagihan → angsur / lunas
+    A-->>M: Telegram "pembayaran disetujui"
+    Note over A: cancel → pembayaran cancel, penagihan kembali baru/angsur.<br/>Admin juga bisa input manual (status manual).
 ```
 
-- Admin juga bisa input **pembayaran manual** (`PembayaranController::store`, status `manual`), lalu notifikasi ke semua admin.
-- Status `penagihan`: `baru` → `angsur` → `lunas` (`tanggal_lunas` diisi).
-- Hapus pembayaran pada tagihan lunas hanya untuk `superadmin`.
+Status penagihan: `baru → angsur → lunas` (`tanggal_lunas`). Hapus pembayaran pada tagihan lunas hanya superadmin.
 
-### 4.6 Gaji & Tarif
+### 8.3 Aduan mitra (RANCANGAN Tahap 3)
 
-- **`ItemGaji`**: master komponen gaji (`jenis`: `tambah`/`potong`; kolom baru `metode`: `tetap`/`per_jam`/`per_pekerjaan`).
-- **`GajiDetailDefault`**: item gaji yang berlaku untuk **teknisi tertentu** (`teknisi_id`, status "custom") atau **per role** (`role`, status "default"). Dipakai `rumusGaji` saat approve laporan.
-- **`GajiStaff` / `GajiDetail`**: rekap gaji per periode (controller masih minimal).
-- **`Biaya`** (`BiayaController`): tarif per customer (`jam_kerja`, `jam_lembur`, `kabel`, `transport`, `jarak_tempuh`). Wajib ada sebelum laporan mitra bisa di-approve.
-- **`Kendaraan`** *(baru)*: `konsumsi_bbm` (km/l) dan `harga_bbm` dipakai rumus jarak tempuh; laporan menyimpan `kendaraan_id`.
-
-### 4.7 Dashboard & Profil
-
-- `AdminBerandaController::index`: jumlah laporan pending, pembayaran pending, perbandingan jam kerja per user bulan ini vs bulan lalu.
-- `TeknisiBerandaController::index`: jam kerja & lembur bulan ini vs lalu, laporan reject.
-- `MitraBerandaController::index`: penagihan berstatus `baru`/`angsur`.
-- Ketiganya punya `create/store` untuk **edit profil**: `PUT /api/user/update`; jika `id_telegram` diisi, diuji dulu dengan `testTelegramId()`.
-
-### 4.8 Chat Laporan
-
-`ChatLaporanController` menyimpan komentar per laporan (`chat_laporan`). `fetch` menandai pesan lawan bicara sebagai `is_read`. Jumlah belum dibaca ditampilkan di daftar laporan teknisi & antrean admin.
-
----
-
-## 5. Referensi Helper (`app/Helpers/helpers.php`)
-
-| Fungsi | Kegunaan |
+| Field | Nilai |
 |---|---|
-| `getUserRole()` | `session('user_role')` |
-| `ApiResponse::get/post/delete($endpoint, $data, $token)` | HTTP ke `APP_URL_API` dengan token session |
-| `BarangHelper::processBarang($list)` | JSON `[{id,jumlah}]` → tambah `nama`, `satuan` dari `/api/get-barang-global` |
-| `BarangHelper::getBarangKeluarView / getBarangKembaliView` | Format data penjualan/pembelian API untuk view |
-| `formatTime`, `formatRupiah`, `formatDuration` | Format tampilan |
-| `getCustomerId($userId)`, `getMitraId($custId)` | Pemetaan user mitra ↔ customer (via `/api/get-customer`) |
-| `getTeknisi($laporan)`, `getHelper($laporan)` | Nama teknisi/helper yang di-tag |
-| `getInv($id)` | Nomor invoice |
-| `sendMessage`, `sendMessageAdmin`, `sendPhoto`, `sendPhotoAdmin` | Dispatch `SendTelegramNotification` |
-| `testTelegramId($chatId)` | Kirim pesan uji |
+| Kategori | `hitungan` (tagihan janggal), `pekerjaan` (teknisi tidak sesuai), `lainnya` |
+| Status | `baru → diproses → diterima` (terbukti) / `ditolak` |
+| Dugaan (diputuskan admin) | `admin`, `teknisi`, `tidak_tahu` |
 
-### Endpoint API eksternal yang dipakai
+Alur: mitra mengajukan (opsional menunjuk penagihan/laporan) → admin `proses` → `putuskan` dengan dugaan & alasan. Aduan **diterima** mengurangi KPI pihak yang bersalah (`kpi_kurang_aduan`, komponen kualitas). Badge jumlah aduan terbuka tampil di sidebar.
 
-`/api/login`, `/api/user/update`, `/api/get-user/{id}`, `/api/get-username/{name}`, `/api/get-user-admin`, `/api/get-customer`, `/api/get-teknisi/{id}`, `/api/get-helper/{id}`, `/api/get-barang`, `/api/get-barang-kembali`, `/api/get-barang-global`, `/api/penjualan`, `/api/pembelian`, `/api/penjualan-destroy`, `/api/pembelian-destroy`, `/api/get-penjualan/{laporan}`, `/api/get-pembelian/{laporan}`, `/api/get-penjualan-mitra/{customer}?bulan&tahun`, `/api/get-penjualan-by-id/{id}`, `/api/send-message`, `/api/send-photo`.
+### 8.4 Monitoring mandiri mitra (RANCANGAN §13)
+
+`/laporan-mitra` hanya menampilkan laporan milik customer mitra yang login (celah lama lintas mitra sudah ditutup). Mitra bisa memfilter per jenis pekerjaan (perbaikan/pemasangan/migrasi/pemutusan) dan melihat ringkasan jumlah per jenis & status. Badge warna: `LaporanKerja::WARNA_JENIS_MITRA`.
 
 ---
 
-## 6. Model Data
+## 9. Kendaraan & reimburse
+
+**File kunci:** `KendaraanController`, `Services/KendaraanLaporan`, `ReimburseController` (admin), `ReimburseSayaController` (teknisi), `ChatReimburseController`, `Services/KomentarReimburse`.
+**Tabel:** `kendaraan`, `laporan_kendaraan`, `reimburse`, `reimburse_komentar`, `reimburse_komentar_reads`.
+
+- Tiap orang di laporan bisa memakai kendaraan berbeda (`kendaraan_rekan[user_id]`, kosong = bersama). Admin bisa mengoreksi saat approve (`koreksi_kendaraan`).
+- Kendaraan pribadi/mandiri → boleh melampirkan nota BBM (`reimburse[user_id][nominal|nota]`, maks `MAKS_REIMBURSE` Rp5.000.000). Foto dikompres (`kompresGambar`).
+- **Reimburse mandiri** (`/reimburse-saya`): teknisi mengajukan reimburse tanpa laporan. Pemilik hanya bisa mengubah selama `diajukan`.
+- Status: `diajukan → disetujui / ditolak` (admin, izin `reimburse`). Ada kolom komentar dua arah.
+
+---
+
+## 10. Work order, tugas teknisi, tiket
+
+**File kunci:** `WorkOrderController`, `TugasTeknisiController`, `TiketController`, `PelangganBillingController`, `Services/AlurWorkOrder`, `Services/PrioritasWorkOrder`, `config/fsm.php`.
+**Tabel:** `work_order`, `work_order_pelanggan`, `work_order_teknisi` (penugasan + porsi KPI), `work_order_log`, `work_order_jadwal_ulang`, `tiket`, `jenis_pekerjaan`.
+
+### 10.1 Status work order (`AlurWorkOrder` — semua perubahan status WAJIB lewat sini)
 
 ```mermaid
-erDiagram
-    PENAGIHAN ||--o{ LAPORAN_KERJA : "penagihan_id"
-    PENAGIHAN ||--o{ PEMBAYARAN : "penagihan_id"
-    PENAGIHAN ||--o{ PENJUALAN : "penagihan_id"
-    LAPORAN_KERJA ||--o{ TAGIHAN : "laporan_id"
-    LAPORAN_KERJA ||--o{ GALERI : "laporan_id"
-    LAPORAN_KERJA ||--o{ TEKNISI : "laporan_id (tag)"
-    LAPORAN_KERJA ||--o{ CHAT_LAPORAN : "laporan_id"
-    KENDARAAN ||--o{ LAPORAN_KERJA : "kendaraan_id"
-    ITEM_GAJI ||--o{ GAJI_DETAIL_DEFAULT : "item_gaji_id"
-    ITEM_GAJI ||--o{ GAJI_DETAIL : "item_gaji_id"
-    GAJI_STAFF ||--o{ GAJI_DETAIL : "gaji_staff_id"
-    LAPORAN_KERJA {
-        int user_id "user API"
-        int customer_id "customer API"
-        date tanggal_kegiatan
-        time jam_mulai
-        time jam_selesai
-        string jenis_kegiatan
-        json barang
-        json barang_kembali
-        enum status "draft|pending|reject|selesai"
-        decimal diskon
-        time shift
-    }
-    TAGIHAN { string nama_biaya decimal total_biaya }
-    PENAGIHAN { int customer_id date tanggal_tagihan date tanggal_lunas string status "baru|angsur|lunas" }
-    PEMBAYARAN { decimal jumlah_dibayar string status "pending|manual|transfer|cancel" string bukti_bayar }
-    BIAYA { int customer_id decimal jarak_tempuh decimal transport }
-    KENDARAAN { decimal konsumsi_bbm decimal harga_bbm bool aktif }
+stateDiagram-v2
+    [*] --> baru: admin buat WO (dari tiket / gangguan / manual)
+    baru --> ditugaskan: teknisi "ambil" atau admin "tugaskan"
+    ditugaskan --> dikerjakan: mulai
+    tertunda --> dikerjakan: mulai (lanjut)
+    ditugaskan --> tertunda: tunda / jadwal ulang
+    dikerjakan --> tertunda: tunda / jadwal ulang
+    dikerjakan --> selesai: selesai
+    baru --> dibatalkan: admin batalkan (wajib alasan)
+    ditugaskan --> dibatalkan
+    dikerjakan --> dibatalkan
+    tertunda --> dibatalkan
 ```
 
-Catatan: `LaporanKerja::boot()` menghapus file foto galeri saat laporan dihapus. `Saldo`, `Topup` ada model & migrasi tetapi tidak dipakai controller.
+| Konstanta | Nilai |
+|---|---|
+| `WorkOrder::STATUS` | baru (Belum diambil), ditugaskan (Sudah diambil), dikerjakan, tertunda, selesai, dibatalkan |
+| `WorkOrder::AKTIF` | baru, ditugaskan, dikerjakan, tertunda |
+| `WorkOrder::PRIORITAS` | rendah, normal, tinggi, darurat |
+| `WorkOrder::CAKUPAN` | pelanggan (satu/lebih), desa (gangguan massal), tanpa |
+| Nomor | `WO-YYMM-0001` (`AlurWorkOrder::nomorBaru`) |
+
+- Teknisi lain boleh **gabung** selama WO berjalan.
+- Tiket tertaut ikut: WO selesai → tiket `selesai`; WO batal → tiket kembali `terbuka`.
+- **Jadwal ulang** (pelanggan tidak di rumah): teknisi wajib foto + alasan + jadwal baru → WO `tertunda`, langsung berlaku, maks `kpi_maks_jadwal_ulang` (2) per WO. Admin bisa **menolak** → jadwal kembali semula. Jadwal ulang yang sah tidak dihitung telat di KPI.
+- Setiap aksi dicatat di `work_order_log` (`AlurWorkOrder::catat`) dan dikabari via Telegram (`umumkan`, `kabari`).
+
+### 10.2 Prioritas antrean (`PrioritasWorkOrder`, `config/fsm.php`)
+
+Urutan: (1) **URGEN** terdampak ≥ `ambang_urgen` (20) → Telegram ke teknisi & admin; (2) **massal** (cakupan desa atau terdampak ≥ `ambang_massal` 5), diurutkan Σ rating pelanggan terdampak; (3) **diutamakan** (saran rating tinggi ≥ `rating_tinggi` 8 yang diterima admin, hanya jenis `perbaikan`); (4) prioritas pilihan admin; (5) urutan masuk. Tiket terbuka satu desa ≥ `tiket_massal` (3) → admin dikabari "kemungkinan gangguan massal". Rating dibaca dari Billing; Billing mati = rating kosong, WO tetap jalan.
+
+### 10.3 Tiket pelanggan
+
+| | |
+|---|---|
+| Status | `terbuka → diproses (ada WO) → selesai`, atau `ditutup` (tanpa WO); `buka` = dibuka kembali |
+| Kategori | mati, lambat, putus, perangkat, pindah, lainnya |
+| Nomor | `TKT-YYMM-0001` |
+
+Alur: admin mencari pelanggan Billing (`/pelanggan-billing/cari`) → pilih → isi keluhan → simpan (`cekTiketMassal`; bila sudah ada WO desa aktif, ditawarkan untuk ditautkan) → buat WO baru atau tautkan ke WO yang ada → selesai ikut WO. Tiket yang ditutup lalu dibuka kembali dalam `kpi_hari_buka_ulang` hari mengurangi KPI (teknisi: buka ulang; operator: tutup ulang).
+
+**Hati-hati (bug yang pernah terjadi):** form Catat Tiket memakai kotak `.alert` untuk "pelanggan terpilih". Skrip global di `assets/js/main_js.blade.php` hanya boleh menghapus `.alert.alert-dismissible:not(.alert-tetap)` (flash). Jangan perluas selektornya ke semua `.alert`.
 
 ---
 
-## 7. Temuan & Risiko (perlu ditinjau)
+## 11. Gangguan jaringan (pemantau Billing)
 
-1. **Bug pada perubahan yang belum di-commit — `rumusGaji()`** (`app/Http/Controllers/LaporanKerjaAdminController.php:539`): `biayaTransport` dikembalikan sebagai *Collection* (`$gaji->where('jenis','transport')`), bukan angka. Saat laporan punya teknisi tag, baris `$biayaTransport *= $jumlahTeknisi` (`:294`) dan `$biayaTransport += $biayaJarakTempuh` (`:313`) akan melempar `TypeError`. Selain itu enum `jenis` hanya `tambah`/`potong`, jadi koleksi ini selalu kosong.
-2. **Kendaraan null**: jika customer punya `jarak_tempuh` tetapi laporan tidak memilih kendaraan, `$laporan->kendaraan->konsumsi_bbm` (`:239`) error; `konsumsi_bbm = 0` menyebabkan pembagian nol.
-3. **Route `/chat-laporan` tanpa middleware** `auth.api` — bisa diakses tanpa login.
-4. **Otorisasi berbasis kepemilikan** lemah: `deleteImage` tidak memeriksa pemilik laporan; `LaporanKerjaController::show` dapat membuka laporan siapa pun.
-5. **`env()` dipanggil di runtime** (`ApiResponse`, `LoginController`) — akan bernilai `null` setelah `php artisan config:cache`. Sebaiknya lewat `config('services.api.url')`.
-6. **Panggilan API berulang / N+1**: `/api/get-customer` dan `UserApi::getUserById` dipanggil per laporan dalam loop; `processBarang` memanggil `/api/get-barang-global` setiap kali dipanggil.
-7. **Folder `app/Http/Controllers/backup/`** berisi kelas dengan nama sama (`LaporanKerjaAdminController`) — tidak di-route, tetapi berisiko bentrok autoload; lebih aman dihapus (riwayat ada di git).
-8. **Tes** hampir tidak ada (hanya `ExampleTest`), sehingga rumus biaya belum terlindungi tes.
+**File kunci:** `Services/PantauJaringan`, `Console/Commands/PantauJaringanCommand` (`fsm:pantau-jaringan`), `GangguanController`, `BillingClient::routerJaringan / layananOffline`.
+**Tabel:** `gangguan_jaringan`, `gangguan_pengecualian`.
+
+### 11.1 Siklus pemantauan (tiap 5 menit, butuh cron)
+
+```mermaid
+flowchart TD
+    S[schedule:run → fsm:pantau-jaringan] --> R[Baca router & layanan offline dari Billing]
+    R --> T{Router tidak terlihat<br/>> kpi_pantau_router_menit?}
+    T -- ya --> TR[Catat 1 gangguan router;<br/>pelanggan di router itu tidak dibuat/ditutup]
+    T -- tidak --> K{Pelanggan dikecualikan?<br/>suspend/terisolir, profile, paket,<br/>pengecualian aktif}
+    K -- ya --> KX[Tidak dibuat; gangguan lama belum ditindak<br/>→ tindakan 'dikecualikan' (tanpa KPI)]
+    K -- tidak --> N[Baru offline → down_at; kembali online → up_at]
+    N --> TG[Telegram ke operator piket yang sedang shift<br/>1 pesan per putaran]
+    N --> UI[Menu Gangguan Jaringan + badge]
+```
+
+- Billing tidak menyimpan "sejak kapan offline", jadi web ini mencatat `down_at`/`up_at` sendiri.
+- Dari halaman admin bisa dijalankan manual: tombol **Periksa** (`periksa`) → `PantauJaringan::jalankanBilaPerlu()`.
+
+### 11.2 Tindakan operator (`PantauJaringan::tindak`)
+
+| Aksi form | `tindakan` tersimpan | Keterangan |
+|---|---|---|
+| `buat_tiket` | tiket | Membuat tiket dari gangguan |
+| `tautkan_wo` | work_order | Tautkan ke WO baru/yang ada |
+| `bukan_gangguan` | bukan_gangguan | Wajib alasan (modem dimatikan, listrik padam) |
+| `sengaja` | sengaja | Sengaja dimatikan (alasan); dinilai sebagai tindakan biasa, tidak merusak KPI |
+| `jadwalkan` | (jadwal tindak lanjut) | Pelanggan tidak di rumah: penjadwalan = tanggapan pertama; bila sampai jam jadwal masih down, tindak lanjut dinilai lagi mulai jam jadwal |
+| (otomatis) | dikecualikan | Dari aturan pengecualian, tidak dinilai |
+
+### 11.3 Pengecualian
+
+- **Otomatis via Pengaturan KPI:** `kpi_pantau_kecuali_suspend` (lewati suspend/terisolir), `kpi_pantau_kecuali_profile`, `kpi_pantau_kecuali_paket` (daftar dipisah koma).
+- **Di muka per pelanggan** (`gangguan_pengecualian`, `tambahPengecualian`): sengaja dimatikan / tidak di rumah sampai tanggal tertentu. Bisa dicabut. Saat pengecualian berakhir dan pelanggan masih down, gangguan lama diakhiri dan gangguan baru dibuat agar ditindak lagi.
+
+### 11.4 Notifikasi Telegram (RANCANGAN Tahap 5b)
+
+- Penerima: **operator piket** (`operatorPiket()` = pengguna yang skema KPI-nya memuat keluarga `kantor`) yang **sedang shift** menurut `JadwalKerja::bertugas`. Bila tidak ada yang shift / hari off, pesan ke semua operator piket + admin, dengan catatan ada bonus KPI di luar jam kerja. Admin tetap menerima pesan router / gangguan massal. `kpi_notif_gangguan = 0` = perilaku lama (hanya admin).
+- Saklar: `kpi_notif_gangguan` (1/0). Pengingat bila belum ditindak setelah `kpi_notif_ingat_persen` % target (0 = mati).
+- Pesan dirangkum per router; ≥ `kpi_pantau_massal` pelanggan di satu router ditandai MASSAL.
 
 ---
 
-## 8. Menjalankan Proyek
+## 12. KPI & skema KPI
 
-```powershell
-composer install
-```
-```powershell
-copy .env.example .env; php artisan key:generate
-```
-```powershell
-php artisan migrate
-```
-```powershell
-php artisan storage:link
-```
-```powershell
-php artisan serve
+**File kunci:** `Services/Kpi/HitungKpi` (teknisi + perakit nilai), `Services/Kpi/HitungKpiOperator` (tugas kantor), `Services/Kpi/SkemaKpi`, `Services/Kpi/PengaturanKpi`, `Services/Kpi/JamKantor`, `KpiController`, `KpiSkemaController`, `KpiSayaController`, view `admin/kpi/*` (rincian generik: `admin/kpi/partials/rincian.blade.php`).
+**Tabel:** `kpi_periode`, `kpi_nilai`, `kpi_skema`, `kpi_skema_user`, `pengaturan` (kunci `kpi_*`).
+
+### 12.1 Siapa dinilai dengan apa (`SkemaKpi`)
+
+```mermaid
+flowchart LR
+    U[Pengguna] --> X{Ada pengecualian<br/>kpi_skema_user?}
+    X -- skema lain --> S2[Skema itu]
+    X -- tidak dinilai --> N[Tidak dinilai]
+    X -- tidak ada --> R{Role-nya ada di<br/>skema aktif?}
+    R -- ya --> S1[Skema role]
+    R -- tidak --> N
 ```
 
-Pastikan API eksternal berjalan di `APP_URL_API` (default `http://127.0.0.1:8000`) — jalankan app ini di port lain (mis. `php artisan serve --port=8001`) atau lewat XAMPP (`http://localhost/teknisi/public`).
+- Satu role hanya boleh di **satu** skema aktif. Pengecualian per orang wajib alasan, diaudit, dan orangnya dikabari Telegram.
+- Halaman Skema KPI menyembunyikan pengguna yang role-nya tidak dibebani KPI (tombol "tampilkan semua" untuk melihatnya). Menu *KPI Saya* hanya muncul bila `SkemaKpi::dinilai`.
+- Skema terkunci kodenya setelah dibuat; skema yang sudah dipakai tidak bisa dihapus (nonaktifkan saja).
 
-### Menggunakan graph graphify
+**Komponen** (`SkemaKpi::KOMPONEN`, bobot dalam skema harus berjumlah 100):
 
-- `graphify-out/graph.html` — visualisasi interaktif (buka di browser).
-- `graphify-out/GRAPH_REPORT.md` — ringkasan komunitas & god nodes.
-- Pertanyaan: `graphify query "bagaimana tagihan transport dihitung?"`
-- Perbarui setelah mengubah kode: `graphify update` (folder `public/` sengaja dikeluarkan dari graph karena berisi template Sneat).
+| Keluarga | Komponen | Ukuran |
+|---|---|---|
+| lapangan | kecepatan | WO diambil sendiri ≤ target (menit jam kerja shift) |
+| lapangan | penyelesaian | Poin WO selesai (bobot jenis × kesulitan × porsi tim) dibanding tertinggi |
+| lapangan | jadwal | WO berjadwal selesai ≤ jadwal + durasi standar |
+| lapangan | kualitas | Tanpa tiket dibuka kembali, revisi laporan, aduan mitra |
+| kantor | respon | Gangguan/tiket ditindak ≤ target (menit jam kerja) |
+| kantor | volume | Jumlah tindakan dibanding tertinggi |
+| kantor | kualitas_op | Tanpa aduan terbukti & tiket tutup-buka ulang |
+
+Aturan nilai per skema (`SkemaKpi::NILAI`) menimpa pengaturan global bila diisi; kosong = ikut *Pengaturan KPI* (`PengaturanKpi::DEFAULTS`, label di `PengaturanKpi::LABEL`).
+
+### 12.2 Siklus periode
+
+```mermaid
+stateDiagram-v2
+    [*] --> draf: Hitung periode (YYYY-MM)
+    draf --> draf: Hitung ulang / koreksi admin (wajib alasan) / atur porsi WO
+    draf --> terkunci: Kunci → insentif = nilai × kpi_rupiah_per_poin
+```
+
+- Nilai = Σ(komponen × bobot) + bonus luar jam (dibatasi `kpi_bonus_maks`) − pengurangan; tidak pernah < 0.
+- **Kerja tim**: sesama teknisi dibagi rata, helper/magang `kpi_persen_helper` %; admin bisa mengganti porsi per WO (wajib alasan, `aturPorsi`).
+- **Waktu dihitung menurut jadwal kerja masing-masing** (`JadwalKerja`), bukan jam kantor tetap. Pengguna tanpa jadwal memakai jam kantor global (`kpi_kantor_*`).
+- Tugas kantor yang **terlewat** (tidak ditindak sama sekali) dibebankan hanya ke operator piket yang sedang bekerja selama tugas itu terbuka, sebanding menit kerjanya. Shift yang sudah habis / belum datang tidak kena.
+- Tidak dinilai: gangguan dikecualikan, pelanggan pulih sendiri sebelum target, jadwal ulang WO yang sah, periode sebelum `kpi_mulai_periode`.
+- `kpi_rupiah_per_poin = 0` → KPI tidak memengaruhi gaji.
+
+**Hati-hati:** periode terkunci tidak berubah oleh perubahan skema/pengaturan. Perubahan rumus hanya berlaku saat periode draf dihitung ulang.
+
+---
+
+## 13. Jadwal kerja, shift, cuti/izin
+
+**File kunci:** `Services/JadwalKerja` (pembaca), `Services/RosterJadwal` (pengisi), `JadwalKerjaController`, `JadwalSayaController`, `ShiftKerjaController`, `HariLiburController`, `IngatJadwalCommand` (`fsm:ingat-jadwal`).
+**Tabel:** `shift_kerja`, `jadwal_kerja_pola` (mingguan), `jadwal_kerja_tanggal` (per tanggal), `pengajuan_izin`, `hari_libur`.
+
+### 13.1 Sumber jam kerja satu orang pada satu tanggal (`JadwalKerja`)
+
+1. `jadwal_kerja_tanggal`: tukar shift / libur / cuti oleh admin, pengajuan yang disetujui, atau jam hadir sebenarnya (`sumber = absensi`).
+2. `jadwal_kerja_pola`: jadwal tetap mingguan (shift per hari ISO), kecuali tanggal di menu Hari Libur.
+3. Belum punya jadwal sama sekali: jam kantor global dari Pengaturan KPI.
+
+Shift yang melewati tengah malam dihitung sampai esok hari. Dipakai oleh KPI (§12) dan notifikasi gangguan (§11.4).
+
+### 13.2 Mengisi jadwal (`RosterJadwal`)
+
+- Nilai sel: `shift:ID`, `libur`, `cuti`, `izin`, `sakit`, atau `pola` (kembali ke jadwal tetap). Huruf CSV: `L C I S -`.
+- Cara isi: kalender (satu tanggal untuk banyak orang), batch rentang tanggal + hari, impor/ekspor CSV (Excel).
+- Nilai yang sama dengan pola tidak disimpan (tabel tetap ringkas). Baris dari absensi / pengajuan disetujui **terkunci**.
+
+### 13.3 Pengajuan cuti/izin/sakit
+
+```mermaid
+stateDiagram-v2
+    [*] --> menunggu: staf ajukan di Jadwal Saya (izin & sakit wajib bukti)
+    menunggu --> disetujui: admin setujui → tanggal ditulis ke jadwal (terkunci)
+    menunggu --> ditolak: admin tolak (wajib catatan)
+    menunggu --> dibatalkan: staf batalkan
+```
+
+Pengingat jadwal esok hari dikirim ke Telegram staf berjadwal pada jam `kpi_jadwal_ingat_jam` (kosong = mati), sekali per hari.
+
+---
+
+## 14. Pendukung: gaji, notifikasi, chat, audit, sesi
+
+| Modul | File | Catatan |
+|---|---|---|
+| Item gaji | `ItemGajiController`, `item_gaji` | `jenis` tambah/potong, `metode` tetap/per_jam/per_pekerjaan, `sifat` |
+| Gaji default | `GajiDetailDefaultController`, `gaji_detail_default` | Per teknisi (custom) atau per role (default). Sumber tarif tagihan |
+| Gaji staff | `GajiStaffController`, `gaji_staff`, `gaji_detail` | Rekap per periode |
+| Biaya customer | `BiayaController`, `biaya` | Tarif & jarak tempuh per mitra; wajib ada sebelum laporan mitra di-approve |
+| Hari libur | `HariLiburController`, `hari_libur` | Dipakai tagihan (lembur libur), jadwal, jam kantor |
+| Jenis pekerjaan | `JenisPekerjaanController`, `jenis_pekerjaan` | Tingkat kesulitan, durasi standar, bobot KPI WO |
+| Notifikasi | `NotifikasiService` | Lonceng navbar; status baca per user mulai `PER_USER_SEJAK` |
+| Chat laporan | `ChatLaporanController`, `chat_laporan`, `chat_laporan_reads` | Balasan & mention (mention → Telegram) |
+| Audit log | `Services/Audit`, `AuditLogController`, `audit_log` | `Audit::catat(aksi, model, id, ringkasan, sebelum, sesudah)`; hanya baca |
+| Role & akses | `PeranController`, `peran`, `peran_user` | §3 |
+| Sesi idle | `IdleTimeout`, `sesi-idle.js` | §3.2 |
+| Telegram | `sendMessage`, `sendMessageAdmin`, `sendPhoto*` di helpers → `SendTelegramNotification` → Gudang `/api/send-message` | User tanpa `id_telegram` dilewati |
+
+---
+
+## 15. Aturan production: cara menambah fitur dengan aman
+
+Web ini **sudah production**. Setiap push ke `master` harus aman untuk data dan alur yang sudah berjalan.
+
+**Database**
+- Perubahan selalu **aditif**: tabel baru, kolom baru `nullable` atau ber-default. Jangan mengubah kolom lama menjadi `NOT NULL`, jangan rename/drop kolom yang masih dibaca — data production bisa berisi `null`.
+- Migration harus aman dijalankan ulang (`Schema::hasTable` / `hasColumn` sebelum membuat).
+- Kode membaca kolom/tabel baru dengan pengecekan (`LaporanKerja::adaKolomJenisMitra()`, `KehadiranLaporan::tersedia()`), supaya kode baru tetap jalan bila migrasi belum dijalankan.
+- Field wajib baru: wajibkan **di form/validasi untuk data baru saja**, tampilkan "Belum diisi" untuk data lama.
+
+**Kode**
+- Fitur berisiko dibungkus `try/catch` + `Log::info`, terutama panggilan Billing, Gudang, Telegram.
+- Perilaku baru di belakang saklar pengaturan dengan default = perilaku lama (contoh `tagihan_baru_aktif`).
+- Perubahan status WO hanya lewat `AlurWorkOrder`; tindakan gangguan hanya lewat `PantauJaringan::tindak`; jadwal hanya lewat `RosterJadwal`.
+- Route admin baru wajib `izin:...`. Menu baru di sidebar wajib dicek izinnya.
+- Aksi penting → `Audit::catat`.
+- Jangan mengubah JS global (`main_js.blade.php`) tanpa memeriksa semua halaman yang memakai elemen yang sama.
+
+**Jika perubahan terpaksa tidak kompatibel** (mengubah data lama, menghapus kolom, mengubah rumus tagihan yang sudah berjalan): tulis dulu alasannya dan rencana migrasinya, minta persetujuan, baru kerjakan.
+
+**Setelah mengubah:** perbarui dokumen ini (modul terkait) dan, bila ada keputusan desain, tambahkan bagian di `RANCANGAN-FSM.md` lengkap dengan langkah deploy.
+
+---
+
+## 16. Scheduler, deploy, pengujian
+
+### 16.1 Scheduler (`app/Console/Kernel.php`)
+
+| Perintah | Jadwal | Fungsi |
+|---|---|---|
+| `fsm:pantau-jaringan` | tiap 5 menit, `withoutOverlapping(10)` | §11 |
+| `fsm:ingat-jadwal` | tiap 15 menit (kirim sekali per hari pada jamnya) | §13.3 |
+
+Server production wajib punya cron:
+
+```
+* * * * * cd /path/ke/web && php artisan schedule:run >> /dev/null 2>&1
+```
+
+Tanpa cron, gangguan hanya diperiksa saat admin menekan tombol Periksa.
+
+### 16.2 Checklist deploy (setiap rilis)
+
+1. Backup database production.
+2. `git pull` dari remote `skytama` branch `master`.
+3. `composer install --no-dev` (bila `composer.lock` berubah).
+4. `php artisan migrate --force` — semua migrasi aditif.
+5. `php artisan config:clear`, `php artisan route:clear`, `php artisan view:clear`.
+6. Pastikan cron `schedule:run` aktif.
+7. Pastikan `.env` berisi `BILLING_API_URL` & `BILLING_API_KEY` (diisi sendiri oleh pemilik server, tidak pernah di-commit).
+8. Cek cepat: login tiap portal, buka antrean laporan, Gangguan Jaringan → Periksa.
+
+> Sejak perbaikan P0 (Des 2026) semua alamat Gudang dibaca lewat `config('api.base_url')`, jadi `php artisan config:cache` aman. Setelah mengubah `.env`, jalankan `php artisan config:clear` (atau `config:cache` lagi) agar nilai baru terbaca.
+
+### 16.2a Verifikasi deploy di server (centang satu per satu)
+
+Jalankan di folder web pada server production, setelah langkah 16.2.
+
+| # | Periksa | Perintah / cara | Hasil yang benar |
+|---|---|---|---|
+| 1 | Versi kode | `git log --oneline -1` | Commit terbaru `skytama/master` |
+| 2 | Semua migrasi sudah jalan | `php artisan migrate:status` | Tidak ada baris `Pending` |
+| 3 | Jadwal terdaftar | `php artisan schedule:list` | `fsm:pantau-jaringan` (5 menit) dan `fsm:ingat-jadwal` (15 menit) |
+| 4 | Cron aktif | `crontab -l` (user web server) | Ada baris `* * * * * … php artisan schedule:run` |
+| 5 | Billing tersambung | Admin → Pelanggan Billing → cari satu nama | Hasil muncul, tanpa pesan "Billing tidak tersedia" |
+| 6 | Pemantau gangguan berjalan | Admin → Gangguan Jaringan → tombol **Periksa** | Tampil waktu "terakhir diperiksa" terbaru, tanpa error |
+| 7 | Gudang tersambung | Login sebagai teknisi → Laporan → Buat laporan | Daftar barang & mitra terisi |
+| 8 | Telegram | Kirim komentar dengan mention di laporan uji | Pesan masuk di Telegram orang yang di-mention |
+| 9 | Hak akses | Login sebagai operator / kepala teknisi | Hanya menu sesuai izinnya |
+| 10 | Log bersih | `tail -n 50 storage/logs/laravel.log` | Tidak ada error baru setelah deploy |
+
+Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`, lalu `php artisan config:clear`.
+
+### 16.3 Pengujian
+
+- Folder `tests/` hanya berisi kerangka bawaan Laravel.
+- Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.
+- Cakupan uji yang pernah dibuat: fondasi FSM, prioritas WO, gangguan & aduan, KPI & skema, KPI operator, Tahap 5 (pengecualian & jadwal ulang), jadwal kerja 5b/5c, reimburse, laporan tim (kehadiran), jenis pekerjaan mitra.
+- Saran ke depan: pindahkan skrip itu ke `tests/Feature` (PHPUnit + `RefreshDatabase` di DB uji terpisah) agar bisa dijalankan dengan `php artisan test`.
+
+---
+
+## 17. Indeks `RANCANGAN-FSM.md`
+
+| Bagian | Isi |
+|---|---|
+| §1–§1a | Kesimpulan & rencana yang disederhanakan |
+| §2 | Audit web teknisi, API Billing, API Gudang |
+| §3–§4 | Arsitektur & rancangan database FSM (termasuk yang belum dibuat: GIS, QC, inventaris) |
+| §5–§9 | Alur utama, tahapan, keamanan data lama, hal yang perlu dibuat di sistem lain |
+| §10 Fase 0 | Fondasi: Billing client, WO, tiket, jenis pekerjaan, audit, role |
+| Tahap 1b | Prioritas: rating, massal, urgen |
+| §11.1, Tahap 2 | KPI teknisi untuk insentif |
+| Tahap 3 | Gangguan jaringan, KPI operator, aduan mitra |
+| Tahap 4 | Skema KPI per role/pengguna |
+| Tahap 5 | Pengecualian gangguan & jadwal ulang WO |
+| Tahap 5b | Jadwal kerja (shift) & notifikasi Telegram gangguan |
+| Tahap 5c | Input jadwal, Jadwal Saya, cuti/izin/sakit, pengingat |
+| §11.2–§11.3 | Rencana: pelacakan peta, aplikasi mobile (belum dibuat) |
+| §12 | Laporan tim: jam per orang, serah terima, barang per orang |
+| §13 | Jenis pekerjaan laporan mitra + monitoring mandiri |
+
+---
+
+## 18. Temuan & risiko yang masih terbuka
+
+1. ~~`env()` di runtime~~ — **selesai (P0)**: semua memakai `config('api.base_url')`.
+2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). `LaporanKerjaController::show` di portal teknisi masih membuka laporan siapa pun berdasarkan ID (hanya baca) — masuk P1 di `AUDIT-OWNER-2026-12.md`.
+3. **Folder `app/Http/Controllers/backup/`** berisi salinan controller lama; tidak di-route, aman dihapus (riwayat ada di git).
+4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat.
+5. **Tes belum di PHPUnit** (§16.3).
+6. Rencana belum dibuat: pelacakan teknisi di peta, aplikasi mobile, GIS jaringan, QC, inventaris teknisi (RANCANGAN §4.3–§4.7, §11.2–§11.3), dan menautkan laporan ke work order (RANCANGAN §12.6).
