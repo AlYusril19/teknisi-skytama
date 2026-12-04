@@ -18,11 +18,16 @@
         </include>
     </source>
     <php>
-        <env name="APP_ENV" value="testing"/>
+        <env name="APP_ENV" value="testing" force="true"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="CACHE_DRIVER" value="array"/>
-        <!-- <env name="DB_CONNECTION" value="sqlite"/> -->
-        <!-- <env name="DB_DATABASE" value=":memory:"/> -->
+        <!-- Tes SELALU memakai database uji terpisah (dikosongkan ulang oleh RefreshDatabase).
+             tests/CreatesApplication.php menolak berjalan bila nama database tidak berakhiran _test. -->
+        <env name="DB_CONNECTION" value="mysql" force="true"/>
+        <env name="DB_DATABASE" value="teknisi_by_claude_test" force="true"/>
+        <env name="APP_URL_API" value="http://gudang.test" force="true"/>
+        <env name="BILLING_API_URL" value="http://billing.test" force="true"/>
+        <env name="BILLING_API_KEY" value="kunci-uji" force="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>

@@ -1,6 +1,7 @@
 # Audit Owner — Web Teknisi Skytama (Field Service Management)
 
-> Tanggal: 5 Des 2026 · Kode yang diaudit: `master` @ `698e563` (Beta 1.9.0) · Status: **USULAN, belum ada kode yang diubah.**
+> Tanggal: 5 Des 2026 · Kode yang diaudit: `master` @ `698e563` (Beta 1.9.0).
+> Status: audit ditulis **tanpa mengubah kode**. Setelah ditinjau, **P0 dikerjakan** di commit `ef5f6be` (Beta 1.9.1); P0-3 tinggal dieksekusi di server. P1–P3 masih rekomendasi; rancangan teknis final P1 ada di [`RANCANGAN-P1.md`](RANCANGAN-P1.md). Usulan kolom `billing_customer_kode` direvisi di sana (§3): tidak dibuat.
 > Dokumen ini menjawab permintaan audit owner (bagian A–K). Setelah ditinjau, setiap butir P0/P1 dikerjakan sebagai perubahan kecil yang terpisah.
 
 ## Cara audit dilakukan (dan batasannya)

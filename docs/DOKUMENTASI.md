@@ -690,7 +690,11 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 
 ### 16.3 Pengujian
 
-- Folder `tests/` hanya berisi kerangka bawaan Laravel.
+- **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
+  - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
+  - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
+  - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
+- Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.
 - Cakupan uji yang pernah dibuat: fondasi FSM, prioritas WO, gangguan & aduan, KPI & skema, KPI operator, Tahap 5 (pengecualian & jadwal ulang), jadwal kerja 5b/5c, reimburse, laporan tim (kehadiran), jenis pekerjaan mitra.
 - Saran ke depan: pindahkan skrip itu ke `tests/Feature` (PHPUnit + `RefreshDatabase` di DB uji terpisah) agar bisa dijalankan dengan `php artisan test`.
@@ -725,5 +729,5 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). `LaporanKerjaController::show` di portal teknisi masih membuka laporan siapa pun berdasarkan ID (hanya baca) — masuk P1 di `AUDIT-OWNER-2026-12.md`.
 3. **Folder `app/Http/Controllers/backup/`** berisi salinan controller lama; tidak di-route, aman dihapus (riwayat ada di git).
 4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat.
-5. **Tes belum di PHPUnit** (§16.3).
+5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO. Modul lain menyusul.
 6. Rencana belum dibuat: pelacakan teknisi di peta, aplikasi mobile, GIS jaringan, QC, inventaris teknisi (RANCANGAN §4.3–§4.7, §11.2–§11.3), dan menautkan laporan ke work order (RANCANGAN §12.6).
