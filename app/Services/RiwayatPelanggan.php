@@ -91,7 +91,8 @@ class RiwayatPelanggan
                 'status' => ucfirst((string) $l->status),
                 'warna' => 'bg-label-' . LaporanKerja::warnaStatus($l->status),
                 'ket' => $l->keterangan_kegiatan,
-                'url' => route('laporan-admin.show', $l->id),
+                // tanpa tautan: laporan-admin.show hanya JSON untuk modal Riwayat Laporan, bukan halaman
+                'url' => null,
             ]));
         }
 

@@ -331,7 +331,7 @@ flowchart TD
 - Di antrean, kendaraan per orang & nota reimburse laporan ditampilkan agar rumusnya bisa dicek sebelum Accept.
 - **Label tombol (C5, Beta 1.9.7):** di antrean tombol bernama **Setujui** (= Accept, `status=selesai`) dan **Minta revisi** (= Reject, `status=reject`). Nilai yang dikirim sama seperti dulu.
 - **Minta revisi wajib catatan** (K-5): tombol membuka kolom `catatan_revisi` lalu "Kirim permintaan revisi". Kosong → ditolak validasi (status tidak berubah). Catatan disimpan sebagai **komentar laporan** (`chat_laporan`, isi "Minta revisi: …", sudah ditandai dibaca untuk admin), ikut di pesan Telegram ke teknisi, dan di audit `laporan.reject` (`sesudah.catatan`), karena komentar laporan dihapus saat laporan akhirnya di-Accept. KPI "revisi" tetap membaca `sesudah.user_id`.
-- **Kartu "Data pekerjaan"** (C5): laporan yang tertaut WO menampilkan nomor & jenis WO, prioritas, pelanggan (nama, kode, paket, alamat), tiket, dan catatan hasil teknisi (hanya baca). Tautan **Detail lengkap** membuka `laporan-admin.show` di tab baru.
+- **Kartu "Data pekerjaan"** (C5): laporan yang tertaut WO menampilkan nomor & jenis WO, prioritas, pelanggan (nama, kode, paket, alamat), tiket, dan catatan hasil teknisi (hanya baca). Tidak ada tautan "Detail lengkap": `laporan-admin.show` hanya mengembalikan **JSON** untuk modal di Riwayat Laporan, bukan halaman (dihapus di revisi C5). Deretan tombol memakai `flex-wrap` agar turun baris di card sempit.
 - **Reject** → status `reject` + Telegram ke teknisi. **Cancel** laporan selesai → hapus tagihan & transaksi Gudang, status kembali `pending` (diblokir bila sudah punya `penagihan_id`).
 - **Ubah tagihan setelah approve** (izin `tagihan.ubah`): `TagihanLaporanController`, hanya selama laporan belum masuk penagihan.
 
@@ -482,9 +482,10 @@ Halaman detail pelanggan (`/pelanggan-billing/{kode atau id}`, `PelangganBilling
 |---|---|---|
 | Tiket | `tiket.billing_customer_id` atau `pelanggan->kode` | `tiket` |
 | Work order | `work_order_pelanggan` (id Billing / `snapshot->kode`) + WO cakupan desa di desa pelanggan (badge "gangguan massal") | `work_order` |
-| Laporan kerja | `work_order.laporan_kerja_id` dari WO di atas | `laporan.lihat` |
+| Laporan kerja | `work_order.laporan_kerja_id` dari WO di atas (tanpa tautan, lihat catatan di bawah) | `laporan.lihat` |
 | Gangguan | `gangguan_jaringan.customer_code` (+ tindakan) | `tiket` |
 
+- Baris laporan kerja tidak bertautan: `laporan-admin.show` hanya JSON untuk modal, bukan halaman.
 - Jenis yang tidak boleh dilihat user tidak diambil sama sekali, jadi tautannya tidak pernah membuka halaman yang ditolak.
 - **Billing mati:** pesan galat tetap tampil, tab Data Billing disembunyikan, tab Riwayat tetap jalan memakai nilai dari URL (angka = id Billing, selain itu = kode). Yang kosong dilengkapi dari tiket / `work_order_pelanggan` lokal. WO desa tidak ikut karena desa tidak diketahui.
 - Hanya baca, tanpa migrasi. Laporan kerja manual tanpa WO tidak muncul (K3: tidak terhubung ke Billing).

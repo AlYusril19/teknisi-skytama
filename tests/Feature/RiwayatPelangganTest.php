@@ -54,7 +54,10 @@ class RiwayatPelangganTest extends TestCase
 
     public function test_riwayat_lengkap_untuk_admin(): void
     {
-        $this->masuk(901, 'superadmin')->get('/pelanggan-billing/PLG001')->assertOk()
+        $r = $this->masuk(901, 'superadmin')->get('/pelanggan-billing/PLG001');
+        // laporan tanpa tautan: laporan-admin.show hanya JSON untuk modal, bukan halaman
+        $this->assertDoesNotMatchRegularExpression('#/laporan-admin/\d+"#', $r->getContent());
+        $r->assertOk()
             ->assertSee('Data Billing')->assertSee('Riwayat')
             ->assertSee('TKT-RIW001')->assertSee('WO-RIW001')->assertSee('WO-RIWDESA')->assertSee('gangguan massal (desa)')
             ->assertSee('ganti konektor rumah budi')->assertSee('Gangguan terdeteksi · R-Uji')

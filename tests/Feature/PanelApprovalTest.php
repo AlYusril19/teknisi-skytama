@@ -101,6 +101,7 @@ class PanelApprovalTest extends TestCase
             ->assertSee('Setujui')->assertSee('Minta revisi')->assertSee('Kirim permintaan revisi')
             ->assertSee('name="status" value="selesai"', false)->assertSee('name="status" value="reject"', false)
             ->assertSee('WO-PANEL01')->assertSee('Budi Uji')->assertSee('Home 20M')->assertSee('konektor diganti')
-            ->assertSee(route('laporan-admin.show', $l->id));
+            ->assertDontSee('Detail lengkap')->assertDontSee('href="' . route('laporan-admin.show', $l->id) . '"', false)
+            ->assertSee('d-flex flex-wrap gap-1', false);
     }
 }

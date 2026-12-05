@@ -267,7 +267,8 @@
                 @endif
                 <div class="card-body border-top">
                   <div class="d-flex justify-content-between">
-                    <div class="d-flex gap-1">
+                    {{-- flex-wrap: tombol turun baris di card sempit, tidak melebar keluar card --}}
+                    <div class="d-flex flex-wrap gap-1">
                       {{-- C5: label baru, nilai tombol tetap (selesai / reject) --}}
                       <button type="submit" name="status" value="selesai" class="btn badge bg-label-success" title="Accept">Setujui</button>
                       <button type="button" class="btn badge bg-label-danger" data-bs-toggle="collapse" data-bs-target="#revisi-{{ $laporan->id }}" aria-expanded="false" title="Reject">Minta revisi</button>
@@ -289,7 +290,6 @@
                         </span>
                       </button>
                     </div>
-                    <a href="{{ route('laporan-admin.show', $laporan->id) }}" target="_blank" class="btn badge bg-label-secondary" title="Buka detail lengkap di tab baru">Detail lengkap <i class="bx bx-link-external"></i></a>
                   </div>
                   {{-- C5: catatan wajib (K-5); disimpan sebagai komentar laporan + audit, dan dikirim di Telegram ke teknisi --}}
                   <div class="collapse mt-2" id="revisi-{{ $laporan->id }}">
