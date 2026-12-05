@@ -277,6 +277,7 @@ stateDiagram-v2
 ```
 
 - Teknisi hanya bisa edit/hapus saat `draft` atau `reject`. Rekan yang di-tag (bukan pembuat) hanya boleh menyimpan sebagai `draft`.
+- **Hak akses portal teknisi (C1, K-7):** detail, form edit, simpan, dan hapus foto hanya untuk **pembuat** atau **rekan yang di-tag / gabung** (`LaporanKerjaController::terlibat`). Hapus laporan hanya pembuat. Pengecualian keputusan owner: laporan berstatus **`selesai`** seluruh tim tetap bisa dilihat (hanya baca) lewat menu **History** (`/laporan-all`).
 - `LaporanKerja::MAKS_HARI = 7`: batas lama laporan (tanggal selesai) dihitung dari tanggal kegiatan; lewat tengah malam didukung (`tanggal_selesai`, `tentukanTanggalSelesai`).
 - Warna status: `LaporanKerja::WARNA_STATUS`.
 
@@ -726,7 +727,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 ## 18. Temuan & risiko yang masih terbuka
 
 1. ~~`env()` di runtime~~ — **selesai (P0)**: semua memakai `config('api.base_url')`.
-2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). `LaporanKerjaController::show` di portal teknisi masih membuka laporan siapa pun berdasarkan ID (hanya baca) — masuk P1 di `AUDIT-OWNER-2026-12.md`.
+2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). Akses laporan di portal teknisi juga dibatasi sejak C1 (lihat §6.1).
 3. **Folder `app/Http/Controllers/backup/`** berisi salinan controller lama; tidak di-route, aman dihapus (riwayat ada di git).
 4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat.
 5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO. Modul lain menyusul.

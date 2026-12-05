@@ -304,6 +304,10 @@ class LaporanKerjaController extends Controller
     {
         // Ambil laporan berdasarkan ID
         $laporan = LaporanKerja::with('teknisi')->findOrFail($id);
+        // laporan sendiri / yang melibatkan teknisi ini; laporan SELESAI tim tetap terbuka (menu History)
+        if (! $this->terlibat($laporan) && $laporan->status !== 'selesai') {
+            return response()->json(['message' => 'Anda hanya dapat melihat laporan sendiri atau laporan yang melibatkan Anda.'], 403);
+        }
         $laporan->user = UserApi::getUserById($laporan->user_id);
         $customers = ApiResponse::get('/api/get-customer')->json();
         $mitra = collect($customers)->firstWhere('id', $laporan->customer_id);
@@ -340,6 +344,9 @@ class LaporanKerjaController extends Controller
     {
         $userId = session('user_id');
         $laporan = LaporanKerja::with('teknisi','kendaraan','galeri')->findOrFail($id);
+        if (! $this->terlibat($laporan)) {
+            return redirect()->route('laporan.index')->with('error', 'Anda hanya dapat mengubah laporan sendiri atau laporan yang melibatkan Anda.');
+        }
 
         // validasi status laporan (dicek sebelum memanggil API agar penolakan cepat)
         if ($laporan->status === 'selesai' || $laporan->status === 'pending') {
@@ -400,7 +407,10 @@ class LaporanKerjaController extends Controller
      */
     public function update(Request $request, string $id)
     {
-        $laporan = LaporanKerja::findOrFail($id);
+        $laporan = LaporanKerja::with('teknisi')->findOrFail($id);
+        if (! $this->terlibat($laporan)) {
+            return redirect()->route('laporan.index')->with('error', 'Anda hanya dapat mengubah laporan sendiri atau laporan yang melibatkan Anda.');
+        }
 
         $this->validateRequest($request);
 
@@ -546,10 +556,7 @@ class LaporanKerjaController extends Controller
         if ($galeri) {
             // hanya pembuat laporan atau rekan yang di-tag / gabung, dan hanya selama laporan masih bisa diedit
             $laporan = LaporanKerja::with('teknisi')->find($galeri->laporan_id);
-            $userId = (string) session('user_id');
-            $terlibat = $laporan && ((string) $laporan->user_id === $userId
-                || $laporan->teknisi->contains(fn ($t) => (string) $t->teknisi_id === $userId));
-            if (! $terlibat) {
+            if (! $laporan || ! $this->terlibat($laporan)) {
                 return response()->json(['success' => false, 'message' => 'Anda tidak berhak menghapus foto laporan ini.'], 403);
             }
             if (! in_array($laporan->status, ['draft', 'reject'], true)) {
@@ -617,6 +624,15 @@ class LaporanKerjaController extends Controller
         $selesai = $this->tanggalSelesai($request);
 
         return $selesai !== \Carbon\Carbon::parse($request->tanggal_kegiatan)->toDateString() ? ' (selesai ' . $selesai . ')' : '';
+    }
+
+    /** Teknisi yang login adalah pembuat laporan atau rekan yang di-tag / bergabung (tabel teknisi). */
+    private function terlibat(LaporanKerja $laporan): bool
+    {
+        $userId = (string) session('user_id');
+
+        return $userId !== '' && ((string) $laporan->user_id === $userId
+            || $laporan->teknisi->contains(fn ($t) => (string) $t->teknisi_id === $userId));
     }
 
     /**
