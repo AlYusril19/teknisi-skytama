@@ -171,6 +171,7 @@ class BillingClient
             'aktif' => (bool) ($r['is_active'] ?? true),
             'last_seen_at' => $r['last_seen_at'] ?? null,
             'last_status' => $r['last_status'] ?? null,
+            'last_checked_at' => $r['last_checked_at'] ?? null, // kapan Billing terakhir mencoba menghubungi router
         ])->filter(fn ($r) => $r['id'] > 0)->values()->all();
     }
 

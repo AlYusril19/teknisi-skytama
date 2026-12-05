@@ -42,6 +42,12 @@ class GangguanJaringan extends Model
     }
 
     /** Dijadwalkan tindak lanjut (pelanggan tidak di rumah) dan jadwalnya belum tiba. */
+    /** Ditandai "bukan gangguan" tetapi masih down: boleh dibuatkan tiket / ditautkan WO (revisi C6). */
+    public function bisaDitindakLanjut(): bool
+    {
+        return $this->tindakan === 'bukan_gangguan' && $this->status === 'down';
+    }
+
     public function menungguJadwal(): bool
     {
         return ! $this->tindakan && $this->jadwal_at && $this->jadwal_at->isFuture();

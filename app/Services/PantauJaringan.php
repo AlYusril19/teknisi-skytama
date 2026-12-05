@@ -37,6 +37,37 @@ class PantauJaringan
 {
     private const KUNCI_TERAKHIR = 'fsm:pantau:terakhir';
 
+    /** Router yang data Billing-nya tertinggal (pemantauan Billing berhenti), untuk peringatan di halaman Gangguan. */
+    public const KUNCI_TERTINGGAL = 'fsm:pantau:tertinggal';
+
+    /**
+     * Kondisi router dari data Billing:
+     *  - 'ok'         : terlihat online dalam batas waktu.
+     *  - 'mati'       : Billing sudah mencoba menghubungi router dan gagal (last_status offline), atau API Billing lama
+     *                   yang belum mengirim last_checked_at → dicatat sebagai gangguan router (perilaku lama).
+     *  - 'tertinggal' : last_seen_at lama TETAPI Billing juga belum memeriksa lagi (last_checked_at sama lamanya) dan status
+     *                   terakhirnya bukan offline → pemantauan Billing yang berhenti, bukan router mati. Status pelanggan
+     *                   di router itu ditahan (tidak dibuat / ditutup), tanpa gangguan router.
+     */
+    public static function kondisiRouter(array $r, Carbon $batas): string
+    {
+        $basi = fn ($t) => ! $t || Carbon::parse($t)->lt($batas);
+        if (! ($r['aktif'] ?? true) || ! $basi($r['last_seen_at'] ?? null)) {
+            return 'ok';
+        }
+        if (($r['last_status'] ?? null) !== 'offline' && ! empty($r['last_checked_at']) && $basi($r['last_checked_at'])) {
+            return 'tertinggal';
+        }
+
+        return 'mati';
+    }
+
+    /** Waktu dari Billing (ISO UTC) ke zona waktu aplikasi, supaya tersimpan di DB sebagai jam WIB. */
+    private static function waktuBilling(?string $t): ?Carbon
+    {
+        return $t ? Carbon::parse($t)->setTimezone(config('app.timezone')) : null;
+    }
+
     /** Jalankan satu putaran pemantauan. Dipanggil scheduler tiap 5 menit, atau tombol "Periksa sekarang". */
     public static function jalankan(): array
     {
@@ -62,12 +93,17 @@ class PantauJaringan
         try {
             $sekarang = now();
             $batas = $sekarang->copy()->subMinutes(max(5, (int) PengaturanKpi::get('kpi_pantau_router_menit')));
-            $mati = $router->filter(fn ($r) => $r['aktif'] && (! $r['last_seen_at'] || Carbon::parse($r['last_seen_at'])->lt($batas)))->keyBy('id');
+            $kondisi = $router->mapWithKeys(fn ($r) => [$r['id'] => self::kondisiRouter($r, $batas)]);
+            $mati = $router->filter(fn ($r) => $kondisi[$r['id']] === 'mati')->keyBy('id');
+            // router yang statusnya belum pasti (mati atau data Billing tertinggal): pelanggannya tidak dibuat / ditutup
+            $tidakPasti = $router->filter(fn ($r) => $kondisi[$r['id']] !== 'ok')->keyBy('id');
+            Cache::put(self::KUNCI_TERTINGGAL, $router->filter(fn ($r) => $kondisi[$r['id']] === 'tertinggal')
+                ->map(fn ($r) => ['nama' => $r['nama'], 'last_seen_at' => self::waktuBilling($r['last_seen_at'])?->toIso8601String()])->values()->all(), now()->addHour());
             $notifRouter = [];
             $baruPerRouter = [];
             $aturan = self::aturanKecuali();
 
-            DB::transaction(function () use ($router, $mati, $offline, $sekarang, $aturan, &$ringkas, &$notifRouter, &$baruPerRouter) {
+            DB::transaction(function () use ($router, $mati, $tidakPasti, $offline, $sekarang, $aturan, &$ringkas, &$notifRouter, &$baruPerRouter) {
                 // 1. gangguan router
                 $bukaRouter = GangguanJaringan::where('jenis', 'router')->where('status', 'down')->get()->keyBy('router_id');
                 foreach ($mati as $id => $r) {
@@ -76,7 +112,7 @@ class PantauJaringan
                     } else {
                         $g = GangguanJaringan::create([
                             'jenis' => 'router', 'router_id' => $id, 'router_nama' => $r['nama'], 'nama' => $r['nama'],
-                            'down_at' => $r['last_seen_at'] ? Carbon::parse($r['last_seen_at']) : $sekarang,
+                            'down_at' => self::waktuBilling($r['last_seen_at']) ?? $sekarang,
                             'terlihat_at' => $sekarang, 'status' => 'down',
                         ]);
                         $ringkas['router_down']++;
@@ -89,7 +125,7 @@ class PantauJaringan
                 }
 
                 // 2. gangguan pelanggan (router yang tidak terpantau dilewati)
-                $sekarangOff = $offline->reject(fn ($o) => $o['router_id'] && $mati->has($o['router_id']))->keyBy('service_id');
+                $sekarangOff = $offline->reject(fn ($o) => $o['router_id'] && $tidakPasti->has($o['router_id']))->keyBy('service_id');
                 $buka = GangguanJaringan::where('jenis', 'pelanggan')->where('status', 'down')->get()->keyBy('billing_service_id');
                 foreach ($sekarangOff as $sid => $o) {
                     $kec = self::alasanKecuali($o, $aturan);
@@ -124,8 +160,8 @@ class PantauJaringan
                     $baruPerRouter[$o['router_nama'] ?? '-'][] = $g;
                 }
                 foreach ($buka as $g) {
-                    if ($g->router_id && $mati->has($g->router_id)) {
-                        continue; // router tidak terpantau: status belum pasti
+                    if ($g->router_id && $tidakPasti->has($g->router_id)) {
+                        continue; // router tidak terpantau / data Billing tertinggal: status belum pasti
                     }
                     $g->update(['status' => 'pulih', 'up_at' => $sekarang]);
                     $ringkas['pulih']++;
@@ -315,12 +351,19 @@ class PantauJaringan
      */
     public static function tindak(Collection $baris, string $aksi, array $data = []): int
     {
-        $baris = $baris->filter(fn ($g) => ! $g->tindakan);
+        // Gangguan yang ditandai "bukan gangguan" tetapi masih down boleh ditindaklanjuti jadi tiket / WO
+        // (mis. pelanggan tadinya tidak bisa dihubungi). Tindakan lain tetap hanya untuk yang belum ditindak.
+        $tindakLanjut = in_array($aksi, ['buat_tiket', 'tautkan_wo'], true);
+        $dipilih = $baris;
+        $baris = $baris->filter(fn ($g) => ! $g->tindakan || ($tindakLanjut && $g->bisaDitindakLanjut()));
         if ($baris->isEmpty()) {
-            throw new InvalidArgumentException('Gangguan yang dipilih sudah ditindak.');
+            throw new InvalidArgumentException($dipilih->contains(fn ($g) => $g->bisaDitindakLanjut())
+                ? 'Gangguan yang sudah ditandai "bukan gangguan" hanya bisa dibuatkan tiket atau ditautkan ke work order.'
+                : 'Gangguan yang dipilih sudah ditindak.');
         }
         $oleh = session('user_id');
         $catatan = trim((string) ($data['catatan'] ?? ''));
+        $lanjutan = $baris->filter(fn ($g) => $g->tindakan === 'bukan_gangguan');
 
         if ($aksi === 'bukan_gangguan') {
             if ($catatan === '') {
@@ -398,9 +441,10 @@ class PantauJaringan
             if (! $wo) {
                 throw new InvalidArgumentException('Pilih work order yang masih berjalan.');
             }
+            self::siapkanTindakLanjut($lanjutan, $oleh);
             foreach ($baris as $g) {
                 $g->update(['tindakan' => 'work_order', 'tindakan_at' => now(), 'tindakan_oleh' => $oleh, 'work_order_id' => $wo->id,
-                    'tindakan_catatan' => $catatan ?: null]);
+                    'tindakan_catatan' => trim(($g->tindakan_catatan ? $g->tindakan_catatan . "\n" : '') . $catatan) ?: null]);
             }
             AlurWorkOrder::catat($wo, 'tautkan_gangguan', $wo->status, $wo->status, $baris->count() . ' gangguan jaringan ditautkan');
             Audit::catat('gangguan.tautkan_wo', $wo, null, $wo->nomor . ': ' . $baris->count() . ' gangguan jaringan');
@@ -409,6 +453,9 @@ class PantauJaringan
         }
 
         if ($aksi === 'buat_tiket') {
+            if ($baris->where('jenis', 'pelanggan')->isNotEmpty()) {
+                self::siapkanTindakLanjut($lanjutan->where('jenis', 'pelanggan'), $oleh);
+            }
             $billing = app(BillingClient::class);
             $dibuat = 0;
             foreach ($baris->where('jenis', 'pelanggan') as $g) {
@@ -446,6 +493,23 @@ class PantauJaringan
         }
 
         throw new InvalidArgumentException('Tindakan tidak dikenal.');
+    }
+
+    /**
+     * Gangguan "bukan gangguan" yang ditindaklanjuti: waktu tanggap pertama (KPI operator) tetap saat ditandai
+     * bukan gangguan (disimpan ke respon_at bila belum ada), dan alasan sebelumnya disimpan di catatan.
+     */
+    private static function siapkanTindakLanjut(Collection $baris, $oleh): void
+    {
+        foreach ($baris as $g) {
+            $riwayat = 'Sebelumnya bukan gangguan (' . $g->tindakan_at?->format('d-m H:i') . ')' . ($g->tindakan_catatan ? ': ' . $g->tindakan_catatan : '');
+            $g->update([
+                'respon_at' => $g->respon_at ?? $g->tindakan_at,
+                'respon_oleh' => $g->respon_oleh ?? $g->tindakan_oleh,
+                'tindakan_catatan' => mb_substr($riwayat, 0, 500),
+            ]);
+            Audit::catat('gangguan.tindak_lanjut', 'GangguanJaringan', null, $g->sasaran() . ': ' . $riwayat . ' → ditindaklanjuti');
+        }
     }
 
     /**

@@ -13,6 +13,17 @@
     </form>
 </div>
 
+@php $tertinggal = \Illuminate\Support\Facades\Cache::get(\App\Services\PantauJaringan::KUNCI_TERTINGGAL, []); @endphp
+@if (! empty($tertinggal))
+    {{-- revisi C6: pemantauan Billing berhenti ≠ router mati --}}
+    <div class="alert alert-warning small" data-billing-tertinggal>
+        <i class="bx bx-error"></i> <strong>Data Billing belum diperbarui</strong> untuk router
+        @foreach ($tertinggal as $t){{ $loop->first ? '' : ', ' }}<strong>{{ $t['nama'] }}</strong> (terakhir {{ $t['last_seen_at'] ? \Carbon\Carbon::parse($t['last_seen_at'])->format('d-m H:i') : '-' }})@endforeach.
+        Pemantauan router di Billing (jadwal <code>network:health</code>) sepertinya berhenti, jadi router <strong>tidak</strong> dicatat sebagai gangguan
+        dan status pelanggannya ditahan sampai Billing memperbarui datanya. Periksa scheduler Billing.
+    </div>
+@endif
+
 <div class="alert alert-info small">
     Setiap gangguan yang masih down perlu <strong>ditindak operator</strong> di jam kantor: buatkan tiket, tautkan ke work order, tandai bukan gangguan,
     <strong>sengaja dimatikan</strong> (alasan wajib, bisa sampai tanggal tertentu), atau <strong>jadwalkan</strong> tindak lanjut bila pelanggan tidak di rumah.
@@ -56,7 +67,7 @@
                 <tbody>
                     @forelse ($gangguan as $g)
                         <tr class="{{ $g->jenis === 'router' ? 'table-danger' : '' }}">
-                            <td>@unless ($g->tindakan)<input type="checkbox" class="form-check-input pilih" name="id[]" value="{{ $g->id }}" data-router="{{ $g->router_nama }}">@endunless</td>
+                            <td>@if (! $g->tindakan || $g->bisaDitindakLanjut())<input type="checkbox" class="form-check-input pilih" name="id[]" value="{{ $g->id }}" data-router="{{ $g->router_nama }}" @if ($g->tindakan) data-tindak-lanjut="1" title="Masih down: bisa dibuatkan tiket / ditautkan ke work order" @endif>@endif</td>
                             <td>{{ $g->sasaran() }} @if ($g->jenis === 'router')<span class="badge bg-danger">router</span>@endif</td>
                             <td class="small">{{ $g->router_nama ?? '-' }}<div class="text-muted">{{ $g->pppoe }}</div></td>
                             <td class="small">{{ $g->down_at?->format('d-m H:i') }}</td>
@@ -75,7 +86,8 @@
                                     {{ \App\Models\GangguanJaringan::TINDAKAN[$g->tindakan] ?? $g->tindakan }} · {{ $g->tindakan_at?->format('d-m H:i') }}
                                     @if ($g->tiket)<a href="{{ route('tiket.show', $g->tiket_id) }}">{{ $g->tiket->nomor }}</a>@endif
                                     @if ($g->workOrder && punyaIzin('work_order'))<a href="{{ route('work-order.show', $g->work_order_id) }}">{{ $g->workOrder->nomor }}</a>@elseif ($g->workOrder) {{ $g->workOrder->nomor }} @endif
-                                    @if ($g->tindakan_catatan)<div class="text-muted">{{ $g->tindakan_catatan }}</div>@endif
+                                    @if ($g->tindakan_catatan)<div class="text-muted" style="white-space: pre-line">{{ $g->tindakan_catatan }}</div>@endif
+                                    @if ($g->bisaDitindakLanjut())<div class="text-warning">masih down: centang untuk dibuatkan tiket / ditautkan ke work order</div>@endif
                                 @elseif (! $g->menungguJadwal())
                                     <span class="text-danger">belum ditindak</span>
                                 @endif

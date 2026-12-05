@@ -556,6 +556,11 @@ flowchart TD
 ```
 
 - Billing tidak menyimpan "sejak kapan offline", jadi web ini mencatat `down_at`/`up_at` sendiri.
+- **Kondisi router (`PantauJaringan::kondisiRouter`, revisi C6 Beta 1.9.8.2).** Billing memperbarui `last_seen_at` router hanya saat jadwal `network:health`-nya berjalan (tiap 5 menit). Jadi `last_seen_at` yang lama belum tentu router mati:
+  - `ok`: terlihat dalam batas `kpi_pantau_router_menit`.
+  - `mati`: `last_seen_at` lama dan Billing sudah mencoba tetapi gagal (`last_status = offline`), atau API Billing lama tanpa `last_checked_at` → dicatat gangguan router (perilaku lama).
+  - `tertinggal`: `last_seen_at` **dan** `last_checked_at` sama-sama lama, status terakhir bukan offline → **pemantauan Billing berhenti**, bukan router mati. Tidak ada gangguan router; pelanggan di router itu ditahan (tidak dibuat/ditutup); halaman Gangguan menampilkan peringatan "Data Billing belum diperbarui" (cache `fsm:pantau:tertinggal`).
+- Jam dari Billing dikirim dalam UTC (`…Z`); `down_at` router kini dikonversi ke `app.timezone` (WIB) sebelum disimpan. Sebelum revisi ini `down_at` gangguan router tersimpan 7 jam lebih awal (data lama tidak diubah).
 - Dari halaman admin bisa dijalankan manual: tombol **Periksa** (`periksa`) → `PantauJaringan::jalankanBilaPerlu()`.
 
 ### 11.2 Tindakan operator (`PantauJaringan::tindak`)
@@ -564,7 +569,7 @@ flowchart TD
 |---|---|---|
 | `buat_tiket` | tiket | Membuat tiket dari gangguan |
 | `tautkan_wo` | work_order | Tautkan ke WO baru/yang ada |
-| `bukan_gangguan` | bukan_gangguan | Wajib alasan (modem dimatikan, listrik padam) |
+| `bukan_gangguan` | bukan_gangguan | Wajib alasan (modem dimatikan, listrik padam). **Bila masih down** (`GangguanJaringan::bisaDitindakLanjut`), baris bisa dicentang lagi dan dibuatkan tiket / ditautkan WO (revisi C6): `respon_at` diisi waktu "bukan gangguan" (KPI tanggap pertama tidak berubah), alasan lama disimpan di catatan, audit `gangguan.tindak_lanjut` |
 | `sengaja` | sengaja | Sengaja dimatikan (alasan); dinilai sebagai tindakan biasa, tidak merusak KPI |
 | `jadwalkan` | (jadwal tindak lanjut) | Pelanggan tidak di rumah: penjadwalan = tanggapan pertama; bila sampai jam jadwal masih down, tindak lanjut dinilai lagi mulai jam jadwal |
 | (otomatis) | dikecualikan | Dari aturan pengecualian, tidak dinilai |
@@ -767,7 +772,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `TagihanHanyaMitraTest` (revisi C6).
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `TagihanHanyaMitraTest`, `GangguanTindakLanjutTest` (revisi C6).
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.
