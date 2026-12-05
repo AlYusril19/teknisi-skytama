@@ -56,6 +56,12 @@
                             <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($data->status) }} badge-status">
                               {{ $data->status ?? 'null' }}
                             </span>
+                            @if ($wo = ($woAsal ?? [])[$data->id] ?? null)
+                              <span class="badge bg-label-info" title="Laporan dari work order">Dari {{ $wo->nomor }}</span>
+                              @if ($wo->jumlah_mulai > 1 && in_array($data->status, ['draft', 'reject'], true))
+                                <span class="badge bg-label-warning" title="Work order sempat ditunda: jam laporan perlu diperiksa">Periksa jam</span>
+                              @endif
+                            @endif
 
                             @if ($data->status === 'reject' || $data->status === 'pending')
                               <button type="button" class="btn badge bg-label-primary px-2 py-1" data-chat-laporan="{{ $data->id }}">

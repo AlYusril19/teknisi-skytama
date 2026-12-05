@@ -181,6 +181,16 @@ class AlurWorkOrder
             $wo->save();
             self::catat($wo, $aksi, $dari, $ke, $catatan);
         });
+
+        // C4: draf laporan otomatis. Dijalankan SETELAH status tersimpan; gagal di sini tidak membatalkan WO selesai
+        // (tombol "Buat laporan kerja" manual tetap tersedia).
+        if ($aksi === 'selesai' && LaporanDariWorkOrder::aktif()) {
+            try {
+                LaporanDariWorkOrder::buatDraf($wo, session('user_id'));
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Draf laporan otomatis ' . $wo->nomor . ' gagal: ' . $e->getMessage());
+            }
+        }
     }
 
     /**

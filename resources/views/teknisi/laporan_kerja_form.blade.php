@@ -73,6 +73,24 @@
                 @method('PUT')
             @endif
 
+            @if ($isEdit && ! empty($woAsal))
+                {{-- C4: pelanggan dari work order asal, hanya baca (tidak ikut disimpan) --}}
+                <div class="alert alert-info small">
+                    <div class="fw-semibold mb-1"><i class="bx bx-link me-1"></i> Dari work order {{ $woAsal->nomor }}
+                        @if ($woAsal->jumlah_mulai > 1)<span class="badge bg-label-warning ms-1">Periksa jam: sempat ditunda, sesi sebelumnya ada di keterangan</span>@endif
+                    </div>
+                    @forelse ($woAsal->pelanggan as $pl)
+                        @php $s = $pl->snapshot ?? []; @endphp
+                        <div>
+                            <strong>{{ $s['nama'] ?? '-' }}</strong>{{ ! empty($s['kode']) ? ' · ' . $s['kode'] : '' }}
+                            @if (! empty($s['layanan']['paket']))· {{ $s['layanan']['paket'] }}@endif
+                            @if (! empty($s['alamat']) || ! empty($s['desa']))<div class="text-muted">{{ trim(($s['alamat'] ?? '') . ', ' . ($s['desa'] ?? ''), ', ') }}</div>@endif
+                        </div>
+                    @empty
+                        <div>{{ $woAsal->sasaran() }}</div>
+                    @endforelse
+                </div>
+            @endif
             @if (! $isEdit && ! empty($woLaporan))
                 <input type="hidden" name="work_order_id" value="{{ $woLaporan->id }}">
                 <div class="alert alert-info small">Dari work order <strong>{{ $woLaporan->nomor }}</strong>: jenis, tanggal, jam, keterangan, dan alamat sudah diisi. Periksa lalu lengkapi (barang, teknisi yang ikut, kendaraan, foto).</div>

@@ -131,6 +131,9 @@ class TugasTeknisiController extends Controller
             'tunda' => 'Pekerjaan ditunda.',
             'selesai' => 'Pekerjaan selesai. Lanjutkan dengan membuat laporan kerja.',
         ][$data['aksi']];
+        if ($data['aksi'] === 'selesai' && $workOrder->fresh()->laporan_kerja_id) {
+            $pesan = 'Pekerjaan selesai. Draf laporan kerja sudah dibuat: periksa, lengkapi barang/foto, lalu kirim.';
+        }
 
         return redirect()->route('tugas.show', $workOrder->id)->with('success', $pesan);
     }

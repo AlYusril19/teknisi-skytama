@@ -58,6 +58,9 @@ class PengaturanTagihanController extends Controller
         $data = $request->only(array_keys(self::ANGKA));
         $data['tagihan_baru_aktif'] = $request->boolean('tagihan_baru_aktif') ? '1' : '0';
         $data['tagihan_baru_mulai'] = $request->input('tagihan_baru_mulai') ?: null;
+        if ($request->has('laporan_draf_otomatis_wo')) { // C4; form lama tanpa kotak ini tidak mengubah saklar
+            $data['laporan_draf_otomatis_wo'] = $request->boolean('laporan_draf_otomatis_wo') ? '1' : '0';
+        }
         $data['jam_normal_mulai'] = $request->input('jam_normal_mulai');
         $data['jam_normal_selesai'] = $request->input('jam_normal_selesai');
         $data['lembur_tingkat'] = $this->rapikanTingkat($request->input('lembur_tingkat'));

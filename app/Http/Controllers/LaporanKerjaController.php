@@ -65,9 +65,12 @@ class LaporanKerjaController extends Controller
             $lap->mitra = collect($customers)->firstWhere('id', $lap->customer_id);
             $lap->chatCount = (int) ($unreadChat[$lap->id] ?? 0);
         }
+        // C4: laporan yang berasal dari work order diberi badge "Dari WO-xxxx" (+ "Periksa jam")
+        $woAsal = $this->woAsal($laporan->pluck('id')->all());
 
         return view('teknisi.laporan_kerja_index', [
-            'laporan' => $laporan
+            'laporan' => $laporan,
+            'woAsal' => $woAsal,
         ]);
     }
 
@@ -384,8 +387,10 @@ class LaporanKerjaController extends Controller
         // Data teknisi yang sudah ditambahkan ke laporan
         $existingTeknisi = getTeknisi($laporan);
         $existingHelper = getHelper($laporan);
+        $woAsal = $this->woAsal([$laporan->id])[$laporan->id] ?? null; // C4: kartu pelanggan (hanya baca)
 
         return view('teknisi.laporan_kerja_form', compact([
+            'woAsal',
             'barangs', 
             'barangsKembali', 
             'laporan', 
@@ -651,6 +656,27 @@ class LaporanKerjaController extends Controller
         }
 
         return $wo && $wo->status === 'selesai' && ! $wo->laporan_kerja_id && $wo->ditugaskanKe(session('user_id')) ? $wo : null;
+    }
+
+    /**
+     * C4: work order asal tiap laporan (lewat work_order.laporan_kerja_id), dengan tanda perlu periksa jam.
+     * Tabel WO belum ada / error = kosong, halaman tetap jalan.
+     *
+     * @return array<int, \App\Models\WorkOrder> laporan_id => WO
+     */
+    private function woAsal(array $laporanIds): array
+    {
+        if (! $laporanIds) {
+            return [];
+        }
+        try {
+            $wo = \App\Models\WorkOrder::with('pelanggan')->withCount(['log as jumlah_mulai' => fn ($q) => $q->where('aksi', 'mulai')])
+                ->whereIn('laporan_kerja_id', $laporanIds)->get();
+        } catch (\Throwable $e) {
+            return [];
+        }
+
+        return $wo->keyBy('laporan_kerja_id')->all();
     }
 
     private function validateRequest($request){

@@ -133,7 +133,18 @@
 @if ($ikut && $wo->status === 'selesai')
     <div class="card mb-3">
         <div class="card-body">
-            @if ($wo->laporan)
+            @if ($wo->laporan && in_array($wo->laporan->status, ['draft', 'reject'], true))
+                {{-- C4: draf dibuat otomatis saat WO selesai; teknisi memeriksa lalu mengirim --}}
+                <p class="mb-2">
+                    Draf laporan kerja <strong>#{{ $wo->laporan->id }}</strong> sudah dibuat dari work order ini
+                    <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($wo->laporan->status) }}">{{ $wo->laporan->status }}</span>.
+                    Periksa jam & keterangan, lengkapi barang, kendaraan, dan foto, lalu kirim.
+                </p>
+                @if (\App\Services\LaporanDariWorkOrder::perluPeriksaJam($wo))
+                    <div class="alert alert-warning small py-2"><i class="bx bx-time-five me-1"></i> Pekerjaan ini sempat ditunda. Jam laporan memakai sesi kerja terakhir; sesi sebelumnya ditulis di keterangan. <strong>Periksa jam.</strong></div>
+                @endif
+                <a href="{{ route('laporan.edit', $wo->laporan->id) }}" class="btn btn-primary"><i class="bx bx-edit me-1"></i> Periksa & kirim laporan</a>
+            @elseif ($wo->laporan)
                 Laporan kerja sudah dibuat: <a href="{{ route('laporan.index') }}">#{{ $wo->laporan->id }}</a> ({{ $wo->laporan->status }})
             @else
                 <p class="mb-2">Pekerjaan selesai. Buat laporan kerja agar masuk approval admin (data dari work order sudah terisi).</p>

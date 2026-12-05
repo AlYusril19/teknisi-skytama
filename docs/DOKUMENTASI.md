@@ -486,6 +486,24 @@ Halaman detail pelanggan (`/pelanggan-billing/{kode atau id}`, `PelangganBilling
 - **Billing mati:** pesan galat tetap tampil, tab Data Billing disembunyikan, tab Riwayat tetap jalan memakai nilai dari URL (angka = id Billing, selain itu = kode). Yang kosong dilengkapi dari tiket / `work_order_pelanggan` lokal. WO desa tidak ikut karena desa tidak diketahui.
 - Hanya baca, tanpa migrasi. Laporan kerja manual tanpa WO tidak muncul (K3: tidak terhubung ke Billing).
 
+### 10.5 Draf laporan otomatis dari WO (C4, Beta 1.9.6)
+
+Saat teknisi menekan **Selesai** di WO (`AlurWorkOrder::aksiTeknisi('selesai')`), **setelah** status WO tersimpan, `App\Services\LaporanDariWorkOrder::buatDraf()` membuat laporan kerja berstatus **`draft`**. Gagal = dicatat di log, WO tetap selesai, tombol lama "Buat laporan kerja" tetap muncul.
+
+- **Saklar:** `laporan_draf_otomatis_wo` di tabel `pengaturan` (bawaan di kode `PengaturanTagihan::DEFAULTS` = `'1'`, keputusan K-1). Diatur di **Pengaturan Tagihan → Laporan dari work order**. Dimatikan = kembali ke tombol manual; draf yang sudah ada tetap draf biasa.
+- **Isi draf** (`LaporanDariWorkOrder::isian`):
+  - PIC (`user_id`) = teknisi utama → yang pertama mengambil → yang menekan selesai.
+  - Jenis kegiatan dari `JenisPekerjaan::KEGIATAN_LAPORAN` (selain itu `project`). `customer_id` & jenis mitra **kosong** (WO = pelanggan Billing, bukan mitra Gudang).
+  - Jam = **sesi kerja terakhir** (log `mulai` terakhir → `selesai_at`), keputusan K-2. Sesi sebelumnya (sempat ditunda) ditulis di keterangan "Dikerjakan juga: …". Jam mulai = jam selesai diberi 1 menit agar tidak terbaca 24 jam.
+  - Keterangan `[WO-…] jenis - pelanggan (kode)` + deskripsi + "Hasil: catatan teknisi"; alamat dari `WorkOrder::alamatTampil()`.
+  - Rekan di `work_order_teknisi` selain PIC di-tag (`teknisi`), `helper = true` bila role user `magang`/`helper` (`HitungKpi::peran`).
+  - Rekan yang bergabung **setelah** jam mulai → baris `laporan_kehadiran` (mulai = waktu gabung, selesai = jam selesai, `sumber = 'wo'`). Di form edit tampil tercentang "Beda jam".
+  - Barang, kendaraan, foto kosong: dilengkapi teknisi.
+- **Tidak dobel:** WO dikunci (`lockForUpdate`); WO yang sudah punya `laporan_kerja_id` dilewati. Log WO `laporan` dicatat.
+- **Tidak menyentuh** tagihan, KPI, antrean approval (hanya `pending`), atau Gudang (stok tetap dipotong saat Accept).
+- **Tampilan teknisi:** halaman tugas → tombol **Periksa & kirim laporan** (ke `laporan.edit`); daftar laporan → badge "Dari WO-…" dan "Periksa jam" (WO punya lebih dari satu log `mulai`, dihitung saat tampil, tanpa kolom baru); form edit → kartu pelanggan dari WO (hanya baca).
+- **Hati-hati:** pilihan tag di form edit berasal dari daftar teknisi Gudang (`/api/get-teknisi/{id}`). Rekan yang tidak ada di daftar itu akan hilang dari tag saat teknisi menyimpan.
+
 ## 11. Gangguan jaringan (pemantau Billing)
 
 **File kunci:** `Services/PantauJaringan`, `Console/Commands/PantauJaringanCommand` (`fsm:pantau-jaringan`), `GangguanController`, `BillingClient::routerJaringan / layananOffline`.
@@ -717,7 +735,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3).
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4).
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.
@@ -754,5 +772,5 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). Akses laporan di portal teknisi juga dibatasi sejak C1 (lihat §6.1).
 3. **Folder `app/Http/Controllers/backup/`** berisi salinan controller lama; tidak di-route, aman dihapus (riwayat ada di git).
 4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat.
-5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO, akses laporan teknisi, deteksi WO di tiket, riwayat pelanggan. Modul lain menyusul.
+5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO, akses laporan teknisi, deteksi WO di tiket, riwayat pelanggan, draf laporan dari WO. Modul lain menyusul.
 6. Rencana belum dibuat: pelacakan teknisi di peta, aplikasi mobile, GIS jaringan, QC, inventaris teknisi (RANCANGAN §4.3–§4.7, §11.2–§11.3), dan menautkan laporan ke work order (RANCANGAN §12.6).

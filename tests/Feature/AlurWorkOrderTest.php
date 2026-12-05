@@ -61,7 +61,8 @@ class AlurWorkOrderTest extends TestCase
         $this->assertNotNull($akhir->selesai_at);
         $this->assertSame('kabel diganti', $akhir->catatan_teknisi);
         $this->assertSame('selesai', $tiket->fresh()->status, 'tiket tertaut ikut selesai');
-        $this->assertSame(['ambil', 'mulai', 'tunda', 'mulai', 'selesai'], $akhir->log()->orderBy('id')->pluck('aksi')->all());
+        // C4: saklar draf otomatis aktif (bawaan) → setelah 'selesai' tercatat 'laporan' (draf dibuat)
+        $this->assertSame(['ambil', 'mulai', 'tunda', 'mulai', 'selesai', 'laporan'], $akhir->log()->orderBy('id')->pluck('aksi')->all());
     }
 
     public function test_selesai_wajib_catatan(): void

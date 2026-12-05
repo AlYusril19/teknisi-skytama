@@ -39,6 +39,9 @@ class PengaturanTagihan
         'menit_per_km_mobil' => '1.76',
         'bbm_per_km_motor' => '232', // dipakai jika laporan tidak memilih kendaraan
         'bbm_per_km_mobil' => '667',
+
+        // C4 (keputusan owner K-1): draf laporan kerja otomatis saat WO selesai. '0' = kembali ke tombol manual.
+        'laporan_draf_otomatis_wo' => '1',
     ];
 
     private static ?array $cache = null;

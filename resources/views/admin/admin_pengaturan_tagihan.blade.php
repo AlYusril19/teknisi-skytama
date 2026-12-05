@@ -54,6 +54,23 @@
         </div>
     </div>
 
+    {{-- C4: saklar draf laporan otomatis dari work order --}}
+    <div class="card mb-4">
+        <h5 class="card-header">Laporan dari work order</h5>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input type="hidden" name="laporan_draf_otomatis_wo" value="0">
+                <input class="form-check-input" type="checkbox" name="laporan_draf_otomatis_wo" value="1" id="laporan_draf_otomatis_wo"
+                    {{ (string) $v('laporan_draf_otomatis_wo') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="laporan_draf_otomatis_wo">Buat draf laporan kerja otomatis saat teknisi menyelesaikan work order</label>
+            </div>
+            <div class="form-text">
+                Draf berisi jam, keterangan, alamat, dan rekan dari work order, dan tetap berstatus <strong>draft</strong> sampai teknisi memeriksa lalu mengirimnya.
+                Tidak memengaruhi tagihan atau stok Gudang. Dimatikan = teknisi memakai tombol "Buat laporan kerja" seperti dulu; draf yang sudah ada tetap ada.
+            </div>
+        </div>
+    </div>
+
     {{-- Tarif --}}
     <div class="card mb-4">
         <h5 class="card-header">Tarif tenaga kerja</h5>
