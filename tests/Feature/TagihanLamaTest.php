@@ -121,7 +121,8 @@ class TagihanLamaTest extends TestCase
     public function test_reject_tidak_membuat_tagihan(): void
     {
         $l = $this->laporan();
-        $this->masuk(1, 'admin')->put('/laporan-admin/' . $l->id, ['status' => 'reject']);
+        // sejak C5 (K-5) "Minta revisi" wajib disertai catatan; tagihan tetap tidak dibuat
+        $this->masuk(1, 'admin')->put('/laporan-admin/' . $l->id, ['status' => 'reject', 'catatan_revisi' => 'foto belum ada']);
 
         $this->assertSame('reject', $l->fresh()->status);
         $this->assertSame([], $this->tagihan($l));

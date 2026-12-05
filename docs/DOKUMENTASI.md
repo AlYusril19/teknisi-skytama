@@ -329,6 +329,9 @@ flowchart TD
 ```
 
 - Di antrean, kendaraan per orang & nota reimburse laporan ditampilkan agar rumusnya bisa dicek sebelum Accept.
+- **Label tombol (C5, Beta 1.9.7):** di antrean tombol bernama **Setujui** (= Accept, `status=selesai`) dan **Minta revisi** (= Reject, `status=reject`). Nilai yang dikirim sama seperti dulu.
+- **Minta revisi wajib catatan** (K-5): tombol membuka kolom `catatan_revisi` lalu "Kirim permintaan revisi". Kosong → ditolak validasi (status tidak berubah). Catatan disimpan sebagai **komentar laporan** (`chat_laporan`, isi "Minta revisi: …", sudah ditandai dibaca untuk admin), ikut di pesan Telegram ke teknisi, dan di audit `laporan.reject` (`sesudah.catatan`), karena komentar laporan dihapus saat laporan akhirnya di-Accept. KPI "revisi" tetap membaca `sesudah.user_id`.
+- **Kartu "Data pekerjaan"** (C5): laporan yang tertaut WO menampilkan nomor & jenis WO, prioritas, pelanggan (nama, kode, paket, alamat), tiket, dan catatan hasil teknisi (hanya baca). Tautan **Detail lengkap** membuka `laporan-admin.show` di tab baru.
 - **Reject** → status `reject` + Telegram ke teknisi. **Cancel** laporan selesai → hapus tagihan & transaksi Gudang, status kembali `pending` (diblokir bila sudah punya `penagihan_id`).
 - **Ubah tagihan setelah approve** (izin `tagihan.ubah`): `TagihanLaporanController`, hanya selama laporan belum masuk penagihan.
 
@@ -735,7 +738,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4).
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5).
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.
@@ -772,5 +775,5 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). Akses laporan di portal teknisi juga dibatasi sejak C1 (lihat §6.1).
 3. **Folder `app/Http/Controllers/backup/`** berisi salinan controller lama; tidak di-route, aman dihapus (riwayat ada di git).
 4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat.
-5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO, akses laporan teknisi, deteksi WO di tiket, riwayat pelanggan, draf laporan dari WO. Modul lain menyusul.
+5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO, akses laporan teknisi, deteksi WO di tiket, riwayat pelanggan, draf laporan dari WO, panel approval. Modul lain menyusul.
 6. Rencana belum dibuat: pelacakan teknisi di peta, aplikasi mobile, GIS jaringan, QC, inventaris teknisi (RANCANGAN §4.3–§4.7, §11.2–§11.3), dan menautkan laporan ke work order (RANCANGAN §12.6).

@@ -134,6 +134,17 @@ class LaporanKerjaAdminController extends Controller
                 ->exists();
         }
 
+        // C5: kartu "Data pekerjaan" untuk laporan yang berasal dari work order (hanya baca)
+        try {
+            $woAsal = \App\Models\WorkOrder::with('jenis', 'pelanggan', 'tiket')
+                ->whereIn('laporan_kerja_id', $laporans->pluck('id'))->get()->keyBy('laporan_kerja_id');
+        } catch (\Throwable $e) {
+            $woAsal = collect();
+        }
+        foreach ($laporans as $laporan) {
+            $laporan->wo_asal = $woAsal->get($laporan->id);
+        }
+
         // tandai laporan di hari libur (kalender Hari Libur) agar centang LibNas terisi otomatis
         try {
             $tanggalLaporan = $laporans->map(fn ($l) => \Carbon\Carbon::parse($l->tanggal_kegiatan)->toDateString())->unique()->values();
@@ -273,6 +284,11 @@ class LaporanKerjaAdminController extends Controller
     public function update(Request $request, string $id)
     {
         $this->validateRequest($request);
+        // C5 (keputusan K-5): "Minta revisi" wajib disertai catatan untuk teknisi
+        $request->validate(
+            ['catatan_revisi' => 'nullable|required_if:status,reject|string|max:1000'],
+            ['catatan_revisi.required_if' => 'Tulis catatan revisi: apa yang harus diperbaiki teknisi.']
+        );
         $response = ApiResponse::get('/api/get-barang');
         $barangs = $response->json();
         $laporan = LaporanKerja::with('penagihan', 'teknisi', 'komentar', 'kendaraan')->findOrFail($id);
@@ -472,11 +488,28 @@ class LaporanKerjaAdminController extends Controller
             $laporan->update(['status' => 'pending']);
         }else {
             $laporan->update($data);
+            $catatanRevisi = $request->status === 'reject' ? trim((string) $request->input('catatan_revisi')) : '';
             $messageTeknisi = "Laporan Anda telah di reject oleh Admin <b>" . session('user_name') . "</b>, harap dicek kembali";
+            if ($catatanRevisi !== '') {
+                $messageTeknisi .= "\nCatatan revisi: " . e($catatanRevisi);
+            }
             sendMessage($messageTeknisi, $chatIdTeknisi);
             if ($request->status === 'reject') {
-                // data KPI: laporan diminta revisi (Audit gagal tidak menggagalkan reject)
-                \App\Services\Audit::catat('laporan.reject', $laporan, null, 'Laporan #' . $laporan->id . ' direject untuk revisi', null, ['user_id' => $laporan->user_id]);
+                // C5: catatan revisi jadi komentar laporan agar terbaca di halaman teknisi (gagal tidak menggagalkan reject)
+                if ($catatanRevisi !== '') {
+                    try {
+                        $komentar = \App\Models\ChatLaporan::create([
+                            'laporan_id' => $laporan->id, 'user_id' => session('user_id'),
+                            'isi' => 'Minta revisi: ' . $catatanRevisi, 'is_read' => false,
+                        ]);
+                        NotifikasiService::tandaiDibaca($laporan->id, $komentar->id, (int) session('user_id'));
+                    } catch (\Throwable $e) {
+                        \Illuminate\Support\Facades\Log::warning('Catatan revisi laporan ' . $laporan->id . ' gagal disimpan sebagai komentar: ' . $e->getMessage());
+                    }
+                }
+                // data KPI: laporan diminta revisi (Audit gagal tidak menggagalkan reject).
+                // Catatan juga di audit karena komentar laporan dihapus saat laporan akhirnya di-Accept.
+                \App\Services\Audit::catat('laporan.reject', $laporan, null, 'Laporan #' . $laporan->id . ' direject untuk revisi' . ($catatanRevisi !== '' ? ': ' . $catatanRevisi : ''), null, ['user_id' => $laporan->user_id, 'catatan' => $catatanRevisi ?: null]);
             }
         }
 

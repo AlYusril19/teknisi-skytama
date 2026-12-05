@@ -67,6 +67,31 @@
 
               @include('admin.partials.garis_waktu_tim', ['garisWaktu' => $laporan->garisWaktu ?? []])
 
+              {{-- C5: data pekerjaan dari work order asal (hanya baca) --}}
+              @if ($wo = $laporan->wo_asal ?? null)
+                <div class="border rounded p-2 mt-3 small bg-lighter">
+                  <div class="d-flex justify-content-between flex-wrap gap-1">
+                    <span class="fw-semibold"><i class="bx bx-wrench me-1"></i>{{ $wo->nomor }} · {{ $wo->jenis->nama ?? '-' }}</span>
+                    <span class="badge bg-label-secondary">{{ \App\Models\WorkOrder::PRIORITAS[$wo->prioritas] ?? $wo->prioritas }}</span>
+                  </div>
+                  @forelse ($wo->pelanggan as $pl)
+                    @php $sp = $pl->snapshot ?? []; @endphp
+                    <div class="mt-1">
+                      <strong>{{ $sp['nama'] ?? '-' }}</strong>{{ ! empty($sp['kode']) ? ' · ' . $sp['kode'] : '' }}{{ ! empty($sp['layanan']['paket']) ? ' · ' . $sp['layanan']['paket'] : '' }}
+                      @if (! empty($sp['alamat']) || ! empty($sp['desa']))<div class="text-muted">{{ trim(($sp['alamat'] ?? '') . ', ' . ($sp['desa'] ?? ''), ', ') }}</div>@endif
+                    </div>
+                  @empty
+                    <div class="mt-1">{{ $wo->sasaran() }}</div>
+                  @endforelse
+                  @if ($wo->tiket->isNotEmpty())
+                    <div class="mt-1 text-muted">Tiket: {{ $wo->tiket->pluck('nomor')->implode(', ') }}</div>
+                  @endif
+                  @if ($wo->catatan_teknisi)
+                    <div class="mt-1"><span class="text-muted">Hasil (teknisi):</span> {{ $wo->catatan_teknisi }}</div>
+                  @endif
+                </div>
+              @endif
+
               <h6 class="mb-0 mt-3">Keterangan Kegiatan :</h6>
               <p class="mb-2 pb-1">
                 {!! nl2br(e($laporan->keterangan_kegiatan ?? '-')) !!}
@@ -243,8 +268,9 @@
                 <div class="card-body border-top">
                   <div class="d-flex justify-content-between">
                     <div class="d-flex gap-1">
-                      <button type="submit" name="status" value="selesai" class="btn badge bg-label-success">Accept</button>
-                      <button type="submit" name="status" value="reject" class="btn badge bg-label-danger">Reject</button>
+                      {{-- C5: label baru, nilai tombol tetap (selesai / reject) --}}
+                      <button type="submit" name="status" value="selesai" class="btn badge bg-label-success" title="Accept">Setujui</button>
+                      <button type="button" class="btn badge bg-label-danger" data-bs-toggle="collapse" data-bs-target="#revisi-{{ $laporan->id }}" aria-expanded="false" title="Reject">Minta revisi</button>
                       @if ($opsiTagihan)
                       <button type="button" class="btn badge bg-label-info" data-pratinjau-tagihan="{{ route('laporan-admin.pratinjau', $laporan->id) }}" title="Lihat rincian tagihan sebelum Accept">
                         <i class="bx bx-calculator me-1"></i>Tagihan
@@ -263,6 +289,13 @@
                         </span>
                       </button>
                     </div>
+                    <a href="{{ route('laporan-admin.show', $laporan->id) }}" target="_blank" class="btn badge bg-label-secondary" title="Buka detail lengkap di tab baru">Detail lengkap <i class="bx bx-link-external"></i></a>
+                  </div>
+                  {{-- C5: catatan wajib (K-5); disimpan sebagai komentar laporan + audit, dan dikirim di Telegram ke teknisi --}}
+                  <div class="collapse mt-2" id="revisi-{{ $laporan->id }}">
+                    <label class="form-label small mb-1" for="catatan-revisi-{{ $laporan->id }}">Apa yang harus diperbaiki teknisi?</label>
+                    <textarea class="form-control form-control-sm" id="catatan-revisi-{{ $laporan->id }}" name="catatan_revisi" rows="2" maxlength="1000" placeholder="mis. foto ODP belum ada, jam selesai salah"></textarea>
+                    <button type="submit" name="status" value="reject" class="btn btn-sm btn-danger mt-2" data-kirim-revisi="{{ $laporan->id }}">Kirim permintaan revisi</button>
                   </div>
                 </div>
               </div>
@@ -398,6 +431,24 @@ document.addEventListener('DOMContentLoaded', function () {
       toggleTransportExtras(this.checked);
     });
   });
+});
+</script>
+
+<script>
+// C5: "Kirim permintaan revisi" butuh catatan (server juga memeriksa). Tidak memakai atribut required
+// agar tombol Setujui di form yang sama tidak ikut terhalang.
+document.addEventListener('click', function (e) {
+  const b = e.target.closest('[data-kirim-revisi]');
+  if (!b) return;
+  const t = document.getElementById('catatan-revisi-' + b.dataset.kirimRevisi);
+  if (t && t.value.trim() === '') {
+    e.preventDefault();
+    t.classList.add('is-invalid');
+    t.focus();
+  }
+});
+document.addEventListener('input', function (e) {
+  if (e.target.matches('[id^="catatan-revisi-"]')) e.target.classList.remove('is-invalid');
 });
 </script>
 
