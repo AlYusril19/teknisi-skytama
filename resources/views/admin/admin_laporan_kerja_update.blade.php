@@ -218,9 +218,14 @@
                       {{-- tarif hari libur otomatis dari menu Hari Libur (tidak ada lagi centang LibNas) --}}
                       <span class="badge bg-label-danger mb-1" title="Tarif hari libur dipakai otomatis dari kalender Hari Libur"><i class="bx bx-calendar-star"></i> {{ $laporan->hari_libur_nama }}</span>
                     @endif
-                    {{-- revisi C6: tagihan hanya untuk mitra; centang Mobil dihapus (diganti kendaraan per orang) --}}
-                    @if ($opsiTagihan && $laporan->customer_id)
-                    @if ($laporan->transport_hari_ini)
+                    {{-- revisi C6: centang Mobil dihapus (diganti kendaraan per orang) --}}
+                    @if ($opsiTagihan)
+                    @if (!$laporan->customer_id)
+                      {{-- non-mitra: penanda kegiatan di luar area (filter "Kegiatan Keluar" di Riwayat Laporan membaca baris Biaya Transport) --}}
+                      <div class="d-flex gap-1 mb-1">
+                        <input type="checkbox" name="transport"> <span>Transport</span>
+                      </div>
+                    @elseif ($laporan->transport_hari_ini)
                       <div class="d-flex gap-1 mb-1">
                         <input type="checkbox" name="transport_mitra" class="transport-checkbox"
                           data-sudah-transport="{{ $laporan->transport_hari_ini ? 1 : 0 }}">

@@ -40,7 +40,8 @@ class TagihanHanyaMitraTest extends TestCase
 
         $this->assertStringNotContainsString('data-live-tagihan', $html, 'ringkasan tagihan tidak lagi di card');
         $this->assertStringNotContainsString('name="mobil"', $html);
-        $this->assertStringNotContainsString('name="transport"', $html, 'centang transport non-mitra hanya menambah baris tagihan');
+        // centang Transport non-mitra tetap ada: penanda kegiatan di luar area untuk filter "Kegiatan Keluar"
+        $this->assertSame(1, substr_count($html, '<input type="checkbox" name="transport">'));
         $this->assertStringContainsString('data-pratinjau-tagihan="' . route('laporan-admin.pratinjau', $mitra->id) . '"', $html);
         $this->assertStringNotContainsString('data-pratinjau-tagihan="' . route('laporan-admin.pratinjau', $biasa->id) . '"', $html);
     }
@@ -83,5 +84,20 @@ class TagihanHanyaMitraTest extends TestCase
         $this->masuk(1, 'admin')->put('/laporan-admin/' . $l->id, ['status' => 'selesai'])->assertSessionHas('success');
         $this->assertSame('selesai', $l->fresh()->status);
         $this->assertSame(['Biaya Kerja'], Tagihan::where('laporan_id', $l->id)->pluck('nama_biaya')->all());
+    }
+
+    public function test_centang_transport_non_mitra_masuk_filter_kegiatan_keluar(): void
+    {
+        $item = DB::table('item_gaji')->insertGetId(['nama' => 'Gaji pokok', 'jenis' => 'tambah', 'jumlah' => 0, 'aktif' => 1]);
+        DB::table('gaji_detail_default')->insert(['teknisi_id' => 501, 'item_gaji_id' => $item, 'jenis' => 'tambah', 'jumlah' => 2080000, 'aktif' => 1]);
+        $keluar = $this->laporan(['keterangan_kegiatan' => 'kegiatan luar area']);
+        $dalam = $this->laporan(['keterangan_kegiatan' => 'kegiatan dalam area']);
+
+        $this->masuk(1, 'admin')->put('/laporan-admin/' . $keluar->id, ['status' => 'selesai', 'transport' => 'on'])->assertSessionHas('success');
+        $this->masuk(1, 'admin')->put('/laporan-admin/' . $dalam->id, ['status' => 'selesai'])->assertSessionHas('success');
+
+        $this->assertTrue(Tagihan::where('laporan_id', $keluar->id)->where('nama_biaya', 'like', '%Biaya Transport%')->exists());
+        $this->masuk(1, 'superadmin', 'Super')->get(route('laporan-admin.index', ['filter' => 'transport']))->assertOk()
+            ->assertSee('kegiatan luar area')->assertDontSee('kegiatan dalam area');
     }
 }
