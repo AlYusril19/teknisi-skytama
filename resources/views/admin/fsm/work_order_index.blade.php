@@ -54,6 +54,10 @@
         <a href="{{ route('work-order.index', ['status' => $k]) }}" class="btn btn-sm {{ $status === $k ? 'btn-primary' : 'btn-outline-secondary' }}">{{ $v }} <span class="ms-1">{{ $rekap[$k] ?? 0 }}</span></a>
     @endforeach
     <a href="{{ route('work-order.index', ['status' => 'semua']) }}" class="btn btn-sm {{ $status === 'semua' ? 'btn-primary' : 'btn-outline-secondary' }}">Semua</a>
+    @if ($status === 'berjalan')
+        {{-- C6: filter dari kartu Beranda Kerja --}}
+        <span class="btn btn-sm btn-primary disabled">Ditugaskan + Dikerjakan</span>
+    @endif
 </div>
 
 <div class="card mb-4">

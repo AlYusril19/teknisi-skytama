@@ -42,6 +42,9 @@ class PengaturanTagihan
 
         // C4 (keputusan owner K-1): draf laporan kerja otomatis saat WO selesai. '0' = kembali ke tombol manual.
         'laporan_draf_otomatis_wo' => '1',
+
+        // C6 (keputusan owner K-4): Beranda Kerja jadi halaman awal admin setelah login. '0' = halaman awal lama.
+        'beranda_kerja_awal' => '1',
     ];
 
     private static ?array $cache = null;

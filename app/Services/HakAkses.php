@@ -174,6 +174,10 @@ class HakAkses
             case 'teknisi':
                 return route('teknisi.index');
             case 'admin':
+                // C6 (K-4): Beranda Kerja jadi halaman awal bila saklar aktif dan role punya akses admin apa pun
+                if (AntreanKerja::jadiHalamanAwal() && ($kode === self::SUPERADMIN || ! empty(self::peran($kode)['izin']))) {
+                    return route('beranda-kerja');
+                }
                 $urutan = [
                     'dashboard' => 'admin.index',
                     'laporan.approve' => 'laporan-admin.create',

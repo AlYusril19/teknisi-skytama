@@ -54,6 +54,20 @@
         </div>
     </div>
 
+    {{-- C6: saklar halaman awal admin --}}
+    <div class="card mb-4">
+        <h5 class="card-header">Halaman awal admin</h5>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input type="hidden" name="beranda_kerja_awal" value="0">
+                <input class="form-check-input" type="checkbox" name="beranda_kerja_awal" value="1" id="beranda_kerja_awal"
+                    {{ (string) $v('beranda_kerja_awal') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="beranda_kerja_awal">Buka <strong>Beranda Kerja</strong> setelah login</label>
+            </div>
+            <div class="form-text">Dimatikan = setelah login langsung ke halaman lama (Dashboard untuk yang punya izinnya). Beranda Kerja tetap ada di menu.</div>
+        </div>
+    </div>
+
     {{-- C4: saklar draf laporan otomatis dari work order --}}
     <div class="card mb-4">
         <h5 class="card-header">Laporan dari work order</h5>

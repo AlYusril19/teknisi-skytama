@@ -97,6 +97,8 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
 // Panel admin: semua role berportal "admin" (superadmin, admin, operator, role buatan superadmin).
 // Tiap menu dijaga izin yang diatur di menu Role & Akses (lihat App\Services\HakAkses).
 Route::middleware(['auth.api', 'portal:admin'])->group(function () {
+    // C6: Beranda Kerja, semua role admin (kartu disaring per izin di AntreanKerja)
+    Route::get('/beranda-kerja', [\App\Http\Controllers\BerandaKerjaController::class, 'index'])->name('beranda-kerja');
     Route::get('/admin', [AdminBerandaController::class, 'index'])->name('admin.index')->middleware('izin:dashboard');
     Route::resource('/admin', AdminBerandaController::class)->except(['index']); // pengaturan akun: semua role admin
 

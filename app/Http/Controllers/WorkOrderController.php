@@ -32,7 +32,7 @@ class WorkOrderController extends Controller
     public function index(Request $request)
     {
         $request->validate([
-            'status' => ['nullable', Rule::in(array_merge(array_keys(WorkOrder::STATUS), ['aktif', 'semua']))],
+            'status' => ['nullable', Rule::in(array_merge(array_keys(WorkOrder::STATUS), ['aktif', 'semua', 'berjalan']))],
             'jenis' => 'nullable|integer',
             'teknisi' => 'nullable|integer',
             'q' => 'nullable|string|max:100',
@@ -41,6 +41,7 @@ class WorkOrderController extends Controller
 
         $wo = PrioritasWorkOrder::urutkan(WorkOrder::with(['jenis', 'penugasan', 'pelanggan'])
             ->when($status === 'aktif', fn ($q) => $q->whereIn('status', WorkOrder::AKTIF))
+            ->when($status === 'berjalan', fn ($q) => $q->whereIn('status', ['ditugaskan', 'dikerjakan'])) // C6: kartu Beranda Kerja
             ->when(isset(WorkOrder::STATUS[$status]), fn ($q) => $q->where('status', $status))
             ->when($request->filled('jenis'), fn ($q) => $q->where('jenis_pekerjaan_id', $request->integer('jenis')))
             ->when($request->filled('teknisi'), fn ($q) => $q->untukTeknisi($request->integer('teknisi')))

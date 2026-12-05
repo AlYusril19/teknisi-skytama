@@ -134,6 +134,8 @@ sequenceDiagram
     H-->>U: redirect ke halamanAwal(role) sesuai portal
 ```
 
+- **Halaman awal admin (C6, Beta 1.9.8):** bila saklar `beranda_kerja_awal` = `1` (bawaan, keputusan K-4), semua role berportal admin yang punya minimal satu izin (dan superadmin) masuk ke **Beranda Kerja** (`/beranda-kerja`). Saklar `0` = urutan lama (`dashboard` → `admin.index`, `laporan.approve` → antrean, dst.). `halamanAwal` juga dipakai `IzinMiddleware` & `PortalMiddleware` sebagai tujuan pengalihan.
+
 - Status user ≠ `aktif` → halaman error.
 - **Role efektif** = role yang diatur superadmin di menu *Role & Akses* (tabel `peran_user`); bila tidak ada, role dari Gudang. Role di Gudang tidak pernah diubah.
 - `HakAkses::segarkanSesi()` dipanggil di middleware, jadi perubahan role langsung berlaku tanpa login ulang.
@@ -212,7 +214,8 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 
 | Grup URL | Izin | Controller |
 |---|---|---|
-| `/admin` (beranda) | dashboard | `AdminBerandaController` (akun/profil: `admin.create`) |
+| `/beranda-kerja` (C6) | (semua role admin; kartu disaring per izin) | `BerandaKerjaController` → `AntreanKerja` |
+| `/admin` (dashboard keuangan, tidak berubah) | dashboard | `AdminBerandaController` (akun/profil: `admin.create`) |
 | `/laporan-admin` index/show | laporan.lihat | `LaporanKerjaAdminController` |
 | `/laporan-admin` create (antrean) / update (approve) | laporan.approve | idem |
 | `/laporan-admin/{laporan}/pratinjau` | laporan.opsi_tagihan | idem `pratinjau` (hitung tagihan live) |
@@ -247,7 +250,7 @@ File: `resources/views/layouts/app_sneat_admin.blade.php`. Menu dan **judul grup
 
 | Grup | Menu (izin) |
 |---|---|
-| — | Dashboard (dashboard) |
+| — | Beranda Kerja (semua role admin, C6) · Dashboard (dashboard) |
 | **Operasional** | Work Order (work_order) · Tiket Pelanggan (tiket) · Gangguan Jaringan + badge jumlah belum ditindak (tiket) · Laporan Kerja → Daftar Kegiatan (laporan.approve) / Riwayat Laporan (laporan.lihat) · Pelanggan Billing (pelanggan.lihat) |
 | **Keuangan** | Penagihan (penagihan) · Pembayaran (pembayaran) · Reimburse (reimburse) · Aduan Mitra + badge (penagihan) |
 | **SDM & Kinerja** | Gaji → Gaji Staff / Item Gaji (gaji) · KPI → Nilai KPI Bulanan / Skema KPI / Pengaturan KPI (gaji) · Jadwal & Jam Kerja → Jadwal Kerja / Shift Kerja (shift) / Hari Libur (hari_libur) |
@@ -508,6 +511,30 @@ Saat teknisi menekan **Selesai** di WO (`AlurWorkOrder::aksiTeknisi('selesai')`)
 - **Tampilan teknisi:** halaman tugas → tombol **Periksa & kirim laporan** (ke `laporan.edit`); daftar laporan → badge "Dari WO-…" dan "Periksa jam" (WO punya lebih dari satu log `mulai`, dihitung saat tampil, tanpa kolom baru); form edit → kartu pelanggan dari WO (hanya baca).
 - **Hati-hati:** pilihan tag di form edit berasal dari daftar teknisi Gudang (`/api/get-teknisi/{id}`). Rekan yang tidak ada di daftar itu akan hilang dari tag saat teknisi menyimpan.
 
+### 10.6 Beranda Kerja (C6, Beta 1.9.8)
+
+Halaman `/beranda-kerja` (`BerandaKerjaController` → `App\Services\AntreanKerja::kartu()`, view `admin/beranda_kerja`): pekerjaan yang menunggu tindakan, satu kartu per antrean. Hanya membaca; tidak ada kolom/tabel baru.
+
+| Kartu | Izin | Hitungan | Tujuan "Buka daftar" |
+|---|---|---|---|
+| Tiket belum ditangani | tiket | `tiket.status = terbuka` | `/tiket?status=terbuka` |
+| Gangguan belum ditindak | tiket | sama dengan badge sidebar | `/gangguan` |
+| WO belum diambil | work_order | status `baru` (+ keterangan jumlah urgen) | `/work-order?status=baru` |
+| WO ditugaskan / dikerjakan | work_order | status `ditugaskan` + `dikerjakan` | `/work-order?status=berjalan` (filter baru C6; tab lama "Berjalan" = `aktif` tetap) |
+| WO tertunda | work_order | status `tertunda` (+ jadwal ulang teknisi yang belum diputuskan & belum lewat) | `/work-order?status=tertunda` |
+| Draf laporan dari WO belum dikirim > 1 hari | work_order | WO `selesai` yang laporannya masih `draft` dan dibuat > 24 jam lalu | daftar 5 teratas di kartu, tiap baris ke detail WO |
+| Laporan menunggu persetujuan | laporan.approve | laporan `pending` | antrean approval |
+| Laporan dikembalikan untuk revisi | laporan.lihat | laporan `reject` | daftar 5 teratas di kartu (tanpa tautan; Riwayat Laporan hanya memuat `selesai`) |
+| Aduan mitra terbuka | penagihan | aduan `baru` + `diproses` | `/aduan` |
+| Reimburse menunggu | reimburse | `diajukan` | `/reimburse-admin?status=diajukan` |
+| Pembayaran menunggu konfirmasi | pembayaran | pembayaran `pending` | `/pembayaran-admin` |
+
+- Kartu tanpa izin tidak dihitung sama sekali. Hitungan yang gagal (tabel belum ada, dsb.) → kartu disembunyikan dan dicatat di log, halaman tetap terbuka.
+- Nama teknisi di daftar diambil dari tabel `users` lokal (tanpa API Gudang) agar halaman cepat.
+- Dashboard keuangan lama `/admin` tidak berubah; tombol **Ringkasan keuangan** di Beranda Kerja muncul bagi yang punya izin `dashboard`.
+- **Saklar halaman awal:** `beranda_kerja_awal` (`PengaturanTagihan::DEFAULTS` = `'1'`), diatur di **Pengaturan Tagihan → Halaman awal admin**. Form lama yang tidak mengirim kotak ini tidak mengubah nilainya. Lihat §3.1.
+- **Menambah kartu:** tambahkan entri di `AntreanKerja::definisi()` (kunci, grup, izin, judul, ikon, warna, url, `hitung`). Pastikan hitungannya sama dengan daftar tujuan, dan tambahkan ke `BerandaKerjaTest`.
+
 ## 11. Gangguan jaringan (pemantau Billing)
 
 **File kunci:** `Services/PantauJaringan`, `Console/Commands/PantauJaringanCommand` (`fsm:pantau-jaringan`), `GangguanController`, `BillingClient::routerJaringan / layananOffline`.
@@ -739,7 +766,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5).
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6).
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.

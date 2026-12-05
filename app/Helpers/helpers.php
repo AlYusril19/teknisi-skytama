@@ -296,7 +296,7 @@ function judulHalaman(): string
     $nama = optional(request()->route())->getName() ?? '';
     $aksi = \Illuminate\Support\Str::afterLast($nama, '.');
     $judul = [
-        'teknisi.index' => 'Dashboard', 'mitra.index' => 'Dashboard', 'index' => 'Dashboard',
+        'teknisi.index' => 'Dashboard', 'mitra.index' => 'Dashboard', 'index' => 'Dashboard', 'beranda-kerja' => 'Beranda Kerja',
         'teknisi.create' => 'Akun Saya', 'admin.create' => 'Akun Saya', 'mitra.create' => 'Akun Saya',
         'laporan' => 'Laporan Kegiatan', 'laporan-all' => 'Riwayat Laporan', 'laporan-gabung' => 'Gabung Laporan Tim',
         'tugas' => 'Tugas', 'kpi-saya' => 'KPI Saya', 'kpi-saya-admin' => 'KPI Saya', 'jadwal-saya' => 'Jadwal Saya',

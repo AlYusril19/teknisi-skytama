@@ -165,6 +165,13 @@
               try { $jadwalSaya = \App\Services\JadwalKerja::punyaJadwal((int) session('user_id')); } catch (\Throwable $e) { $jadwalSaya = false; }
             @endphp
 
+            {{-- C6: Beranda Kerja untuk semua role admin; Dashboard (ringkasan keuangan) tetap untuk izin dashboard --}}
+            <li class="menu-item {{ \Route::is('beranda-kerja') ? 'active' : '' }}">
+              <a href="{{ route('beranda-kerja') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-list-check"></i>
+                <div>Beranda Kerja</div>
+              </a>
+            </li>
             @if (punyaIzin('dashboard'))
             <li class="menu-item {{ \Route::is('admin.index') ? 'active' : '' }}">
               <a href="{{ route('admin.index') }}" class="menu-link">
