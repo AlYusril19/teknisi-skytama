@@ -219,7 +219,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/laporan-admin` index/show | laporan.lihat | `LaporanKerjaAdminController` |
 | `/laporan-admin` create (antrean) / update (approve) | laporan.approve | idem |
 | `/laporan-admin/{laporan}/pratinjau` | laporan.opsi_tagihan | idem `pratinjau` (hitung tagihan live) |
-| `/tagihan-laporan/{laporan}` edit/update | tagihan.ubah | `TagihanLaporanController` |
+| `/laporan-admin/{laporan}/tagihan` edit/update (nama rute `tagihan-laporan.*`) | tagihan.ubah | `TagihanLaporanController` (laporan mitra saja) |
 | `/biaya-admin` | biaya | `BiayaController` |
 | `/penagihan-admin`, `/tagihan-show/{id}` | penagihan | `PenagihanController` |
 | `/pembayaran-admin` | pembayaran | `PembayaranController` |
@@ -336,7 +336,8 @@ flowchart TD
 - **Minta revisi wajib catatan** (K-5): tombol membuka kolom `catatan_revisi` lalu "Kirim permintaan revisi". Kosong → ditolak validasi (status tidak berubah). Catatan disimpan sebagai **komentar laporan** (`chat_laporan`, isi "Minta revisi: …", sudah ditandai dibaca untuk admin), ikut di pesan Telegram ke teknisi, dan di audit `laporan.reject` (`sesudah.catatan`), karena komentar laporan dihapus saat laporan akhirnya di-Accept. KPI "revisi" tetap membaca `sesudah.user_id`.
 - **Kartu "Data pekerjaan"** (C5): laporan yang tertaut WO menampilkan nomor & jenis WO, prioritas, pelanggan (nama, kode, paket, alamat), tiket, dan catatan hasil teknisi (hanya baca). Tidak ada tautan "Detail lengkap": `laporan-admin.show` hanya mengembalikan **JSON** untuk modal di Riwayat Laporan, bukan halaman (dihapus di revisi C5). Deretan tombol memakai `flex-wrap` agar turun baris di card sempit.
 - **Reject** → status `reject` + Telegram ke teknisi. **Cancel** laporan selesai → hapus tagihan & transaksi Gudang, status kembali `pending` (diblokir bila sudah punya `penagihan_id`).
-- **Ubah tagihan setelah approve** (izin `tagihan.ubah`): `TagihanLaporanController`, hanya selama laporan belum masuk penagihan.
+- **Ubah tagihan setelah approve** (izin `tagihan.ubah`): `TagihanLaporanController`, hanya untuk laporan **mitra** (`customer_id` terisi) dan selama laporan belum masuk penagihan. "Bantu hitung diskon" selalu menghitung dari harga sebelum diskon (`data-asli`; baris tersimpan dengan "(x% Off)" dikembalikan dulu: jumlah × 100 / (100 − x)), jadi klik berulang tidak memotong lagi; isi 0 = kembali ke harga awal (revisi C6).
+- **Tagihan hanya untuk mitra (revisi C6, Beta 1.9.8.1):** di card approval tidak ada lagi ringkasan tagihan live maupun rincian rupiah perjalanan; nominal hanya lewat tombol **Tagihan** (izin `laporan.opsi_tagihan`). Laporan non-mitra tidak menampilkan tombol Tagihan, centang Transport, maupun menu "Ubah tagihan"; `pratinjau` dan `tagihan-laporan.*` menolaknya. **Rumus tidak berubah:** Accept non-mitra tetap membuat baris tagihan seperti dulu (tidak ditampilkan). Centang **Mobil** dihapus (diganti kendaraan per orang); laporan lama tanpa kendaraan per orang dihitung tanpa opsi mobil.
 
 ### 7.2 Rumus (mesin baru, `KalkulatorTagihan`)
 
@@ -766,7 +767,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6).
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `TagihanHanyaMitraTest` (revisi C6).
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.

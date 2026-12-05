@@ -109,7 +109,7 @@
                                         <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}">
                                             <i class="bx bx-show-alt me-2"></i> Show
                                         </button>
-                                        @if ($data->status === 'selesai' && ! $data->penagihan_id && punyaIzin('tagihan.ubah'))
+                                        @if ($data->status === 'selesai' && $data->customer_id && ! $data->penagihan_id && punyaIzin('tagihan.ubah'))
                                             <a class="dropdown-item" href="{{ route('tagihan-laporan.edit', $data->id) }}">
                                                 <i class="bx bx-receipt me-2"></i> Ubah tagihan
                                             </a>

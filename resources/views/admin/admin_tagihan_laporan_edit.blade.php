@@ -80,10 +80,10 @@
             <div class="col-md-8">
                 <label class="form-label">Bantu hitung diskon</label>
                 <div class="input-group">
-                    <input type="number" class="form-control" id="persen-bantu" min="0" max="100" step="0.01" placeholder="%">
+                    <input type="number" class="form-control" id="persen-bantu" min="0" max="100" step="0.01" placeholder="%" value="{{ old('diskon', $laporan->diskon) }}">
                     <button type="button" class="btn btn-outline-secondary" id="terapkan-diskon">Potong baris Kerja/Lembur/Transport</button>
                 </div>
-                <div class="form-text">Mengurangi angka di tabel (belum tersimpan sampai klik Simpan). Nama baris ditambah "(x% Off)".</div>
+                <div class="form-text">Selalu dihitung dari harga sebelum diskon, jadi diklik berkali-kali hasilnya tetap sama. Isi 0 untuk mengembalikan harga awal. Belum tersimpan sampai klik Simpan.</div>
             </div>
         </div>
     </div>
@@ -128,17 +128,40 @@
             tbody.appendChild(tr);
         });
 
+        // Revisi C6: potongan selalu dihitung dari harga awal (sebelum diskon) yang disimpan di data-asli,
+        // jadi klik berulang tidak memotong angka yang sudah dipotong. Baris yang tersimpan dengan "(x% Off)"
+        // dikembalikan dulu ke harga awalnya: jumlah × 100 / (100 − x).
+        const POLA_OFF = /\s*\((\d+(?:[.,]\d+)?)% Off\)/i;
+        function hargaAwal(tr) {
+            const nama = tr.querySelector('input[name$="[nama_biaya]"]');
+            const jml = tr.querySelector('.jumlah-tagihan');
+            if (jml.dataset.asli === undefined) {
+                const m = nama.value.match(POLA_OFF);
+                const p = m ? Number(m[1].replace(',', '.')) : 0;
+                jml.dataset.asli = (p > 0 && p < 100) ? Math.round(Number(jml.value || 0) * 100 / (100 - p)) : Number(jml.value || 0);
+            }
+            return Number(jml.dataset.asli);
+        }
+        // angka diketik manual = harga awal baru, label diskon lama dibuang
+        tbody.addEventListener('input', (e) => {
+            if (!e.target.classList.contains('jumlah-tagihan')) return;
+            const nama = e.target.closest('tr').querySelector('input[name$="[nama_biaya]"]');
+            e.target.dataset.asli = Number(e.target.value || 0);
+            if (nama) nama.value = nama.value.replace(POLA_OFF, '');
+        });
+
         document.getElementById('terapkan-diskon').addEventListener('click', () => {
             const persen = Number(document.getElementById('persen-bantu').value || 0);
-            if (persen <= 0 || persen > 100) return;
+            if (persen < 0 || persen > 100) return;
             tbody.querySelectorAll('tr').forEach(tr => {
                 const nama = tr.querySelector('input[name$="[nama_biaya]"]');
                 const jml = tr.querySelector('.jumlah-tagihan');
                 if (!nama || !jml || !/kerja|lembur|transport/i.test(nama.value)) return;
-                jml.value = Math.round(Number(jml.value || 0) * (100 - persen) / 100);
-                nama.value = nama.value.replace(/\s*\(\d+(\.\d+)?% Off\)/i, '') + ' (' + persen + '% Off)';
+                const asli = hargaAwal(tr);
+                jml.value = Math.round(asli * (100 - persen) / 100);
+                nama.value = nama.value.replace(POLA_OFF, '') + (persen > 0 ? ' (' + persen + '% Off)' : '');
             });
-            document.getElementById('diskon').value = persen;
+            document.getElementById('diskon').value = persen > 0 ? persen : '';
             hitung();
         });
         hitung();

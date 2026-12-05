@@ -1,4 +1,4 @@
-{{-- Kendaraan per orang + rumus perjalanan + reimburse, untuk dicek admin sebelum Accept. --}}
+{{-- Kendaraan per orang + peringatan rumus + reimburse, untuk dicek admin sebelum Accept. Nominal tagihan ada di tombol Tagihan. --}}
 @php
   $rumus = $laporan->rumus_kendaraan;
   $orang = $laporan->orang_kendaraan ?? collect();
@@ -43,39 +43,8 @@
     </tbody>
   </table>
 
-  {{-- rumus perjalanan: diperbarui langsung (live) oleh pratinjau-tagihan.js saat pilihan di form berubah --}}
-  <div data-live-perjalanan>
-  @if ($rumus['jarak_km'] > 0)
-    <div class="text-muted mb-1">{{ $rumus['keterangan'] }}</div>
-    <div class="fw-semibold">Kendaraan</div>
-    @foreach ($rumus['kendaraan_list'] as $k)
-      <div class="d-flex justify-content-between gap-2">
-        <div>
-          {{ $k['kendaraan'] }} · {{ $k['nama'] }}
-          @if ($k['kepemilikan'] === 'mandiri') <span class="badge bg-label-warning">Mandiri</span> @endif
-          <div class="text-muted">BBM {{ $rp($k['bbm']) }} ({{ $k['sumber_bbm'] }})@if ($k['penyusutan'] > 0) + penyusutan {{ $rp($k['penyusutan']) }}@endif</div>
-        </div>
-        <div class="text-nowrap">{{ $rp($k['subtotal']) }}</div>
-      </div>
-    @endforeach
-    <div class="fw-semibold border-top pt-1 mt-1">Ganti waktu perjalanan <span class="fw-normal text-muted">(gaji per jam ÷ 60 × menit)</span></div>
-    @foreach ($rumus['waktu_list'] as $w)
-      <div class="d-flex justify-content-between gap-2">
-        <div>
-          {{ $w['nama'] }} <span class="text-muted">({{ $w['naik'] }})</span>
-          <div class="text-muted">{{ $rp($w['tarif_jam']) }}/jam × {{ $w['menit'] }} menit</div>
-        </div>
-        <div class="text-nowrap">{{ $rp($w['waktu']) }}</div>
-      </div>
-    @endforeach
-    <div class="d-flex justify-content-between border-top pt-1 fw-semibold">
-      <span>Total perjalanan ({{ $rumus['jumlah_kendaraan'] }} kendaraan, {{ count($rumus['waktu_list']) }} orang)</span>
-      <span>{{ $rp($rumus['total']) }}</span>
-    </div>
-    <div class="text-muted">Masuk ke baris Biaya Transport.</div>
-  @else
-    <div class="text-muted">Biaya customer belum punya jarak tempuh, jadi tidak ada biaya perjalanan.</div>
-  @endif
+  {{-- revisi C6: rincian rupiah perjalanan (bagian tagihan) hanya di tombol Tagihan, tidak di card --}}
+  <div>
   @foreach ($rumus['peringatan'] as $p)
     <div class="text-warning">⚠️ {{ $p }}</div>
   @endforeach

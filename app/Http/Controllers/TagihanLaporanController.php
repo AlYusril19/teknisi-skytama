@@ -91,6 +91,9 @@ class TagihanLaporanController extends Controller
 
     private function terkunci(LaporanKerja $laporan): ?string
     {
+        if (! $laporan->customer_id) {
+            return 'Laporan ini bukan pekerjaan mitra, jadi tidak punya tagihan.';
+        }
         if ($laporan->status !== 'selesai') {
             return 'Tagihan baru bisa diubah setelah laporan di-approve.';
         }

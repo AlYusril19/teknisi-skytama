@@ -758,6 +758,9 @@ class LaporanKerjaAdminController extends Controller
      */
     public function pratinjau(Request $request, LaporanKerja $laporan)
     {
+        if (! $laporan->customer_id) { // revisi C6: tagihan hanya untuk laporan mitra
+            return response()->json(['ok' => false, 'error' => 'Laporan ini bukan pekerjaan mitra, jadi tidak punya tagihan.', 'baris' => [], 'total' => 0]);
+        }
         $this->validateRequest($request);
         $this->batasiOpsiTagihan($request, $laporan);
         $this->liburOtomatis($request, $laporan);

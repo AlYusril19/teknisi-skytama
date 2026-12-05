@@ -218,30 +218,17 @@
                       {{-- tarif hari libur otomatis dari menu Hari Libur (tidak ada lagi centang LibNas) --}}
                       <span class="badge bg-label-danger mb-1" title="Tarif hari libur dipakai otomatis dari kalender Hari Libur"><i class="bx bx-calendar-star"></i> {{ $laporan->hari_libur_nama }}</span>
                     @endif
-                    @if ($opsiTagihan)
-                    @if (!$laporan->customer_id)
-                      <div class="d-flex gap-1 mb-1">
-                        <input type="checkbox" name="transport"> <span>Transport</span>
-                      </div>
-                    @elseif($laporan->transport_hari_ini)
+                    {{-- revisi C6: tagihan hanya untuk mitra; centang Mobil dihapus (diganti kendaraan per orang) --}}
+                    @if ($opsiTagihan && $laporan->customer_id)
+                    @if ($laporan->transport_hari_ini)
                       <div class="d-flex gap-1 mb-1">
                         <input type="checkbox" name="transport_mitra" class="transport-checkbox"
                           data-sudah-transport="{{ $laporan->transport_hari_ini ? 1 : 0 }}">
                         <span>Transport</span>
                       </div>
-                      @unless ($laporan->kendaraan_per_orang)
-                      <div class="mobil-wrapper d-none gap-1 mb-1">
-                        <input type="checkbox" name="mobil">
-                        <span>Mobil</span>
-                      </div>
-                      @endunless
                       <small class="text-danger ms-2">
                         (Sudah ada Transport ⚠️)
                       </small>
-                    @elseif (! $laporan->kendaraan_per_orang)
-                      <div class="d-flex gap-1 mb-1">
-                        <input type="checkbox" name="mobil"> <span>Mobil</span>
-                      </div>
                     @endif
                     @endif {{-- akhir opsi tagihan --}}
                     <div class="mb-1">
@@ -259,12 +246,6 @@
                   </div>
                 </div>
                 {{--  --}}
-                @if ($opsiTagihan)
-                  {{-- ringkasan tagihan, dihitung ulang otomatis setiap pilihan di form berubah --}}
-                  <div class="small border rounded p-2 mt-2" data-live-tagihan="{{ route('laporan-admin.pratinjau', $laporan->id) }}">
-                    <span class="text-muted">Menghitung tagihan…</span>
-                  </div>
-                @endif
                 <div class="card-body border-top">
                   <div class="d-flex justify-content-between">
                     {{-- flex-wrap: tombol turun baris di card sempit, tidak melebar keluar card --}}
@@ -272,7 +253,7 @@
                       {{-- C5: label baru, nilai tombol tetap (selesai / reject) --}}
                       <button type="submit" name="status" value="selesai" class="btn badge bg-label-success" title="Accept">Setujui</button>
                       <button type="button" class="btn badge bg-label-danger" data-bs-toggle="collapse" data-bs-target="#revisi-{{ $laporan->id }}" aria-expanded="false" title="Reject">Minta revisi</button>
-                      @if ($opsiTagihan)
+                      @if ($opsiTagihan && $laporan->customer_id)
                       <button type="button" class="btn badge bg-label-info" data-pratinjau-tagihan="{{ route('laporan-admin.pratinjau', $laporan->id) }}" title="Lihat rincian tagihan sebelum Accept">
                         <i class="bx bx-calculator me-1"></i>Tagihan
                       </button>
@@ -390,26 +371,21 @@ document.addEventListener('DOMContentLoaded', function () {
 
   document.querySelectorAll('.transport-checkbox').forEach(function (checkbox) {
     const card = checkbox.closest('.card');
-    const mobilWrapper = card.querySelector('.mobil-wrapper');
     const kendaraanWrapper = card.querySelector('.kendaraan-wrapper');
     
     // Selector untuk input di dalamnya agar bisa di-reset
-    const mobilInput = mobilWrapper?.querySelector('input[name="mobil"]');
     const kendaraanInput = kendaraanWrapper?.querySelector('input[name="kendaraan"]');
 
     // Fungsi sakti untuk muncul/sembunyi
     const toggleTransportExtras = (isChecked) => {
       if (isChecked) {
         // Munculkan semua
-        mobilWrapper?.classList.remove('d-none');
         kendaraanWrapper?.classList.remove('d-none');
       } else {
         // Sembunyikan semua
-        mobilWrapper?.classList.add('d-none');
         kendaraanWrapper?.classList.add('d-none');
         
         // Reset data agar tidak terkirim ke server saat hidden
-        if (mobilInput) mobilInput.checked = false;
         if (kendaraanInput) kendaraanInput.value = ''; 
       }
     };
