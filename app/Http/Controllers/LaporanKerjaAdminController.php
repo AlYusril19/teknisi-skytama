@@ -16,6 +16,7 @@ use App\Services\KalkulatorTagihan;
 use App\Services\KehadiranLaporan;
 use App\Services\NotifikasiService;
 use App\Services\PengaturanTagihan;
+use App\Services\ShiftOrang;
 use BarangHelper;
 use Illuminate\Http\Request;
 use Carbon\Carbon;
@@ -220,10 +221,10 @@ class LaporanKerjaAdminController extends Controller
             $laporan->garisWaktu = KehadiranLaporan::garisWaktu($laporan);
         }
 
-        // shift kerja: saran shift berdasarkan jam mulai laporan (admin tetap bisa mengganti)
+        // shift tidak dipilih lagi di card: tiap orang memakai jadwal shift-nya sendiri, card hanya menampilkan pengecualian
         $shifts = ShiftKerja::daftarAktif();
         foreach ($laporans as $laporan) {
-            $laporan->shift_saran = ShiftKerja::cocokUntuk($laporan->jam_mulai, $shifts)?->id;
+            $laporan->keterangan_shift = ShiftOrang::keteranganTim($laporan);
         }
 
         return view('admin.admin_laporan_kerja_update', [
@@ -301,7 +302,11 @@ class LaporanKerjaAdminController extends Controller
         $userName = UserApi::getUserById($laporan->user_id);
         $chatIdTeknisi = $userName['id_telegram'];
 
-        $shiftKerja = $this->shiftDipilih($request);
+        try { // shift pembuat laporan menurut jadwalnya, dicatat di laporan sebagai riwayat
+            $shiftKerja = ShiftOrang::untuk($laporan, (int) $laporan->user_id, ...KehadiranLaporan::jamUntuk($laporan, $laporan->user_id))['shift'];
+        } catch (\Throwable $e) {
+            $shiftKerja = null;
+        }
         if ($request->diskon > 0) {
             $laporan->update(['diskon' => $request->diskon]);
         }
@@ -536,13 +541,9 @@ class LaporanKerjaAdminController extends Controller
         $baris = [];
         $jamMulaiKerja = strtotime($laporan->jam_mulai);
         $jamSelesaiKerja = strtotime($laporan->jam_selesai);
+        // jam normal bawaan (orang tanpa jadwal & tanpa shift yang cocok); orang lain memakai jadwal shift-nya sendiri (ShiftOrang)
         $jamMulai = strtotime("06:00:00");
-        // $jamSelesai = strtotime("17:00:00");
-        $shiftKerja = $this->shiftDipilih($request);
-        if ($shiftKerja) {
-            // jam normal = jam di dalam shift yang dipilih admin (menu Shift Kerja)
-            [$jamMulai, $jamSelesai] = $shiftKerja->jendela($jamMulaiKerja);
-        } elseif ($request->shift) {
+        if ($request->shift) {
             $jamSelesai = strtotime($request->shift) + 32400; // input jam masuk versi lama: 9 jam kerja
         } else {
             $jamSelesai = strtotime("17:00:00");
@@ -639,12 +640,24 @@ class LaporanKerjaAdminController extends Controller
             if ($rentang) {
                 $mulaiOrang = strtotime($rentang[0]->format('H:i:s'));
                 $selesaiOrang = $mulaiOrang + ($rentang[1]->getTimestamp() - $rentang[0]->getTimestamp());
-                [$batasMulai, $batasSelesai] = $shiftKerja ? $shiftKerja->jendela($mulaiOrang) : [$jamMulai, $jamSelesai];
             } else {
-                [$mulaiOrang, $selesaiOrang, $batasMulai, $batasSelesai] = [$jamMulaiKerja, $jamSelesaiKerja, $jamMulai, $jamSelesai];
+                [$mulaiOrang, $selesaiOrang] = [$jamMulaiKerja, $jamSelesaiKerja];
             }
-            [$k, $l] = $this->rumusJamLama($mulaiOrang, $selesaiOrang, $batasMulai, $batasSelesai, (bool) $request->libur_nasional,
-                $t['kerja'] * $faktorDiskon, $t['lembur'] * $faktorDiskon);
+            // jam normal = shift orang ini sendiri dari Jadwal Kerja (bukan lagi satu shift pilihan admin untuk seluruh tim)
+            $so = ShiftOrang::untuk($laporan, (int) $t['id'], ...($rentang ?? KehadiranLaporan::jendela($laporan)));
+            if ($so['batas'] === null && $so['jenis'] !== 'tanpa_jadwal') {
+                // masuk saat hari liburnya sendiri / tidak ada jam kerja hari itu: semua jam lembur
+                [$k, $l] = [null, ceil(($selesaiOrang - $mulaiOrang) / 3600) * $t['lembur'] * $faktorDiskon];
+            } elseif ($so['jenis'] === 'luar') {
+                // datang sebelum shift-nya: jam di dalam shift = kerja, jam di luar shift (sebelum & sesudah) = lembur
+                [$dalam, $luar] = ShiftOrang::pisah($mulaiOrang, $selesaiOrang, $so['batas']);
+                $k = $dalam > 0 ? ceil($dalam / 3600) * $t['kerja'] * $faktorDiskon * ($request->libur_nasional ? 2 : 1) : null;
+                $l = $luar > 0 ? ceil($luar / 3600) * $t['lembur'] * $faktorDiskon : null;
+            } else {
+                [$batasMulai, $batasSelesai] = $so['batas'] ?? [$jamMulai, $jamSelesai];
+                [$k, $l] = $this->rumusJamLama($mulaiOrang, $selesaiOrang, $batasMulai, $batasSelesai, (bool) $request->libur_nasional,
+                    $t['kerja'] * $faktorDiskon, $t['lembur'] * $faktorDiskon);
+            }
             if ($k !== null) {
                 $totalKerja = ($totalKerja ?? 0) + $k;
             }
@@ -739,7 +752,7 @@ class LaporanKerjaAdminController extends Controller
     {
         return [
             'shift' => $request->shift ?: null,
-            'shift_kerja' => $this->shiftDipilih($request),
+            'shift_kerja' => null, // jam normal per orang dari jadwal (ShiftOrang), bukan pilihan form
             'libur_nasional' => $request->boolean('libur_nasional'),
             'libur_form' => $request->boolean('libur_form'),
             'mobil' => $request->boolean('mobil'),

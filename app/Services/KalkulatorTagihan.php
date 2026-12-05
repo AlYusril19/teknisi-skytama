@@ -33,7 +33,9 @@ class KalkulatorTagihan
         $laporan->loadMissing('teknisi', 'kendaraan');
 
         // ---------- jam kerja ----------
-        $jam = $this->hitungJam($laporan, $opsi['shift'] ?? null, $opsi['shift_kerja'] ?? null);
+        // jam normal per orang dari jadwal shift-nya (ShiftOrang); ringkasan memakai pembuat laporan
+        $jam = $this->hitungJam($laporan, $opsi['shift'] ?? null, $opsi['shift_kerja'] ?? null, null,
+            $this->shiftOrang($laporan, (int) $laporan->user_id, null));
 
         $libur = HariLibur::pada($laporan->tanggal_kegiatan);
         $centangLibur = ! empty($opsi['libur_nasional']);
@@ -87,10 +89,10 @@ class KalkulatorTagihan
             ];
 
             // jam per orang (tim susulan / pulang lebih awal); tanpa data khusus = jam laporan
-            $jamO = $jam;
             $rentang = $this->rentangOrang($laporan, $o['id']);
+            $jamO = $this->hitungJam($laporan, $opsi['shift'] ?? null, $opsi['shift_kerja'] ?? null, $rentang,
+                $this->shiftOrang($laporan, $o['id'], $rentang));
             if ($rentang) {
-                $jamO = $this->hitungJam($laporan, $opsi['shift'] ?? null, $opsi['shift_kerja'] ?? null, $rentang);
                 $jamKhusus = true;
             }
             $adaNormal = $adaNormal || $jamO['normal'] > 0;
@@ -227,7 +229,17 @@ class KalkulatorTagihan
     /**
      * Pembagian jam normal & lembur — logika sama dengan rumus lama di LaporanKerjaAdminController::update.
      */
-    private function hitungJam(LaporanKerja $laporan, ?string $shift, ?ShiftKerja $shiftKerja = null, ?array $rentang = null): array
+    /** Shift orang ini dari jadwalnya; null bila gagal (dipakai jam normal bawaan seperti dulu). */
+    private function shiftOrang(LaporanKerja $laporan, int $uid, ?array $rentang): ?array
+    {
+        try {
+            return ShiftOrang::untuk($laporan, $uid, ...($rentang ?? KehadiranLaporan::jendela($laporan)));
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function hitungJam(LaporanKerja $laporan, ?string $shift, ?ShiftKerja $shiftKerja = null, ?array $rentang = null, ?array $so = null): array
     {
         // $rentang = [mulai, selesai] milik satu orang; null = jam laporan
         $mulaiKerja = strtotime($rentang ? $rentang[0]->format('H:i:s') : $laporan->jam_mulai);
@@ -238,10 +250,23 @@ class KalkulatorTagihan
         if ($shiftKerja) { // shift dari menu Shift Kerja: jam normal = jam di dalam shift
             [$batasMulai, $batasSelesai] = $shiftKerja->jendela($mulaiKerja);
         }
+        if ($so && $so['batas']) { // jadwal shift orang ini sendiri (ShiftOrang)
+            [$batasMulai, $batasSelesai] = $so['batas'];
+        }
 
         // durasi asli dari tanggal mulai s/d tanggal selesai (bisa lewat hari);
         // jam setelah batas shift di hari pertama = lembur, termasuk yang masuk hari berikutnya
         $selesaiKerja = $mulaiKerja + ($rentang ? $rentang[1]->getTimestamp() - $rentang[0]->getTimestamp() : $laporan->durasiDetik());
+
+        if ($so && $so['batas'] === null && $so['jenis'] !== 'tanpa_jadwal') {
+            // masuk saat hari liburnya sendiri / tidak ada jam kerja hari itu: semua jam lembur
+            return ['normal' => 0, 'lembur' => max(0, (int) ceil(($selesaiKerja - $mulaiKerja) / 3600)), 'batas' => $so['label']];
+        }
+        if ($so && $so['jenis'] === 'luar') { // datang sebelum shift-nya: di dalam shift = normal, di luar = lembur
+            [$dalam, $luar] = ShiftOrang::pisah($mulaiKerja, $selesaiKerja, $so['batas']);
+
+            return ['normal' => (int) ceil($dalam / 3600), 'lembur' => (int) ceil($luar / 3600), 'batas' => $so['label']];
+        }
 
         if ($mulaiKerja >= $batasMulai && $mulaiKerja <= $batasSelesai) {
             if ($selesaiKerja <= $batasSelesai && $selesaiKerja >= $batasMulai) {
@@ -259,7 +284,7 @@ class KalkulatorTagihan
         return [
             'normal' => max(0, $normal),
             'lembur' => max(0, $lembur),
-            'batas' => ($shiftKerja ? $shiftKerja->nama . ' ' : '') . date('H:i', $batasMulai) . '–' . date('H:i', $batasSelesai),
+            'batas' => ($so && $so['batas'] ? $so['label'] : ($shiftKerja ? $shiftKerja->nama . ' ' : '') . date('H:i', $batasMulai) . '–' . date('H:i', $batasSelesai)),
         ];
     }
 

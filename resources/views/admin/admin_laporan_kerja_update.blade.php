@@ -2,7 +2,7 @@
 
 @section('content')
 @php
-  // operator / role tanpa izin ini hanya Accept/Reject + pilih shift; tagihan dirapikan admin lewat "Ubah tagihan"
+  // operator / role tanpa izin ini hanya Accept/Reject; tagihan dirapikan admin lewat "Ubah tagihan"
   $opsiTagihan = punyaIzin('laporan.opsi_tagihan');
 @endphp
 
@@ -212,7 +212,7 @@
                     @endif
                   </div>
 
-                  {{-- Shift, Mobil, Transport --}}
+                  {{-- Transport --}}
                   <div class="d-flex flex-column">
                     @if ($laporan->customer_id && $laporan->hari_libur_nama)
                       {{-- tarif hari libur otomatis dari menu Hari Libur (tidak ada lagi centang LibNas) --}}
@@ -236,20 +236,20 @@
                       </small>
                     @endif
                     @endif {{-- akhir opsi tagihan --}}
-                    <div class="mb-1">
-                      {{-- shift menentukan jam normal; di luar shift = lembur. Diatur di menu Biaya > Shift Kerja --}}
-                      <select name="shift_id" class="form-select form-select-sm" title="Shift kerja (jam normal)">
-                        <option value="">Tanpa shift ({{ \App\Services\PengaturanTagihan::get('jam_normal_mulai') }}–{{ \App\Services\PengaturanTagihan::get('jam_normal_selesai') }})</option>
-                        @foreach ($shifts as $shift)
-                          <option value="{{ $shift->id }}" {{ $laporan->shift_saran == $shift->id ? 'selected' : '' }}>{{ $shift->label() }}</option>
-                        @endforeach
-                      </select>
-                      @if ($shifts->isEmpty() && punyaIzin('shift'))
-                        <a href="{{ route('shift-kerja.index') }}" class="small">Atur shift</a>
-                      @endif
-                    </div>
                   </div>
                 </div>
+                {{-- shift tidak dipilih lagi: tiap teknisi/helper memakai jadwal shift-nya sendiri (menu Jadwal Kerja).
+                     Ditulis hanya anggota tim yang bekerja di luar shift-nya, masuk saat hari liburnya, atau belum punya jadwal. --}}
+                @if (! empty($laporan->keterangan_shift))
+                  <div class="small border rounded p-2 mt-1" data-keterangan-shift>
+                    <div class="fw-semibold mb-1"><i class="bx bx-time-five"></i> Jam kerja tim</div>
+                    @foreach ($laporan->keterangan_shift as $k)
+                      <div class="{{ $k['jenis'] === 'tanpa_jadwal' ? 'text-muted' : 'text-warning' }}">
+                        {{ $k['jenis'] === 'libur' ? '📅' : ($k['jenis'] === 'luar' ? '⏰' : 'ℹ️') }} <strong>{{ $k['nama'] }}</strong> {{ $k['teks'] }}
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
                 {{--  --}}
                 <div class="card-body border-top">
                   <div class="d-flex justify-content-between">

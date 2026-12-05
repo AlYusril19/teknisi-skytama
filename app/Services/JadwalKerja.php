@@ -193,6 +193,14 @@ class JadwalKerja
         return self::rincianPola($uid, $d0);
     }
 
+    /** Jendela jadwal tetap (pola mingguan) pada tanggal ini, mengabaikan Hari Libur nasional. Dipakai ShiftOrang. */
+    public static function jendelaPolaHari(int $uid, Carbon $d): ?array
+    {
+        $p = self::pola($uid)[$d->dayOfWeekIso] ?? null;
+
+        return $p ? self::jendelaPola($d->copy()->startOfDay(), $p) : null;
+    }
+
     /** Ada jadwal tetap pada hari ISO ini? (false = hari itu "kosong", belum pernah diatur) */
     public static function adaPola(int $uid, int $hariIso): bool
     {
