@@ -34,6 +34,15 @@
                             <span class="input-group-text"><i class="bx bx-search"></i></span>
                             <input type="search" class="form-control" id="cariPelanggan" placeholder="klik untuk melihat daftar, atau ketik nama / kode / no. HP">
                         </div>
+                        {{-- C2: pelanggan sudah punya WO berjalan → tawarkan gabung agar tidak lahir WO ganda --}}
+                        <div id="panelWo" class="alert alert-warning mt-3 mb-0 d-none">
+                            <div class="fw-semibold mb-2"><i class="bx bx-error-circle me-1"></i> Pelanggan ini sudah punya work order yang masih berjalan</div>
+                            <div id="daftarWo" class="d-flex flex-column gap-2"></div>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="radio" name="wo_gabung" id="woTerpisah" value="">
+                                <label class="form-check-label" for="woTerpisah">Tetap catat terpisah (tiket tetap terbuka, bisa ditautkan nanti)</label>
+                            </div>
+                        </div>
                     </div>
 
                     <div data-sumber="manual" class="row g-3 d-none">
@@ -86,7 +95,7 @@
                         <label class="form-label" for="kanal">Masuk lewat</label>
                         <select class="form-select" id="kanal" name="kanal" required>
                             @foreach (collect(\App\Models\Tiket::KANAL)->except('pemantau') as $k => $v)
-                                <option value="{{ $k }}" {{ old('kanal', 'whatsapp') === $k ? 'selected' : '' }}>{{ $v }}</option>
+                                <option value="{{ $k }}" {{ old('kanal', $kanalTerakhir) === $k ? 'selected' : '' }}>{{ $v }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -133,12 +142,54 @@
             $('#terpilih').classList.remove('d-none');
             // desa ikut dari Billing (masih bisa diubah)
             if (p.desa && !$('#desa').value) $('#desa').value = p.desa;
+            cekWo({ id: p.id, kode: p.kode, desa: p.desa });
         },
     });
     $('#hapusPilih').addEventListener('click', () => {
         $('#pelanggan_kode').value = '';
         $('#terpilih').classList.add('d-none');
+        sembunyikanWo();
     });
+
+    // C2: cek WO berjalan untuk pelanggan terpilih. Gagal dicek = panel tidak muncul, tiket tetap bisa disimpan seperti biasa.
+    const urlWo = @json(route('pelanggan-billing.wo-aktif'));
+    const panel = $('#panelWo'), daftarWo = $('#daftarWo');
+    let permintaan = 0;
+    let pilihanLama = @json(old('sumber') ? (string) old('wo_gabung', '') : null);
+    function sembunyikanWo() {
+        permintaan++;
+        panel.classList.add('d-none');
+        daftarWo.innerHTML = '';
+        $('#woTerpisah').checked = true; // tidak ada pilihan WO = catat terpisah (perilaku lama)
+    }
+    function cekWo(p) {
+        sembunyikanWo();
+        const ke = permintaan;
+        const qs = new URLSearchParams();
+        Object.entries(p).forEach(([k, v]) => { if (v) qs.set(k, v); });
+        fetch(urlWo + '?' + qs, { headers: { Accept: 'application/json' } })
+            .then((r) => r.ok ? r.json() : { data: [] })
+            .then((j) => {
+                if (ke !== permintaan || !(j.data || []).length) return;
+                daftarWo.innerHTML = j.data.map((w, i) => {
+                    // bawaan: WO pertama dipilih; kembali dari validasi gagal: pakai pilihan sebelumnya
+                    const pilih = pilihanLama !== null ? String(w.id) === pilihanLama : i === 0;
+                    const info = [w.jenis, w.sasaran, w.teknisi.length ? 'teknisi: ' + w.teknisi.join(', ') : 'belum ada teknisi', w.jadwal ? 'jadwal ' + w.jadwal : null].filter(Boolean);
+                    return '<div class="form-check">' +
+                        '<input class="form-check-input" type="radio" name="wo_gabung" id="wo' + w.id + '" value="' + w.id + '"' + (pilih ? ' checked' : '') + '>' +
+                        '<label class="form-check-label" for="wo' + w.id + '">Gabungkan ke <strong>' + esc(w.nomor) + '</strong> ' +
+                        '<span class="badge bg-label-secondary">' + esc(w.status_label) + '</span>' +
+                        (w.cakupan === 'desa' ? ' <span class="badge bg-label-danger">gangguan desa</span>' : '') +
+                        '<div class="small text-muted">' + esc(info.join(' · ')) + ' · <a href="' + esc(w.url) + '" target="_blank">lihat</a></div></label></div>';
+                }).join('');
+                pilihanLama = null;
+                $('#woTerpisah').checked = !daftarWo.querySelector(':checked');
+                panel.classList.remove('d-none');
+            })
+            .catch(() => {});
+    }
+    // kembali dari validasi gagal: tampilkan lagi tawaran untuk pelanggan yang sudah dipilih
+    if ($('#pelanggan_kode').value) cekWo({ kode: $('#pelanggan_kode').value });
 })();
 </script>
 @endsection

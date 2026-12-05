@@ -168,6 +168,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::get('/pelanggan-billing/{pelanggan}', [PelangganBillingController::class, 'show'])->name('pelanggan-billing.show');
     });
     Route::get('/pelanggan-billing-cari', [PelangganBillingController::class, 'cari'])->name('pelanggan-billing.cari')->middleware(['izin:pelanggan.lihat,work_order,tiket', 'throttle:60,1']);
+    Route::get('/pelanggan-billing-wo-aktif', [PelangganBillingController::class, 'woAktif'])->name('pelanggan-billing.wo-aktif')->middleware(['izin:pelanggan.lihat,work_order,tiket', 'throttle:60,1']);
     Route::middleware('izin:work_order')->group(function () {
         Route::resource('/work-order', WorkOrderController::class)->only(['index', 'create', 'store', 'show', 'update'])->parameters(['work-order' => 'workOrder']);
         Route::post('/work-order/{workOrder}/tugaskan', [WorkOrderController::class, 'tugaskan'])->name('work-order.tugaskan');

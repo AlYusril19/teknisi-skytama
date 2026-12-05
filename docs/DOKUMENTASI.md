@@ -228,7 +228,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/shift-kerja` | shift | `ShiftKerjaController` |
 | `/jadwal-kerja` (pola, tanggal, hari, pilih, batch, ekspor, impor, pengajuan setujui/tolak) | shift | `JadwalKerjaController` |
 | `/pengaturan-tagihan` | pengaturan_tagihan | `PengaturanTagihanController` |
-| `/pelanggan-billing` (index/show/cari) | pelanggan.lihat (+ tiket/work_order untuk cari) | `PelangganBillingController` |
+| `/pelanggan-billing` (index/show/cari, `/pelanggan-billing-wo-aktif`) | pelanggan.lihat (+ tiket/work_order untuk cari & wo-aktif) | `PelangganBillingController` |
 | `/work-order` (resource, tugaskan, batalkan, saran, tautkan-tiket, jadwal-ulang tolak, desa) | work_order | `WorkOrderController` |
 | `/aduan` (index/show/proses/putuskan) | penagihan | `AduanMitraController` |
 | `/gangguan` (index/periksa/tindak, pengecualian store/cabut) | tiket | `GangguanController` |
@@ -458,6 +458,14 @@ Urutan: (1) **URGEN** terdampak ≥ `ambang_urgen` (20) → Telegram ke teknisi 
 | Nomor | `TKT-YYMM-0001` |
 
 Alur: admin mencari pelanggan Billing (`/pelanggan-billing/cari`) → pilih → isi keluhan → simpan (`cekTiketMassal`; bila sudah ada WO desa aktif, ditawarkan untuk ditautkan) → buat WO baru atau tautkan ke WO yang ada → selesai ikut WO. Tiket yang ditutup lalu dibuka kembali dalam `kpi_hari_buka_ulang` hari mengurangi KPI (teknisi: buka ulang; operator: tutup ulang).
+
+**Deteksi WO berjalan (C2, Beta 1.9.4).** Begitu pelanggan Billing dipilih di form Catat Tiket, halaman memanggil `GET /pelanggan-billing-wo-aktif?id=&kode=&desa=` (`PelangganBillingController@woAktif` → `App\Services\WoAktifPelanggan`). WO dianggap milik pelanggan bila status `WorkOrder::AKTIF` dan pelanggan tercatat di `work_order_pelanggan` (cocok `billing_customer_id` **atau** `snapshot->kode`), atau WO bercakupan `desa` untuk desa pelanggan.
+- Ada WO → panel kuning "sudah punya work order yang masih berjalan" dengan pilihan radio `wo_gabung`: **Gabungkan ke WO-…** (bawaan: WO pertama) atau **Tetap catat terpisah** (nilai kosong = perilaku lama).
+- `TiketController@store` memeriksa ulang di server (`WoAktifPelanggan::cocok`): WO masih berjalan & memang milik pelanggan itu → `AlurWorkOrder::tautkanTiket` (tiket `diproses`, ikut selesai bersama WO). Tidak cocok / sudah selesai → tiket **tetap tersimpan terbuka** dengan pesan peringatan; tidak ada data yang hilang.
+- Tiket "isi manual" tidak pernah digabung otomatis (tidak ada identitas Billing).
+- Gagal memanggil endpoint = panel tidak muncul; simpan tiket tetap jalan seperti dulu.
+- Form Buat WO memakai endpoint yang sama untuk **peringatan** (tidak memblokir) di baris pelanggan yang sudah ada di WO berjalan.
+- Kanal "Masuk lewat" mengingat pilihan terakhir admin (sesi `tiket_kanal_terakhir`, bawaan WhatsApp).
 
 **Hati-hati (bug yang pernah terjadi):** form Catat Tiket memakai kotak `.alert` untuk "pelanggan terpilih". Skrip global di `assets/js/main_js.blade.php` hanya boleh menghapus `.alert.alert-dismissible:not(.alert-tetap)` (flash). Jangan perluas selektornya ke semua `.alert`.
 
@@ -694,6 +702,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2).
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.
@@ -730,5 +739,5 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). Akses laporan di portal teknisi juga dibatasi sejak C1 (lihat §6.1).
 3. **Folder `app/Http/Controllers/backup/`** berisi salinan controller lama; tidak di-route, aman dihapus (riwayat ada di git).
 4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat.
-5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO. Modul lain menyusul.
+5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO, akses laporan teknisi, deteksi WO di tiket. Modul lain menyusul.
 6. Rencana belum dibuat: pelacakan teknisi di peta, aplikasi mobile, GIS jaringan, QC, inventaris teknisi (RANCANGAN §4.3–§4.7, §11.2–§11.3), dan menautkan laporan ke work order (RANCANGAN §12.6).

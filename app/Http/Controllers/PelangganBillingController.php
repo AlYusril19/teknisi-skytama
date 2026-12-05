@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Billing\BillingClient;
 use App\Services\Billing\BillingTidakTersedia;
+use App\Services\WoAktifPelanggan;
 use Illuminate\Http\Request;
 
 /**
@@ -75,6 +76,22 @@ class PelangganBillingController extends Controller
             'terakhir' => (int) ($hasil['meta']['last_page'] ?? $halaman),
             'total' => (int) ($hasil['meta']['total'] ?? 0),
         ]);
+    }
+
+    /**
+     * C2: work order yang masih berjalan untuk pelanggan ini (atau WO desa-nya).
+     * Dipakai form tiket (tawaran gabung) dan form WO (peringatan). Hanya membaca data lokal, tanpa panggil Billing.
+     */
+    public function woAktif(Request $request)
+    {
+        $data = $request->validate([
+            'id' => 'nullable|integer|min:1',
+            'kode' => 'nullable|string|max:40',
+            'desa' => 'nullable|string|max:150',
+        ]);
+        $wo = WoAktifPelanggan::cari($data['id'] ?? null, $data['kode'] ?? null, $data['desa'] ?? null);
+
+        return response()->json(['ok' => true, 'data' => $wo->map(fn ($w) => WoAktifPelanggan::ringkas($w))->values()]);
     }
 
     public function show(string $pelanggan)

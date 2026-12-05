@@ -7,6 +7,7 @@ use App\Models\WorkOrder;
 use App\Services\AlurWorkOrder;
 use App\Services\Audit;
 use App\Services\PrioritasWorkOrder;
+use App\Services\WoAktifPelanggan;
 use App\Services\Billing\BillingClient;
 use App\Services\Billing\BillingTidakTersedia;
 use Illuminate\Http\Request;
@@ -65,6 +66,8 @@ class TiketController extends Controller
             'desa' => $desa,
             'desaGalat' => $desaGalat,
             'billingSiap' => $this->billing->siap(),
+            // C2: kanal terakhir yang dipakai admin ini jadi bawaan (dulu selalu WhatsApp)
+            'kanalTerakhir' => array_key_exists((string) session('tiket_kanal_terakhir'), Tiket::KANAL) ? session('tiket_kanal_terakhir') : 'whatsapp',
         ]);
     }
 
@@ -80,6 +83,7 @@ class TiketController extends Controller
             'kanal' => ['required', Rule::in(array_keys(Tiket::KANAL))],
             'kategori' => ['required', Rule::in(array_keys(Tiket::KATEGORI))],
             'keluhan' => 'required|string|max:2000',
+            'wo_gabung' => 'nullable|integer|min:1', // C2: gabungkan ke WO berjalan milik pelanggan ini
         ], [
             'pelanggan_kode.required_if' => 'Pilih pelanggan dari Billing, atau isi manual.',
             'nama.required_if' => 'Nama pelanggan wajib diisi.',
@@ -132,10 +136,29 @@ class TiketController extends Controller
         Audit::catat('tiket.buat', $tiket, null, $tiket->nomor . ' · ' . $tiket->namaPelanggan());
         PrioritasWorkOrder::cekTiketMassal($tiket->desa);
         \App\Services\PantauJaringan::tautkanKode([$snapshot['kode'] ?? null], 'tiket', $tiket->id, null);
+        session(['tiket_kanal_terakhir' => $data['kanal']]);
+        $pesan = 'Tiket ' . $tiket->nomor . ' dicatat.';
+
+        // C2: admin memilih "Gabungkan ke WO ini". Diperiksa ulang di server: WO harus masih berjalan
+        // dan memang milik pelanggan ini (atau WO desa-nya). Gagal = tiket tetap tersimpan terbuka seperti dulu.
+        if (! $manual && ! empty($data['wo_gabung'])) {
+            $wo = WorkOrder::find($data['wo_gabung']);
+            try {
+                if (! $wo || ! WoAktifPelanggan::cocok($wo, $billingId, $snapshot['kode'] ?? null, $desa)) {
+                    throw new InvalidArgumentException('Work order yang dipilih sudah tidak berjalan / bukan milik pelanggan ini.');
+                }
+                AlurWorkOrder::tautkanTiket($wo, [$tiket->id]);
+
+                return redirect()->route('tiket.show', $tiket->id)
+                    ->with('success', $pesan . ' Digabungkan ke ' . $wo->nomor . ': tiket selesai otomatis saat work order selesai.');
+            } catch (InvalidArgumentException $e) {
+                return redirect()->route('tiket.show', $tiket->id)
+                    ->with('warning', $pesan . ' Belum digabungkan: ' . $e->getMessage() . ' Tautkan manual di bawah jika perlu.');
+            }
+        }
 
         // gangguan massal: beri tahu kalau sudah ada WO berjalan di desa yang sama
         $woDesa = $desa ? WorkOrder::whereIn('status', WorkOrder::AKTIF)->where('cakupan', 'desa')->where('desa', $desa)->first() : null;
-        $pesan = 'Tiket ' . $tiket->nomor . ' dicatat.';
         if ($woDesa) {
             $pesan .= ' Ada work order berjalan untuk desa ' . $desa . ' (' . $woDesa->nomor . '): tautkan di bawah jika keluhannya sama.';
         }

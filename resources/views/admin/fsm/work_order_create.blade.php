@@ -180,8 +180,28 @@
                     '<button type="button" class="btn btn-sm btn-link text-danger p-0 hapus-baris">hapus</button>';
                 daftar.appendChild(li);
                 hitung();
+                peringatanWo(li, p);
             },
         });
+    }
+    // C2: peringatan (tidak memblokir) bila pelanggan sudah ada di WO yang masih berjalan → cegah WO ganda
+    const urlWo = @json(route('pelanggan-billing.wo-aktif'));
+    function peringatanWo(li, p) {
+        const qs = new URLSearchParams();
+        [['id', p.id], ['kode', p.kode], ['desa', p.desa]].forEach(([k, v]) => { if (v) qs.set(k, v); });
+        fetch(urlWo + '?' + qs, { headers: { Accept: 'application/json' } })
+            .then((r) => r.ok ? r.json() : { data: [] })
+            .then((j) => {
+                if (!(j.data || []).length || !li.isConnected) return;
+                li.classList.add('flex-wrap');
+                const div = document.createElement('div');
+                div.className = 'w-100 small text-warning mt-1';
+                div.innerHTML = '<i class="bx bx-error-circle"></i> Sudah ada WO berjalan: ' + j.data.map((w) =>
+                    '<a href="' + esc(w.url) + '" target="_blank">' + esc(w.nomor) + '</a> (' + esc(w.status_label) + (w.cakupan === 'desa' ? ', gangguan desa' : '') + ')').join(', ') +
+                    '. Pertimbangkan menautkan tiket ke WO itu daripada membuat WO baru.';
+                li.appendChild(div);
+            })
+            .catch(() => {});
     }
     document.addEventListener('click', (e) => {
         const h = e.target.closest('.hapus-baris');
