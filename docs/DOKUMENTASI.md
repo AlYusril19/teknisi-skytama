@@ -471,6 +471,21 @@ Alur: admin mencari pelanggan Billing (`/pelanggan-billing/cari`) → pilih → 
 
 ---
 
+### 10.4 Riwayat pelanggan (C3, Beta 1.9.5)
+
+Halaman detail pelanggan (`/pelanggan-billing/{kode atau id}`, `PelangganBillingController@show`, view `admin/fsm/pelanggan_show` + `partials/riwayat_pelanggan`) punya dua tab: **Data Billing** (sama seperti dulu) dan **Riwayat**. Riwayat dibentuk `App\Services\RiwayatPelanggan::untuk($billingId, $kode, $desa)` dari data lokal saja, terbaru di atas, maks 100 baris:
+
+| Jenis | Sumber | Izin yang dibutuhkan |
+|---|---|---|
+| Tiket | `tiket.billing_customer_id` atau `pelanggan->kode` | `tiket` |
+| Work order | `work_order_pelanggan` (id Billing / `snapshot->kode`) + WO cakupan desa di desa pelanggan (badge "gangguan massal") | `work_order` |
+| Laporan kerja | `work_order.laporan_kerja_id` dari WO di atas | `laporan.lihat` |
+| Gangguan | `gangguan_jaringan.customer_code` (+ tindakan) | `tiket` |
+
+- Jenis yang tidak boleh dilihat user tidak diambil sama sekali, jadi tautannya tidak pernah membuka halaman yang ditolak.
+- **Billing mati:** pesan galat tetap tampil, tab Data Billing disembunyikan, tab Riwayat tetap jalan memakai nilai dari URL (angka = id Billing, selain itu = kode). Yang kosong dilengkapi dari tiket / `work_order_pelanggan` lokal. WO desa tidak ikut karena desa tidak diketahui.
+- Hanya baca, tanpa migrasi. Laporan kerja manual tanpa WO tidak muncul (K3: tidak terhubung ke Billing).
+
 ## 11. Gangguan jaringan (pemantau Billing)
 
 **File kunci:** `Services/PantauJaringan`, `Console/Commands/PantauJaringanCommand` (`fsm:pantau-jaringan`), `GangguanController`, `BillingClient::routerJaringan / layananOffline`.
@@ -702,7 +717,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2).
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3).
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.
@@ -739,5 +754,5 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). Akses laporan di portal teknisi juga dibatasi sejak C1 (lihat §6.1).
 3. **Folder `app/Http/Controllers/backup/`** berisi salinan controller lama; tidak di-route, aman dihapus (riwayat ada di git).
 4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat.
-5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO, akses laporan teknisi, deteksi WO di tiket. Modul lain menyusul.
+5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO, akses laporan teknisi, deteksi WO di tiket, riwayat pelanggan. Modul lain menyusul.
 6. Rencana belum dibuat: pelacakan teknisi di peta, aplikasi mobile, GIS jaringan, QC, inventaris teknisi (RANCANGAN §4.3–§4.7, §11.2–§11.3), dan menautkan laporan ke work order (RANCANGAN §12.6).

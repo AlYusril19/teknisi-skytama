@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Billing\BillingClient;
 use App\Services\Billing\BillingTidakTersedia;
+use App\Services\RiwayatPelanggan;
 use App\Services\WoAktifPelanggan;
 use Illuminate\Http\Request;
 
@@ -107,10 +108,16 @@ class PelangganBillingController extends Controller
             $galat = $e->getMessage();
         }
 
+        // C3: riwayat dari data lokal. Billing mati → pakai id/kode dari URL saja (angka = id Billing).
+        $riwayat = $data
+            ? RiwayatPelanggan::untuk($data['id'] ?? null, $data['customer_code'] ?? null, $data['village'] ?? null)
+            : RiwayatPelanggan::untuk(ctype_digit($pelanggan) ? (int) $pelanggan : null, ctype_digit($pelanggan) ? null : $pelanggan);
+
         return view('admin.fsm.pelanggan_show', [
             'p' => $data,
             'kode' => $pelanggan,
             'galat' => $galat,
+            'riwayat' => $riwayat,
         ]);
     }
 }

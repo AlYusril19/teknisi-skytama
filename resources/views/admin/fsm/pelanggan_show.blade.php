@@ -14,7 +14,16 @@
     <div class="alert alert-danger"><i class="bx bx-error-circle me-1"></i>{{ $galat }}</div>
 @endif
 
+{{-- C3: tab Data Billing (tidak berubah) + tab Riwayat dari data lokal. Billing mati: hanya Riwayat. --}}
+<ul class="nav nav-tabs mb-3" role="tablist">
+    @if ($p)
+        <li class="nav-item"><button type="button" class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabBilling" role="tab">Data Billing</button></li>
+    @endif
+    <li class="nav-item"><button type="button" class="nav-link {{ $p ? '' : 'active' }}" data-bs-toggle="tab" data-bs-target="#tabRiwayat" role="tab" id="tombolRiwayat">Riwayat <span class="badge bg-label-primary">{{ $riwayat->count() }}</span></button></li>
+</ul>
+<div class="tab-content p-0 bg-transparent shadow-none">
 @if ($p)
+<div class="tab-pane fade show active" id="tabBilling" role="tabpanel">
 <div class="row g-4">
     <div class="col-lg-6">
         <div class="card h-100">
@@ -77,10 +86,15 @@
                 </table>
             </div>
             <div class="card-body small text-muted">
-                Riwayat pekerjaan, data teknis, dan perangkat pelanggan ini akan tampil di sini setelah modul Work Order (Fase 1–2) aktif.
+                Riwayat tiket, work order, laporan kerja, dan gangguan pelanggan ini ada di tab <strong>Riwayat</strong>.
             </div>
         </div>
     </div>
 </div>
+</div>
 @endif
+<div class="tab-pane fade {{ $p ? '' : 'show active' }}" id="tabRiwayat" role="tabpanel">
+    @include('admin.fsm.partials.riwayat_pelanggan', ['riwayat' => $riwayat])
+</div>
+</div>
 @endsection
