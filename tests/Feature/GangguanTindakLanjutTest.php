@@ -15,24 +15,30 @@ use Tests\TestCase;
 /**
  * Revisi C6 (gangguan jaringan):
  *  - "bukan gangguan" yang masih down bisa ditindaklanjuti jadi tiket / WO, KPI tanggap pertama tidak berubah;
- *  - data router Billing yang tertinggal (pemantauan Billing berhenti) tidak dicatat sebagai router down;
- *  - jam router dari Billing (UTC) disimpan dalam WIB.
+ *  - gangguan diambil dari API monitoring Billing (Billing yang menilai down / sejak kapan), web teknisi tidak menilai sendiri;
+ *  - data monitoring Billing basi: tidak ada yang dicatat / ditutup; jam dari Billing (UTC) disimpan dalam WIB.
  */
 class GangguanTindakLanjutTest extends TestCase
 {
     use RefreshDatabase;
 
-    private array $router = [];
+    /** isi summary monitoring Billing */
+    private array $ringkas = ['stale' => false, 'last_checked_at' => null, 'outages' => []];
 
-    private array $offline = [];
+    /** client per state monitoring Billing */
+    private array $klien = ['down' => [], 'not_monitored' => []];
 
     protected function setUp(): void
     {
         parent::setUp();
         Carbon::setTestNow(Carbon::parse('2026-12-05 17:30:00', 'Asia/Jakarta'));
         $this->palsukanApi([
-            'network/routers' => fn () => Http::response(['data' => $this->router]),
-            'network/mappings' => fn () => Http::response(['data' => $this->offline, 'meta' => ['last_page' => 1]]),
+            'network/monitoring/summary' => fn () => Http::response(['data' => $this->ringkas]),
+            'network/monitoring/clients' => function ($req) {
+                parse_str((string) parse_url($req->url(), PHP_URL_QUERY), $q);
+
+                return Http::response(['data' => $this->klien[$q['state'] ?? 'down'] ?? [], 'meta' => ['last_page' => 1, 'stale' => $this->ringkas['stale']]]);
+            },
         ]);
     }
 
@@ -48,6 +54,13 @@ class GangguanTindakLanjutTest extends TestCase
         return Carbon::parse($wib, 'Asia/Jakarta')->utc()->format('Y-m-d\TH:i:s.u\Z');
     }
 
+    private function klien(int $sid, string $kode, string $state = 'down', ?string $sejak = '17:10', int $router = 1): array
+    {
+        return ['service_id' => $sid, 'service_number' => 'SVC' . $sid, 'customer' => ['id' => $sid, 'code' => $kode, 'name' => 'Pelanggan ' . $sid, 'alias' => null],
+            'village' => 'Dlimas', 'router' => ['id' => $router, 'name' => 'Home'], 'pppoe_username' => 'ppp-' . $sid, 'state' => $state,
+            'last_seen_at' => null, 'down_since' => $sejak ? $this->utc($sejak) : null, 'down_minutes' => 20];
+    }
+
     private function gangguanPelanggan(array $isi = []): GangguanJaringan
     {
         return GangguanJaringan::create($isi + [
@@ -56,55 +69,86 @@ class GangguanTindakLanjutTest extends TestCase
         ]);
     }
 
-    public function test_kondisi_router(): void
+    public function test_pelanggan_down_diambil_dari_billing_dengan_jam_down_billing(): void
     {
-        $batas = now()->subMinutes(15);
-        $r = fn (array $isi) => $isi + ['id' => 1, 'nama' => 'Home', 'aktif' => true];
-
-        $this->assertSame('ok', PantauJaringan::kondisiRouter($r(['last_seen_at' => $this->utc('17:28'), 'last_status' => 'online', 'last_checked_at' => $this->utc('17:28')]), $batas));
-        $this->assertSame('mati', PantauJaringan::kondisiRouter($r(['last_seen_at' => $this->utc('16:36'), 'last_status' => 'offline', 'last_checked_at' => $this->utc('17:28')]), $batas));
-        $this->assertSame('tertinggal', PantauJaringan::kondisiRouter($r(['last_seen_at' => $this->utc('16:36'), 'last_status' => 'online', 'last_checked_at' => $this->utc('16:36')]), $batas));
-        // Billing terakhir tahu router offline lalu pemantauannya berhenti: tetap dianggap mati
-        $this->assertSame('mati', PantauJaringan::kondisiRouter($r(['last_seen_at' => $this->utc('16:00'), 'last_status' => 'offline', 'last_checked_at' => $this->utc('16:30')]), $batas));
-        // API Billing lama tanpa last_checked_at: perilaku lama
-        $this->assertSame('mati', PantauJaringan::kondisiRouter($r(['last_seen_at' => $this->utc('16:36'), 'last_status' => 'online']), $batas));
-        $this->assertSame('ok', PantauJaringan::kondisiRouter($r(['aktif' => false, 'last_seen_at' => null]), $batas));
-    }
-
-    public function test_billing_tertinggal_tidak_dicatat_router_down_dan_pelanggan_ditahan(): void
-    {
-        $g = $this->gangguanPelanggan();
-        $this->router = [['id' => 1, 'name' => 'Home', 'is_active' => true, 'last_status' => 'online',
-            'last_seen_at' => $this->utc('16:36:07'), 'last_checked_at' => $this->utc('16:36:07')]];
-        $this->offline = []; // data Billing basi: pelanggan tampak "online" padahal belum diperiksa ulang
+        $this->klien['down'] = [$this->klien(21, 'cus000021', 'down', '17:12:30')];
+        $lama = $this->gangguanPelanggan(); // tidak lagi down di Billing
 
         $hasil = PantauJaringan::jalankan();
 
         $this->assertNull($hasil['error']);
-        $this->assertSame(0, GangguanJaringan::where('jenis', 'router')->count(), 'bukan gangguan router');
-        $this->assertSame('down', $g->fresh()->status, 'status pelanggan ditahan, tidak dianggap pulih');
-        $this->assertSame('Home', Cache::get(PantauJaringan::KUNCI_TERTINGGAL)[0]['nama']);
-
-        $this->masuk(1, 'superadmin')->get('/gangguan')->assertOk()->assertSee('Data Billing belum diperbarui');
+        $this->assertSame([1, 1], [$hasil['baru'], $hasil['pulih']]);
+        $g = GangguanJaringan::where('billing_service_id', 21)->sole();
+        $this->assertSame('CUS000021', $g->customer_code);
+        $this->assertSame('2026-12-05 17:12:30', $g->getRawOriginal('down_at'), 'jam down dari Billing (WIB), bukan jam diperiksa');
+        $this->assertSame('pulih', $lama->fresh()->status);
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'network/routers') || str_contains($r->url(), 'network/mappings'));
     }
 
-    public function test_router_benar_mati_dicatat_dengan_jam_wib(): void
+    public function test_billing_basi_tidak_mengubah_apa_pun(): void
     {
-        $this->router = [['id' => 1, 'name' => 'Home', 'is_active' => true, 'last_status' => 'offline',
-            'last_seen_at' => $this->utc('16:36:07'), 'last_checked_at' => $this->utc('17:28:00')]];
+        $g = $this->gangguanPelanggan();
+        $this->ringkas = ['stale' => true, 'last_checked_at' => $this->utc('16:36:07'), 'outages' => []];
+
+        $hasil = PantauJaringan::jalankan();
+
+        $this->assertNull($hasil['error']);
+        $this->assertTrue($hasil['basi']);
+        $this->assertSame('down', $g->fresh()->status, 'status pelanggan ditahan, tidak dianggap pulih');
+        $this->assertSame(1, GangguanJaringan::count());
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), 'network/monitoring/clients'));
+
+        $this->masuk(1, 'superadmin')->get('/gangguan')->assertOk()->assertSee('Data monitoring Billing belum diperbarui')->assertSee('05-12 16:36');
+    }
+
+    public function test_router_down_dari_billing_dan_pelanggannya_ditahan(): void
+    {
+        $g = $this->gangguanPelanggan();
+        $this->ringkas['outages'] = [
+            ['id' => 5, 'kind' => 'router', 'status' => 'open', 'label' => 'Home', 'router_id' => 1, 'started_at' => $this->utc('16:36:07')],
+            ['id' => 6, 'kind' => 'area', 'status' => 'open', 'label' => 'Dlimas', 'group_type' => 'village', 'group_key' => 'dlimas', 'started_at' => $this->utc('16:40'), 'details' => []],
+        ];
 
         PantauJaringan::jalankan();
 
         $r = GangguanJaringan::where('jenis', 'router')->sole();
         $this->assertSame('down', $r->status);
-        $this->assertSame('2026-12-05 16:36:07', $r->getRawOriginal('down_at'), 'jam WIB, bukan jam UTC (09:36)');
-        $this->assertSame([], Cache::get(PantauJaringan::KUNCI_TERTINGGAL));
+        $this->assertSame('2026-12-05 16:36:07', $r->getRawOriginal('down_at'), 'jam WIB dari started_at Billing');
+        $this->assertSame('down', $g->fresh()->status, 'pelanggan di router yang down tidak ditutup');
+        Cache::forever('fsm:pantau:terakhir', now()->toIso8601String());
+        $this->masuk(1, 'superadmin')->get('/gangguan')->assertOk()->assertSee('Dugaan gangguan massal menurut Billing')->assertSee('Desa Dlimas');
 
-        // Billing pulih lagi: gangguan router ditutup seperti dulu
-        $this->router[0] = ['last_status' => 'online', 'last_seen_at' => $this->utc('17:29'), 'last_checked_at' => $this->utc('17:29')] + $this->router[0];
+        // gangguan router di Billing selesai: router pulih, pelanggan yang tidak lagi down ikut pulih
+        $this->ringkas['outages'] = [];
         Cache::forget('fsm:pantau:jalan');
         PantauJaringan::jalankan();
         $this->assertSame('pulih', $r->fresh()->status);
+        $this->assertSame('pulih', $g->fresh()->status);
+    }
+
+    public function test_pelanggan_yang_tidak_dipantau_billing_bukan_pulih(): void
+    {
+        $g = $this->gangguanPelanggan();
+        $this->klien['not_monitored'] = [$this->klien(11, 'CUS000002', 'not_monitored', null)];
+
+        $hasil = PantauJaringan::jalankan();
+
+        $this->assertSame([0, 1], [$hasil['pulih'], $hasil['tidak_dipantau']]);
+        $g->refresh();
+        $this->assertSame('berakhir', $g->status);
+        $this->assertSame('dikecualikan', $g->tindakan);
+        $this->assertSame(PantauJaringan::CATATAN_TIDAK_DIPANTAU, $g->tindakan_catatan);
+    }
+
+    public function test_billing_tanpa_api_monitoring_tidak_mengubah_apa_pun(): void
+    {
+        $g = $this->gangguanPelanggan();
+        $this->palsukanApi(['network/monitoring/summary' => Http::response(['message' => 'Not Found'], 404)]);
+
+        $hasil = PantauJaringan::jalankan();
+
+        $this->assertNotNull($hasil['error']);
+        $this->assertSame('down', $g->fresh()->status);
     }
 
     public function test_bukan_gangguan_yang_masih_down_bisa_dibuatkan_tiket(): void

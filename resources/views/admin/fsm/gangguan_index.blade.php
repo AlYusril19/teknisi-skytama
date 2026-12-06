@@ -4,7 +4,7 @@
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <div>
         <h4 class="fw-bold mb-1">Gangguan Jaringan</h4>
-        <p class="text-muted mb-0">Pelanggan / router yang offline menurut MikroTik (dibaca dari Billing).
+        <p class="text-muted mb-0">Pelanggan / router yang down menurut monitoring Billing (jam down dari Billing).
             Diperiksa terakhir {{ $terakhir ? $terakhir->diffForHumans() . ' (' . $terakhir->format('H:i') . ')' : 'belum pernah' }}.</p>
     </div>
     <form method="POST" action="{{ route('gangguan.periksa') }}">
@@ -13,14 +13,23 @@
     </form>
 </div>
 
-@php $tertinggal = \Illuminate\Support\Facades\Cache::get(\App\Services\PantauJaringan::KUNCI_TERTINGGAL, []); @endphp
-@if (! empty($tertinggal))
-    {{-- revisi C6: pemantauan Billing berhenti ≠ router mati --}}
+@php $billingMon = \Illuminate\Support\Facades\Cache::get(\App\Services\PantauJaringan::KUNCI_BILLING, []); @endphp
+@if (! empty($billingMon['stale']))
     <div class="alert alert-warning small" data-billing-tertinggal>
-        <i class="bx bx-error"></i> <strong>Data Billing belum diperbarui</strong> untuk router
-        @foreach ($tertinggal as $t){{ $loop->first ? '' : ', ' }}<strong>{{ $t['nama'] }}</strong> (terakhir {{ $t['last_seen_at'] ? \Carbon\Carbon::parse($t['last_seen_at'])->format('d-m H:i') : '-' }})@endforeach.
-        Pemantauan router di Billing (jadwal <code>network:health</code>) sepertinya berhenti, jadi router <strong>tidak</strong> dicatat sebagai gangguan
-        dan status pelanggannya ditahan sampai Billing memperbarui datanya. Periksa scheduler Billing.
+        <i class="bx bx-error"></i> <strong>Data monitoring Billing belum diperbarui</strong>
+        (terakhir diperiksa Billing {{ ! empty($billingMon['last_checked_at']) ? \Carbon\Carbon::parse($billingMon['last_checked_at'])->format('d-m H:i') : '-' }}).
+        Pemantauan router di Billing (jadwal <code>network:health</code>) sepertinya berhenti, jadi tidak ada gangguan yang dicatat / ditutup
+        sampai Billing memperbarui datanya. Periksa scheduler Billing.
+    </div>
+@endif
+@if (! empty($billingMon['area']))
+    <div class="alert alert-danger small" data-billing-area>
+        <i class="bx bx-broadcast"></i> <strong>Dugaan gangguan massal menurut Billing:</strong>
+        @php
+            $areaTeks = collect($billingMon['area'])->map(fn ($a) => (($a['jenis'] ?? '') === 'village' ? 'Desa ' : (($a['jenis'] ?? '') === 'router' ? 'Router ' : '')) . $a['label']
+                . (! empty($a['sejak']) ? ' (sejak ' . \Carbon\Carbon::parse($a['sejak'])->format('d-m H:i') . ')' : ''));
+        @endphp
+        {{ $areaTeks->implode(', ') }}.
     </div>
 @endif
 
@@ -74,6 +83,7 @@
                             <td class="small">{{ $g->lamaDown() }}</td>
                             <td>
                                 @if ($g->status === 'down')<span class="badge bg-label-danger">down</span>
+                                @elseif ($g->status === 'berakhir' && $g->tindakan_catatan === \App\Services\PantauJaringan::CATATAN_TIDAK_DIPANTAU)<span class="badge bg-label-secondary" title="{{ \App\Services\PantauJaringan::CATATAN_TIDAK_DIPANTAU }}">tidak dipantau Billing {{ $g->up_at?->format('d-m H:i') }}</span>
                                 @elseif ($g->status === 'berakhir')<span class="badge bg-label-secondary" title="pengecualian berakhir, dicatat ulang sebagai gangguan baru">dicatat ulang {{ $g->up_at?->format('d-m H:i') }}</span>
                                 @else<span class="badge bg-label-success">pulih {{ $g->up_at?->format('d-m H:i') }}</span>@endif
                             </td>

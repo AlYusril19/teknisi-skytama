@@ -556,30 +556,38 @@ Halaman `/beranda-kerja` (`BerandaKerjaController` → `App\Services\AntreanKerj
 
 ## 11. Gangguan jaringan (pemantau Billing)
 
-**File kunci:** `Services/PantauJaringan`, `Console/Commands/PantauJaringanCommand` (`fsm:pantau-jaringan`), `GangguanController`, `BillingClient::routerJaringan / layananOffline`.
+**File kunci:** `Services/PantauJaringan`, `Console/Commands/PantauJaringanCommand` (`fsm:pantau-jaringan`), `GangguanController`, `BillingClient::ringkasanMonitoring / klienMonitoring` (API monitoring Billing), `layananOffline` (hanya bila ada aturan profile/paket).
 **Tabel:** `gangguan_jaringan`, `gangguan_pengecualian`.
 
 ### 11.1 Siklus pemantauan (tiap 5 menit, butuh cron)
 
 ```mermaid
 flowchart TD
-    S[schedule:run → fsm:pantau-jaringan] --> R[Baca router & layanan offline dari Billing]
-    R --> T{Router tidak terlihat<br/>> kpi_pantau_router_menit?}
-    T -- ya --> TR[Catat 1 gangguan router;<br/>pelanggan di router itu tidak dibuat/ditutup]
-    T -- tidak --> K{Pelanggan dikecualikan?<br/>suspend/terisolir, profile, paket,<br/>pengecualian aktif}
+    S[schedule:run → fsm:pantau-jaringan] --> M[GET Billing network/monitoring/summary]
+    M --> ST{stale?<br/>pemantauan Billing berhenti}
+    ST -- ya --> X[Tidak ada yang dibuat / ditutup;<br/>peringatan di halaman Gangguan]
+    ST -- tidak --> C[GET network/monitoring/clients<br/>state=down & not_monitored]
+    C --> R[Gangguan router = outage router terbuka di Billing;<br/>pelanggan di router itu ditahan]
+    C --> K{Pelanggan dikecualikan?<br/>profile, paket, pengecualian aktif}
     K -- ya --> KX[Tidak dibuat; gangguan lama belum ditindak<br/>→ tindakan 'dikecualikan' (tanpa KPI)]
-    K -- tidak --> N[Baru offline → down_at; kembali online → up_at]
+    K -- tidak --> N[Client down di Billing → down_at = down_since Billing;<br/>tidak lagi down → pulih]
     N --> TG[Telegram ke operator piket yang sedang shift<br/>1 pesan per putaran]
     N --> UI[Menu Gangguan Jaringan + badge]
 ```
 
-- Billing tidak menyimpan "sejak kapan offline", jadi web ini mencatat `down_at`/`up_at` sendiri.
-- **Kondisi router (`PantauJaringan::kondisiRouter`, revisi C6 Beta 1.9.8.2).** Billing memperbarui `last_seen_at` router hanya saat jadwal `network:health`-nya berjalan (tiap 5 menit). Jadi `last_seen_at` yang lama belum tentu router mati:
-  - `ok`: terlihat dalam batas `kpi_pantau_router_menit`.
-  - `mati`: `last_seen_at` lama dan Billing sudah mencoba tetapi gagal (`last_status = offline`), atau API Billing lama tanpa `last_checked_at` → dicatat gangguan router (perilaku lama).
-  - `tertinggal`: `last_seen_at` **dan** `last_checked_at` sama-sama lama, status terakhir bukan offline → **pemantauan Billing berhenti**, bukan router mati. Tidak ada gangguan router; pelanggan di router itu ditahan (tidak dibuat/ditutup); halaman Gangguan menampilkan peringatan "Data Billing belum diperbarui" (cache `fsm:pantau:tertinggal`).
-- Jam dari Billing dikirim dalam UTC (`…Z`); `down_at` router kini dikonversi ke `app.timezone` (WIB) sebelum disimpan. Sebelum revisi ini `down_at` gangguan router tersimpan 7 jam lebih awal (data lama tidak diubah).
-- Dari halaman admin bisa dijalankan manual: tombol **Periksa** (`periksa`) → `PantauJaringan::jalankanBilaPerlu()`.
+- **Billing yang menilai, web teknisi hanya menyalin** (keputusan owner, Beta 1.9.8.5). Monitoring jaringan dijalankan Billing (`network:health`: cek router MikroTik, masa tenggang client `NETWORK_CLIENT_DOWN_GRACE_MINUTES`, router tidak merespons, dugaan gangguan massal per desa/router). Web teknisi tidak lagi menilai sendiri dari `network/routers` + `network/mappings`; tabel `gangguan_jaringan` tetap ada untuk tindakan operator dan KPI.
+- **Endpoint yang dipakai** (hak `network.monitoring.view` atau `network.view`, X-API-Key bawaan sudah cukup):
+  - `GET network/monitoring/summary` → `stale`, `last_checked_at`, `outages` (gangguan `router` & `area` yang masih terbuka).
+  - `GET network/monitoring/clients?state=down` → client down + `down_since`; `state=not_monitored` → suspend / isolir / pelanggan arsip / secret disabled.
+- **Aturan salin:**
+  - Router: satu gangguan per outage router terbuka di Billing, `down_at` = `started_at`. Outage selesai di Billing → pulih.
+  - Pelanggan: `down_at` = `down_since` Billing (bukan jam diperiksa). Tidak lagi down → pulih, **kecuali** routernya masih down di Billing (ditahan) atau layanannya kini `not_monitored` → status `berakhir`, tindakan `dikecualikan` (bila belum ditindak) dengan catatan `PantauJaringan::CATATAN_TIDAK_DIPANTAU`, tidak dinilai KPI.
+  - `stale = true` → tidak ada yang dibuat / ditutup; halaman Gangguan menampilkan "Data monitoring Billing belum diperbarui".
+  - Outage `area` (dugaan gangguan massal) ditampilkan sebagai banner merah di halaman Gangguan (cache `fsm:pantau:billing`), tidak dibuat baris gangguan.
+  - Billing belum punya API monitoring (404) / mati → error, tidak ada yang diubah. **Billing harus dideploy lebih dulu.**
+- `kpi_pantau_router_menit` tidak dipakai lagi (Billing yang menentukan router down). `kpi_pantau_kecuali_suspend` praktis tidak berpengaruh karena Billing tidak memantau layanan suspend/isolir.
+- Jam dari Billing dikirim dalam UTC (`…Z`) dan dikonversi ke `app.timezone` (WIB) sebelum disimpan. Sebelum revisi C6 (1.9.8.2) `down_at` gangguan router tersimpan 7 jam lebih awal (data lama tidak diubah).
+- Dari halaman admin bisa dijalankan manual: tombol **Periksa sekarang** (`periksa`) → `PantauJaringan::jalankan()`; membuka halaman memanggil `jalankanBilaPerlu()` bila putaran terakhir > 5 menit.
 
 ### 11.2 Tindakan operator (`PantauJaringan::tindak`)
 

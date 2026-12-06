@@ -16,8 +16,9 @@ use Illuminate\Support\Facades\Log;
  *  - GET /api/v1/customers/{id | customer_code}              detail + services[] (paket, status layanan)
  *  - GET /api/v1/collection/villages                         daftar desa + jumlah pelanggan
  *  - GET /api/v1/customer-ratings?customer_codes=|village=   rating semu 1–10 (prioritas gangguan)
- *  - GET /api/v1/network/routers                            router MikroTik (last_seen_at, last_status)
  *  - GET /api/v1/network/mappings?state=offline              layanan PPPoE yang sedang offline (dipoll Billing tiap 5 menit)
+ *  - GET /api/v1/network/monitoring/summary|clients          hasil monitoring Billing: router & area down (outages), client down
+ *                                                            beserta sejak kapan, data basi (stale). Dipakai pemantau gangguan.
  * Autentikasi server-ke-server: header X-API-Key (hak baca default Billing sudah cukup).
  * Web teknisi TIDAK menulis apa pun ke Billing.
  */
@@ -155,24 +156,68 @@ class BillingClient
     }
 
     /**
-     * Router MikroTik di Billing (tanpa cache: dipakai pemantau gangguan).
+     * Ringkasan monitoring Billing: data basi (stale), kapan terakhir diperiksa, dan gangguan router / area yang masih terbuka.
+     * Billing yang memutuskan router / pelanggan down (masa tenggang, router tidak merespons); web teknisi hanya menyalin.
      *
-     * @return array<int, array{id:int, nama:string, aktif:bool, last_seen_at:?string, last_status:?string}>
+     * @return array{stale: bool, last_checked_at: ?string, router: array<int, array{id:int, nama:string, sejak:?string}>,
+     *     area: array<int, array{label:string, jenis:?string, sejak:?string, detail:array}>}
      *
      * @throws BillingTidakTersedia
      */
-    public function routerJaringan(): array
+    public function ringkasanMonitoring(): array
     {
-        $json = $this->get('network/routers');
+        $d = $this->get('network/monitoring/summary')['data'] ?? null;
+        if (! is_array($d)) {
+            throw new BillingTidakTersedia('Jawaban monitoring Billing tidak dikenali.');
+        }
+        $outages = collect($d['outages'] ?? []);
 
-        return collect($json['data'] ?? [])->map(fn ($r) => [
-            'id' => (int) ($r['id'] ?? 0),
-            'nama' => (string) ($r['name'] ?? ('Router #' . ($r['id'] ?? '?'))),
-            'aktif' => (bool) ($r['is_active'] ?? true),
-            'last_seen_at' => $r['last_seen_at'] ?? null,
-            'last_status' => $r['last_status'] ?? null,
-            'last_checked_at' => $r['last_checked_at'] ?? null, // kapan Billing terakhir mencoba menghubungi router
-        ])->filter(fn ($r) => $r['id'] > 0)->values()->all();
+        return [
+            'stale' => (bool) ($d['stale'] ?? false),
+            'last_checked_at' => $d['last_checked_at'] ?? null,
+            'router' => $outages->where('kind', 'router')->filter(fn ($e) => ! empty($e['router_id']))->map(fn ($e) => [
+                'id' => (int) $e['router_id'], 'nama' => (string) ($e['label'] ?? ('Router #' . $e['router_id'])), 'sejak' => $e['started_at'] ?? null,
+            ])->keyBy('id')->all(),
+            'area' => $outages->where('kind', 'area')->map(fn ($e) => [
+                'label' => (string) ($e['label'] ?? $e['group_key'] ?? '-'), 'jenis' => $e['group_type'] ?? null,
+                'sejak' => $e['started_at'] ?? null, 'detail' => (array) ($e['details'] ?? []),
+            ])->values()->all(),
+        ];
+    }
+
+    /**
+     * Client PPPoE menurut monitoring Billing dengan state tertentu (down = terputus melewati masa tenggang;
+     * not_monitored = suspend / isolir / pelanggan arsip / secret disabled).
+     *
+     * @return array<int, array{service_id:int, kode:?string, nama:?string, router_id:?int, router_nama:?string, pppoe:?string, sejak:?string}>
+     *
+     * @throws BillingTidakTersedia
+     */
+    public function klienMonitoring(string $state = 'down', int $maksHalaman = 50): array
+    {
+        $hasil = [];
+        for ($hal = 1; $hal <= $maksHalaman; $hal++) {
+            $json = $this->get('network/monitoring/clients', ['state' => $state, 'per_page' => 500, 'page' => $hal]);
+            foreach ($json['data'] ?? [] as $c) {
+                if (empty($c['service_id'])) {
+                    continue;
+                }
+                $hasil[] = [
+                    'service_id' => (int) $c['service_id'],
+                    'kode' => $c['customer']['code'] ?? null,
+                    'nama' => $c['customer']['name'] ?? null,
+                    'router_id' => isset($c['router']['id']) ? (int) $c['router']['id'] : null,
+                    'router_nama' => $c['router']['name'] ?? null,
+                    'pppoe' => $c['pppoe_username'] ?? null,
+                    'sejak' => $c['down_since'] ?? null,
+                ];
+            }
+            if ($hal >= (int) ($json['meta']['last_page'] ?? 1)) {
+                break;
+            }
+        }
+
+        return $hasil;
     }
 
     /**

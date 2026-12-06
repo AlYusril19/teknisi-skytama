@@ -116,7 +116,12 @@ class GangguanController extends Controller
             return back()->with('error', $r['error']);
         }
 
-        return back()->with('success', "Diperiksa: {$r['baru']} baru down, {$r['pulih']} pulih" . ($r['router_down'] ? ", {$r['router_down']} router tidak terpantau" : '')
+        if (! empty($r['basi'])) {
+            return back()->with('error', 'Data monitoring Billing belum diperbarui (pemantauan Billing berhenti). Tidak ada gangguan yang dicatat / ditutup.');
+        }
+
+        return back()->with('success', "Diambil dari Billing: {$r['baru']} baru down, {$r['pulih']} pulih" . ($r['router_down'] ? ", {$r['router_down']} router down" : '')
+            . (! empty($r['tidak_dipantau']) ? ", {$r['tidak_dipantau']} tidak dipantau Billing lagi (suspend / isolir)" : '')
             . (! empty($r['dilewati']) ? ", {$r['dilewati']} offline dikecualikan (suspend / profile / paket / pengecualian)" : '')
             . (! empty($r['berakhir']) ? ", {$r['berakhir']} pengecualian berakhir (dicatat ulang)" : '') . '.');
     }

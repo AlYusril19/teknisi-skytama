@@ -20,13 +20,13 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * Pemantau gangguan jaringan dari API Billing (status PPPoE MikroTik).
+ * Pemantau gangguan jaringan: menyalin hasil monitoring Billing (API network/monitoring) ke daftar gangguan.
  *
- * Billing memperbarui status online tiap 5 menit tetapi tidak menyimpan "sejak kapan offline",
- * jadi web teknisi mencatatnya sendiri: down_at = pertama terlihat offline, up_at = pertama terlihat online lagi.
- * Bila router tidak terpantau (last_seen_at lama), status pelanggan di router itu dianggap tidak pasti:
- * tidak dibuat baru dan tidak ditutup, cukup dicatat satu gangguan router.
- * Web teknisi hanya MEMBACA Billing.
+ * Billing (jadwal network:health) yang memeriksa router MikroTik, menentukan client down setelah masa tenggang,
+ * sejak kapan down, router yang tidak merespons, dan dugaan gangguan massal. Web teknisi TIDAK menilai sendiri:
+ * down_at = down_since / started_at dari Billing, pulih = tidak lagi down di Billing. Bila data Billing basi (stale),
+ * tidak ada yang dibuat / ditutup. Pelanggan di router yang down tidak ditutup sampai routernya pulih.
+ * Web teknisi hanya MEMBACA Billing; daftar gangguan di sini dipakai untuk tindakan operator dan KPI.
  *
  * Tahap 5: pelanggan yang dikecualikan (layanan suspend / terisolir, profile / paket tertentu, pengecualian di muka
  * "sengaja dimatikan / tidak di rumah s/d tanggal") tidak dibuatkan gangguan baru; gangguan terbuka yang belum ditindak
@@ -37,30 +37,11 @@ class PantauJaringan
 {
     private const KUNCI_TERAKHIR = 'fsm:pantau:terakhir';
 
-    /** Router yang data Billing-nya tertinggal (pemantauan Billing berhenti), untuk peringatan di halaman Gangguan. */
-    public const KUNCI_TERTINGGAL = 'fsm:pantau:tertinggal';
+    /** Keadaan monitoring Billing terakhir (data basi, dugaan gangguan massal per desa / router) untuk halaman Gangguan. */
+    public const KUNCI_BILLING = 'fsm:pantau:billing';
 
-    /**
-     * Kondisi router dari data Billing:
-     *  - 'ok'         : terlihat online dalam batas waktu.
-     *  - 'mati'       : Billing sudah mencoba menghubungi router dan gagal (last_status offline), atau API Billing lama
-     *                   yang belum mengirim last_checked_at → dicatat sebagai gangguan router (perilaku lama).
-     *  - 'tertinggal' : last_seen_at lama TETAPI Billing juga belum memeriksa lagi (last_checked_at sama lamanya) dan status
-     *                   terakhirnya bukan offline → pemantauan Billing yang berhenti, bukan router mati. Status pelanggan
-     *                   di router itu ditahan (tidak dibuat / ditutup), tanpa gangguan router.
-     */
-    public static function kondisiRouter(array $r, Carbon $batas): string
-    {
-        $basi = fn ($t) => ! $t || Carbon::parse($t)->lt($batas);
-        if (! ($r['aktif'] ?? true) || ! $basi($r['last_seen_at'] ?? null)) {
-            return 'ok';
-        }
-        if (($r['last_status'] ?? null) !== 'offline' && ! empty($r['last_checked_at']) && $basi($r['last_checked_at'])) {
-            return 'tertinggal';
-        }
-
-        return 'mati';
-    }
+    /** Catatan gangguan terbuka yang ditutup karena Billing tidak memantau layanannya lagi (suspend / isolir / arsip). */
+    public const CATATAN_TIDAK_DIPANTAU = 'Tidak dipantau lagi oleh Billing (suspend / isolir / layanan nonaktif)';
 
     /** Waktu dari Billing (ISO UTC) ke zona waktu aplikasi, supaya tersimpan di DB sebagai jam WIB. */
     private static function waktuBilling(?string $t): ?Carbon
@@ -68,10 +49,16 @@ class PantauJaringan
         return $t ? Carbon::parse($t)->setTimezone(config('app.timezone')) : null;
     }
 
-    /** Jalankan satu putaran pemantauan. Dipanggil scheduler tiap 5 menit, atau tombol "Periksa sekarang". */
+    /**
+     * Satu putaran: salin hasil monitoring Billing (API network/monitoring) ke daftar gangguan, supaya operator bisa
+     * menindaknya (tiket / WO / sengaja / jadwal) dan KPI-nya dinilai. Billing yang memutuskan router / pelanggan down
+     * dan sejak kapan (masa tenggang, router tidak merespons); web teknisi tidak menilai sendiri.
+     * Dipanggil scheduler tiap 5 menit, atau tombol "Periksa sekarang".
+     */
     public static function jalankan(): array
     {
-        $ringkas = ['baru' => 0, 'pulih' => 0, 'router_down' => 0, 'router_pulih' => 0, 'dilewati' => 0, 'berakhir' => 0, 'error' => null];
+        $ringkas = ['baru' => 0, 'pulih' => 0, 'router_down' => 0, 'router_pulih' => 0, 'dilewati' => 0, 'berakhir' => 0, 'tidak_dipantau' => 0,
+            'basi' => false, 'error' => null];
         $billing = app(BillingClient::class);
         if (! $billing->siap()) {
             return ['error' => 'API Billing belum diatur.'] + $ringkas;
@@ -81,51 +68,68 @@ class PantauJaringan
             return ['error' => 'Pemantauan sedang berjalan.'] + $ringkas;
         }
         try {
-            $router = collect($billing->routerJaringan());
-            $offline = collect($billing->layananOffline());
+            $mon = $billing->ringkasanMonitoring();
+            $aturan = self::aturanKecuali();
+            $down = $tidakDipantau = [];
+            if (! $mon['stale']) {
+                $down = $billing->klienMonitoring('down');
+                $tidakDipantau = collect($billing->klienMonitoring('not_monitored'))->keyBy('service_id')->all();
+                if ($down && ($aturan['profile'] || $aturan['paket'])) {
+                    // aturan pengecualian profile / paket (Pengaturan KPI): datanya ada di pemetaan PPPoE Billing
+                    $info = collect($billing->layananOffline())->keyBy('service_id');
+                    $down = array_map(fn ($o) => $o + array_intersect_key($info->get($o['service_id'], []), array_flip(['profile', 'profile_asal', 'paket'])), $down);
+                }
+            }
         } catch (BillingTidakTersedia $e) {
             $kunci->release();
             Log::warning('Pemantau jaringan: ' . $e->getMessage());
 
-            return ['error' => $e->getMessage()] + $ringkas; // Billing mati: tidak ada yang diubah
+            return ['error' => $e->getMessage()] + $ringkas; // Billing mati / belum punya API monitoring: tidak ada yang diubah
         }
 
         try {
             $sekarang = now();
-            $batas = $sekarang->copy()->subMinutes(max(5, (int) PengaturanKpi::get('kpi_pantau_router_menit')));
-            $kondisi = $router->mapWithKeys(fn ($r) => [$r['id'] => self::kondisiRouter($r, $batas)]);
-            $mati = $router->filter(fn ($r) => $kondisi[$r['id']] === 'mati')->keyBy('id');
-            // router yang statusnya belum pasti (mati atau data Billing tertinggal): pelanggannya tidak dibuat / ditutup
-            $tidakPasti = $router->filter(fn ($r) => $kondisi[$r['id']] !== 'ok')->keyBy('id');
-            Cache::put(self::KUNCI_TERTINGGAL, $router->filter(fn ($r) => $kondisi[$r['id']] === 'tertinggal')
-                ->map(fn ($r) => ['nama' => $r['nama'], 'last_seen_at' => self::waktuBilling($r['last_seen_at'])?->toIso8601String()])->values()->all(), now()->addHour());
+            Cache::put(self::KUNCI_BILLING, [
+                'stale' => $mon['stale'],
+                'last_checked_at' => self::waktuBilling($mon['last_checked_at'])?->toIso8601String(),
+                'area' => array_map(fn ($a) => ['sejak' => self::waktuBilling($a['sejak'])?->toIso8601String()] + $a, $mon['area']),
+            ], now()->addHour());
+
+            if ($mon['stale']) {
+                // Data monitoring Billing basi (network:health berhenti): status belum pasti, tidak ada yang dibuat / ditutup.
+                $ringkas['basi'] = true;
+                Cache::forever(self::KUNCI_TERAKHIR, $sekarang->toIso8601String());
+
+                return $ringkas; // kunci dilepas di finally
+            }
+
+            $routerDown = collect($mon['router']);
             $notifRouter = [];
             $baruPerRouter = [];
-            $aturan = self::aturanKecuali();
 
-            DB::transaction(function () use ($router, $mati, $tidakPasti, $offline, $sekarang, $aturan, &$ringkas, &$notifRouter, &$baruPerRouter) {
-                // 1. gangguan router
+            DB::transaction(function () use ($routerDown, $down, $tidakDipantau, $sekarang, $aturan, &$ringkas, &$notifRouter, &$baruPerRouter) {
+                // 1. gangguan router: gangguan router terbuka di Billing
                 $bukaRouter = GangguanJaringan::where('jenis', 'router')->where('status', 'down')->get()->keyBy('router_id');
-                foreach ($mati as $id => $r) {
+                foreach ($routerDown as $id => $r) {
                     if ($g = $bukaRouter->pull($id)) {
                         $g->update(['terlihat_at' => $sekarang]);
                     } else {
                         $g = GangguanJaringan::create([
                             'jenis' => 'router', 'router_id' => $id, 'router_nama' => $r['nama'], 'nama' => $r['nama'],
-                            'down_at' => self::waktuBilling($r['last_seen_at']) ?? $sekarang,
+                            'down_at' => self::waktuBilling($r['sejak']) ?? $sekarang,
                             'terlihat_at' => $sekarang, 'status' => 'down',
                         ]);
                         $ringkas['router_down']++;
                         $notifRouter[] = $g;
                     }
                 }
-                foreach ($bukaRouter as $g) { // tidak lagi mati / sudah dinonaktifkan di Billing
+                foreach ($bukaRouter as $g) { // gangguan router di Billing sudah selesai
                     $g->update(['status' => 'pulih', 'up_at' => $sekarang]);
                     $ringkas['router_pulih']++;
                 }
 
-                // 2. gangguan pelanggan (router yang tidak terpantau dilewati)
-                $sekarangOff = $offline->reject(fn ($o) => $o['router_id'] && $tidakPasti->has($o['router_id']))->keyBy('service_id');
+                // 2. gangguan pelanggan: client "down" di Billing (pelanggan di router yang down berstatus "unknown", tidak ikut)
+                $sekarangOff = collect($down)->keyBy('service_id');
                 $buka = GangguanJaringan::where('jenis', 'pelanggan')->where('status', 'down')->get()->keyBy('billing_service_id');
                 foreach ($sekarangOff as $sid => $o) {
                     $kec = self::alasanKecuali($o, $aturan);
@@ -153,15 +157,23 @@ class PantauJaringan
                     $g = GangguanJaringan::create([
                         'jenis' => 'pelanggan', 'billing_service_id' => $sid, 'router_id' => $o['router_id'], 'router_nama' => $o['router_nama'],
                         'customer_code' => $o['kode'] ? strtoupper($o['kode']) : null, 'nama' => $o['nama'], 'pppoe' => $o['pppoe'],
-                        'down_at' => $sekarang, 'terlihat_at' => $sekarang, 'status' => 'down',
+                        'down_at' => self::waktuBilling($o['sejak']) ?? $sekarang, 'terlihat_at' => $sekarang, 'status' => 'down',
                     ]);
                     self::tautkanTiketTerbuka($g);
                     $ringkas['baru']++;
                     $baruPerRouter[$o['router_nama'] ?? '-'][] = $g;
                 }
                 foreach ($buka as $g) {
-                    if ($g->router_id && $tidakPasti->has($g->router_id)) {
-                        continue; // router tidak terpantau / data Billing tertinggal: status belum pasti
+                    if ($g->router_id && $routerDown->has($g->router_id)) {
+                        continue; // routernya down di Billing: status pelanggan belum pasti
+                    }
+                    if (isset($tidakDipantau[$g->billing_service_id])) {
+                        // suspend / isolir / pelanggan diarsip / secret disabled di Billing: bukan pulih, tidak dipantau lagi
+                        $g->update(['status' => 'berakhir', 'up_at' => $sekarang] + ($g->tindakan ? [] : [
+                            'tindakan' => 'dikecualikan', 'tindakan_at' => $sekarang, 'tindakan_oleh' => null, 'tindakan_catatan' => self::CATATAN_TIDAK_DIPANTAU,
+                        ]));
+                        $ringkas['tidak_dipantau']++;
+                        continue;
                     }
                     $g->update(['status' => 'pulih', 'up_at' => $sekarang]);
                     $ringkas['pulih']++;

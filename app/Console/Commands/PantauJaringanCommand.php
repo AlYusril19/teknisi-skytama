@@ -20,6 +20,11 @@ class PantauJaringanCommand extends Command
 
             return self::SUCCESS; // Billing mati bukan kegagalan jadwal
         }
+        if (! empty($r['basi'])) {
+            $this->warn('Data monitoring Billing basi: tidak ada yang diubah.');
+
+            return self::SUCCESS;
+        }
         $this->info("Baru down {$r['baru']}, pulih {$r['pulih']}, router down {$r['router_down']}, router pulih {$r['router_pulih']}.");
 
         return self::SUCCESS;
