@@ -318,7 +318,7 @@ Aturan (`KehadiranLaporan`):
 
 ```mermaid
 flowchart TD
-    A[Admin buka antrean pending] --> B[Pilih shift, opsi tagihan:<br/>diskon, transport, koreksi kendaraan]
+    A[Admin buka antrean pending] --> B[Opsi tagihan:<br/>diskon, transport, koreksi kendaraan<br/>jam normal per orang dari Jadwal Kerja]
     B --> P[Pratinjau live<br/>izin laporan.opsi_tagihan]
     B --> C{Accept}
     C --> D{PengaturanTagihan::mesinBaruAktif?}
@@ -339,6 +339,24 @@ flowchart TD
 - **Ubah tagihan setelah approve** (izin `tagihan.ubah`): `TagihanLaporanController`, hanya untuk laporan **mitra** (`customer_id` terisi) dan selama laporan belum masuk penagihan. "Bantu hitung diskon" selalu menghitung dari harga sebelum diskon (`data-asli`; baris tersimpan dengan "(x% Off)" dikembalikan dulu: jumlah × 100 / (100 − x)), jadi klik berulang tidak memotong lagi; isi 0 = kembali ke harga awal (revisi C6).
 - **Tagihan hanya untuk mitra (revisi C6, Beta 1.9.8.1):** di card approval tidak ada lagi ringkasan tagihan live maupun rincian rupiah perjalanan; nominal hanya lewat tombol **Tagihan** (izin `laporan.opsi_tagihan`). Laporan non-mitra tidak menampilkan tombol Tagihan maupun menu "Ubah tagihan", **tetapi centang Transport tetap ada** (Beta 1.9.8.3): penanda kegiatan di luar area; barisnya "Biaya Transport" dibaca filter **Kegiatan Keluar** di Riwayat Laporan (`filter=transport`), jadi jangan dihapus; `pratinjau` dan `tagihan-laporan.*` menolaknya. **Rumus tidak berubah:** Accept non-mitra tetap membuat baris tagihan seperti dulu (tidak ditampilkan). Centang **Mobil** dihapus (diganti kendaraan per orang); laporan lama tanpa kendaraan per orang dihitung tanpa opsi mobil.
 
+### 7.1a Jam normal per orang (`ShiftOrang`, keputusan owner 6 Des 2026, Beta 1.9.8.4)
+
+Pilihan shift di card approval **dihapus**. Rumus tagihan (mesin lama & baru) memakai jadwal shift masing-masing teknisi/helper (`JadwalKerja`, menu Jadwal Kerja) pada tanggal laporan:
+
+| Kondisi orang itu | Jam normal | Hasil |
+|---|---|---|
+| Mulai di dalam shift-nya | jam shift-nya | sama dengan rumus lama (setelah shift habis = lembur) |
+| Datang sebelum shift-nya | jam shift-nya | jam di dalam shift = kerja, jam di luar shift (sebelum & sesudah) = lembur (`ShiftOrang::pisah`) |
+| Mulai setelah shift-nya habis / tidak ada jam kerja hari itu | — | semua jam lembur |
+| Hari libur pribadi: isian libur/cuti/izin/sakit, atau hari kosong di **jadwal tetap mingguan** | — | semua jam lembur |
+| Hari Libur nasional pada hari kerja tetapnya | shift jadwal tetapnya | aturan hari libur lama (jam di dalam shift × 2) |
+| **Belum punya jadwal**, atau hanya punya isian per tanggal dan tanggal itu belum diisi | shift otomatis dari jam mulai laporan (`ShiftKerja::cocokUntuk`), jika tidak ada: jam normal bawaan | sama dengan sebelum revisi |
+
+- Tanggal tanpa isian pada orang **tanpa** jadwal tetap = "belum diatur", **bukan** libur. Form jadwal tetap menyimpan libur mingguan sebagai hari kosong, jadi hari kosong baru berarti libur bila orangnya punya jadwal tetap (`JadwalKerja::punyaPolaTetap`).
+- Card approval menampilkan kotak **Jam kerja tim** hanya untuk pengecualian: ⏰ bekerja di luar shift, 📅 masuk saat libur, ℹ️ jadwal belum diatur (memakai jam normal apa). Anggota yang bekerja di dalam shift tidak ditulis.
+- `laporan.shift_id` diisi shift pembuat laporan menurut jadwalnya (riwayat).
+- Tes: `ShiftPerOrangTest`.
+
 ### 7.2 Rumus (mesin baru, `KalkulatorTagihan`)
 
 Semua angka dari `PengaturanTagihan::DEFAULTS` (bisa diubah di menu *Pengaturan Tagihan*). Saklar `tagihan_baru_aktif` (default `0` = rumus lama tetap dipakai).
@@ -346,7 +364,7 @@ Semua angka dari `PengaturanTagihan::DEFAULTS` (bisa diubah di menu *Pengaturan 
 | Komponen | Aturan |
 |---|---|
 | Tarif / jam | Σ komponen gaji (`gaji_detail_default` per orang, fallback per role) ÷ `pembagi_jam` (208 = 26×8) |
-| Jam normal | `jam_normal_mulai`–`jam_normal_selesai` (06:00–17:00), atau jam masuk shift + `durasi_shift_jam` |
+| Jam normal | **Per orang dari Jadwal Kerja** (`ShiftOrang`, lihat §7.3). Tanpa jadwal: shift otomatis dari jam mulai laporan, atau `jam_normal_mulai`–`jam_normal_selesai` |
 | Lembur | Jam di luar jam normal, dibulatkan ke atas, pengali bertingkat `lembur_tingkat`; hari libur (menu Hari Libur) pakai `libur_tingkat` |
 | Tim | Dihitung per orang dengan jam masing-masing (§6.3); helper/magang memakai tarifnya sendiri |
 | Transport | 1× per mitra per hari (laporan berikutnya hanya bila admin mencentang); per orang dari komponen gaji |
@@ -653,7 +671,7 @@ stateDiagram-v2
 2. `jadwal_kerja_pola`: jadwal tetap mingguan (shift per hari ISO), kecuali tanggal di menu Hari Libur.
 3. Belum punya jadwal sama sekali: jam kantor global dari Pengaturan KPI.
 
-Shift yang melewati tengah malam dihitung sampai esok hari. Dipakai oleh KPI (§12) dan notifikasi gangguan (§11.4).
+Shift yang melewati tengah malam dihitung sampai esok hari. Dipakai oleh KPI (§12), notifikasi gangguan (§11.4), dan **jam normal tagihan per orang** (§7.1a).
 
 ### 13.2 Mengisi jadwal (`RosterJadwal`)
 
@@ -772,7 +790,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `TagihanHanyaMitraTest`, `GangguanTindakLanjutTest` (revisi C6).
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `TagihanHanyaMitraTest`, `GangguanTindakLanjutTest` (revisi C6), `ShiftPerOrangTest`.
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.

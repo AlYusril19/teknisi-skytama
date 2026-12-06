@@ -56,12 +56,10 @@ class ShiftOrang
         $kena = $memuat ?? collect($jendela)->first(fn ($w) => $w[0]->lt($selesai) && $w[1]->gt($mulai));
         $label = fn ($w) => ($shift ? $shift->nama . ' ' : '') . $w[0]->format('H:i') . '–' . $w[1]->format('H:i');
 
-        // Tanggal itu diatur bila ada isian per tanggal (admin / pengajuan / absensi) atau jadwal tetap untuk hari itu.
-        // Hari tanpa isian & tanpa jadwal tetap = BELUM diatur, bukan libur.
+        // Tanggal itu diatur bila ada isian per tanggal (admin / pengajuan / absensi), atau orangnya punya jadwal tetap mingguan
+        // (form jadwal tetap menyimpan hari libur mingguan sebagai hari kosong). Tanpa keduanya = BELUM diatur, bukan libur.
         $sumber = $hari['sumber'] ?? null;
-        $diatur = $hari && (! in_array($sumber, ['pola', 'hari_libur'], true)
-            || ($sumber === 'pola' && JadwalKerja::adaPola($uid, $mulai->dayOfWeekIso))
-            || ($sumber === 'hari_libur' && JadwalKerja::jendelaPolaHari($uid, $mulai)));
+        $diatur = $hari && (! in_array($sumber, ['pola', 'hari_libur'], true) || JadwalKerja::punyaPolaTetap($uid));
 
         if ($memuat) {
             return ['jenis' => 'shift', 'batas' => [$bingkai($memuat[0]), $bingkai($memuat[1])], 'shift' => $shift, 'label' => $label($memuat), 'status' => 'kerja'];
@@ -72,7 +70,9 @@ class ShiftOrang
         if ($kena) { // datang sebelum jam kerjanya: jam di dalam shift = normal, di luar = lembur (ShiftOrang::pisah)
             return ['jenis' => 'luar', 'batas' => [$bingkai($kena[0]), $bingkai($kena[1])], 'shift' => $shift, 'label' => $label($kena), 'status' => 'kerja'];
         }
-        if ($hari && $hari['status'] !== 'kerja' && ($hari['sumber'] ?? null) !== 'hari_libur') {
+        // libur pribadi: isian libur/cuti/izin/sakit, atau hari kosong di jadwal tetap. Hari Libur nasional yang jatuh pada hari kerja
+        // tetapnya bukan libur pribadi (jendelanya sudah ikut di $jendela, aturan hari libur lama tetap berlaku).
+        if ($hari && $hari['status'] !== 'kerja' && ! ($sumber === 'hari_libur' && JadwalKerja::jendelaPolaHari($uid, $mulai))) {
             return ['jenis' => 'libur', 'batas' => null, 'shift' => null, 'label' => $hari['status'], 'status' => $hari['status']];
         }
 

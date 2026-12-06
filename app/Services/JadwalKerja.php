@@ -193,6 +193,12 @@ class JadwalKerja
         return self::rincianPola($uid, $d0);
     }
 
+    /** Sudah punya jadwal tetap mingguan? Bila ya, hari yang kosong di jadwal tetap = libur mingguannya. */
+    public static function punyaPolaTetap(int $uid): bool
+    {
+        return ! empty(self::pola($uid));
+    }
+
     /** Jendela jadwal tetap (pola mingguan) pada tanggal ini, mengabaikan Hari Libur nasional. Dipakai ShiftOrang. */
     public static function jendelaPolaHari(int $uid, Carbon $d): ?array
     {

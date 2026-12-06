@@ -143,4 +143,19 @@ class ShiftPerOrangTest extends TestCase
         // libur nasional bukan libur pribadi: jam di dalam shift x2 (9 x 20.000), sesudah shift lembur (2 x 20.000)
         $this->assertSame([['Biaya Kerja', 180000.0], ['Biaya Lembur', 40000.0]], $this->accept($l));
     }
+
+    public function test_tanggal_belum_diatur_bukan_libur(): void
+    {
+        // hanya punya isian per tanggal (tanpa jadwal tetap), tanggal laporan tidak diisi: dipakai jam normal bawaan seperti dulu
+        $s = ShiftKerja::create(['nama' => 'Shift Uji', 'jam_mulai' => '08:00:00', 'jam_selesai' => '17:00:00', 'aktif' => true]);
+        JadwalKerjaTanggal::create(['user_id' => 501, 'tanggal' => '2026-12-04', 'status' => 'kerja', 'shift_kerja_id' => $s->id, 'sumber' => 'admin']);
+        JadwalKerja::reset();
+        $l = $this->laporan();
+
+        $this->masuk(1, 'superadmin', 'Super')->get('/laporan-admin/create')->assertOk()
+            ->assertDontSee('masuk saat libur')->assertSee('jadwal tanggal 01-12-2026 belum diatur');
+
+        // shift otomatis dari jam mulai (Shift Uji 08–17): 9 jam kerja, 2 jam lembur, sama dengan sebelum revisi
+        $this->assertSame([['Biaya Kerja', 90000.0], ['Biaya Lembur', 40000.0]], $this->accept($l));
+    }
 }
