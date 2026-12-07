@@ -39,6 +39,9 @@ class ChatLaporanController extends Controller
                 'title' => NotifikasiService::judulLaporan($laporan),
                 'status' => $laporan->status,
                 'tanggal' => $laporan->tanggal_kegiatan,
+                // tombol "Lihat laporan" di modal: halaman detail untuk panel admin; portal lain memakai modal detail di halamannya
+                'url' => \App\Services\HakAkses::portal(session('user_role')) === 'admin' && punyaIzin('laporan.lihat')
+                    ? route('laporan-admin.show', $laporan->id) : null,
             ],
             'last_id' => $lastId,
             'messages' => $komentars->map(fn ($k) => $this->formatKomentar($k, $userId))->values(),
@@ -100,6 +103,7 @@ class ChatLaporanController extends Controller
         ]);
         $komentar->load('replyTo');
 
+        \App\Services\PusatNotifikasi::catatKomentar($laporan, $komentar, $mentions);
         NotifikasiService::kirimTelegramMention($laporan, $komentar, $mentions);
 
         // pesan sendiri otomatis dianggap sudah dibaca

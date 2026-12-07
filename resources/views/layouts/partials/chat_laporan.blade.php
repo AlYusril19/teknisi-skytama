@@ -19,6 +19,9 @@
             </small>
           </div>
         </div>
+        <a href="#" class="btn btn-sm btn-outline-primary d-none ms-auto me-2 flex-shrink-0" id="chatLaporanLihat">
+          <i class="bx bx-file me-1"></i> Lihat laporan
+        </a>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
       </div>
 

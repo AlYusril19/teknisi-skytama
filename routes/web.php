@@ -221,6 +221,11 @@ Route::middleware(['auth.api'])->group(function () {
     Route::get('/pengajuan-izin/{pengajuan}/bukti', [\App\Http\Controllers\JadwalSayaController::class, 'bukti'])->name('pengajuan-izin.bukti');
     Route::get('/notifikasi', [ChatLaporanController::class, 'notifikasi'])->name('notifikasi.index');
     Route::post('/notifikasi/baca-semua', [ChatLaporanController::class, 'bacaSemua'])->name('notifikasi.baca-semua');
+    // pusat notifikasi: riwayat milik user yang login
+    Route::get('/notifikasi/pusat', [\App\Http\Controllers\PusatNotifikasiController::class, 'index'])->name('notifikasi.pusat');
+    Route::post('/notifikasi/pusat/baca-semua', [\App\Http\Controllers\PusatNotifikasiController::class, 'bacaSemua'])->name('notifikasi.pusat.baca-semua');
+    Route::get('/notifikasi/riwayat/{notifikasi}', [\App\Http\Controllers\PusatNotifikasiController::class, 'buka'])->whereNumber('notifikasi')->name('notifikasi.buka');
+    Route::get('/notifikasi/laporan/{laporan}', [\App\Http\Controllers\PusatNotifikasiController::class, 'laporan'])->whereNumber('laporan')->name('notifikasi.laporan');
     Route::get('/chat-laporan/show', [ChatLaporanController::class, 'show'])->name('chat-laporan.show');
     Route::get('/chat-laporan/{laporan}/fetch', [ChatLaporanController::class, 'fetch'])->name('chat-laporan.fetch');
     Route::post('/chat-laporan', [ChatLaporanController::class, 'store'])->name('chat-laporan.store');

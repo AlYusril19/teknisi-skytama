@@ -34,7 +34,7 @@
     mention: { open: false, start: 0, items: [], active: 0 },
   };
 
-  let modalEl, modal, listEl, bodyEl, inputEl, sendBtn, titleEl, subtitleEl, newBtn;
+  let modalEl, modal, listEl, bodyEl, inputEl, sendBtn, titleEl, subtitleEl, newBtn, lihatBtn;
   let replyBar, replyName, replyText, mentionBox, mentionBtn;
 
   const url = path => (cfg.baseUrl || '') + path;
@@ -347,7 +347,8 @@
 
       if (initial) {
         titleEl.textContent = 'Komentar · ' + data.laporan.title;
-        subtitleEl.textContent = 'Live · status ' + (data.laporan.status || '-');
+        subtitleEl.textContent = 'Live · status ' + (data.laporan.status || '-') + (data.laporan.tanggal ? ' · ' + data.laporan.tanggal : '');
+        aturTombolLihat(data.laporan);
         listEl.innerHTML = '';
         state.lastDate = null;
         state.lastSender = null;
@@ -463,8 +464,48 @@
     }
   }
 
+  /**
+   * Tombol "Lihat laporan" agar jelas laporan mana yang dikomentari:
+   * panel admin → halaman detail; teknisi / mitra → modal detail (#laporanModal) di halaman daftar laporan.
+   */
+  function aturTombolLihat(laporan) {
+    if (!lihatBtn || state.jenis !== 'laporan') return;
+    const diDetail = document.querySelector('[data-laporan-detail="' + laporan.id + '"]');
+    const modalDetail = document.getElementById('laporanModal');
+    lihatBtn.dataset.laporanId = laporan.id;
+    if (laporan.url && !diDetail) {
+      lihatBtn.href = laporan.url;
+      lihatBtn.dataset.mode = 'tautan';
+    } else if (!laporan.url && modalDetail) {
+      lihatBtn.href = '#';
+      lihatBtn.dataset.mode = 'modal';
+    } else {
+      lihatBtn.classList.add('d-none');
+      return;
+    }
+    lihatBtn.classList.remove('d-none');
+  }
+
+  function bukaDetail(e) {
+    if (lihatBtn.dataset.mode !== 'modal') return; // tautan biasa
+    e.preventDefault();
+    const detail = document.getElementById('laporanModal');
+    const pemicu = document.createElement('button');
+    pemicu.setAttribute('data-id', lihatBtn.dataset.laporanId); // modal detail membaca data-id dari tombol pemicu
+    modalEl.addEventListener('hidden.bs.modal', () => bootstrap.Modal.getOrCreateInstance(detail).show(pemicu), { once: true });
+    modal.hide();
+  }
+
   function open(laporanId, jenis) {
     if (!modal) return;
+    // modal lain (mis. detail laporan) ditutup dulu agar tidak bertumpuk
+    const lain = document.querySelector('.modal.show:not(#chatLaporanModal)');
+    if (lain) {
+      lain.addEventListener('hidden.bs.modal', () => open(laporanId, jenis), { once: true });
+      bootstrap.Modal.getOrCreateInstance(lain).hide();
+      return;
+    }
+    if (lihatBtn) lihatBtn.classList.add('d-none');
     state.jenis = JENIS[jenis] ? jenis : 'laporan';
     // reimburse: tanpa @mention & balas-kutip (cukup percakapan admin <-> teknisi)
     modalEl.classList.toggle('chat-sederhana', !JENIS[state.jenis].mention);
@@ -495,6 +536,8 @@
     titleEl = document.getElementById('chatLaporanTitle');
     subtitleEl = document.getElementById('chatLaporanSubtitle');
     newBtn = document.getElementById('chatLaporanNew');
+    lihatBtn = document.getElementById('chatLaporanLihat');
+    if (lihatBtn) lihatBtn.addEventListener('click', bukaDetail);
     replyBar = document.getElementById('chatLaporanReply');
     replyName = document.getElementById('chatLaporanReplyName');
     replyText = document.getElementById('chatLaporanReplyText');
@@ -548,12 +591,24 @@
     });
   }
 
+  // tautan notifikasi komentar: ?diskusi=ID membuka diskusi laporan itu begitu halaman siap
+  function bukaDariTautan() {
+    const params = new URLSearchParams(window.location.search);
+    const id = Number(params.get('diskusi'));
+    if (!modal || !(id > 0)) return;
+    params.delete('diskusi');
+    const sisa = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (sisa ? '?' + sisa : '') + window.location.hash);
+    open(id);
+  }
+
   window.ChatLaporan = { open };
   window.ChatReimburse = { open: id => open(id, 'reimburse') };
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', () => { init(); bukaDariTautan(); });
   } else {
     init();
+    bukaDariTautan();
   }
 })();

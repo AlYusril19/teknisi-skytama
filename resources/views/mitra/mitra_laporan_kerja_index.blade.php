@@ -244,6 +244,7 @@
         
         <div class="modal-footer">
             <a href="{{ route('aduan-mitra.index') }}" id="laporanAduan" class="btn btn-outline-danger me-auto" title="Laporkan kejanggalan pekerjaan ini"><i class="bx bx-error me-1"></i> Ajukan aduan</a>
+            <button type="button" class="btn btn-outline-primary" id="laporanKomentar" data-chat-laporan=""><i class="bx bx-comment-detail me-1"></i> Komentar</button>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
         </div>
         </div>
@@ -272,6 +273,8 @@
 @endsection
 
 @section('js')
+{{-- layout blank tidak memuat modul komentar; dimuat di sini agar tombol Komentar berfungsi --}}
+@include('layouts.partials.chat_laporan')
 <script>
     function timeFormat(timeString) {
         // Asumsikan timeString dalam format "HH:MM:SS"
@@ -289,6 +292,7 @@
             // Ambil tombol yang memicu modal
             var button = event.relatedTarget;
             var laporanId = button.getAttribute('data-id');
+            document.getElementById('laporanKomentar').setAttribute('data-chat-laporan', laporanId);
             
             // Lakukan ajax untuk mengambil data laporan
             fetch(@json(url('/laporan-mitra')) + '/' + laporanId, { headers: { 'Accept': 'application/json' } })

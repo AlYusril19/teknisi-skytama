@@ -61,6 +61,10 @@
               <span class="spinner-border spinner-border-sm"></span>
             </div>
           </div>
+          <a href="{{ route('notifikasi.pusat') }}" class="d-flex align-items-center justify-content-center gap-1 px-3 py-2 border-top small" id="notif-pusat">
+            <i class="bx bx-history"></i> Lihat semua notifikasi
+            <span class="badge rounded-pill bg-label-danger d-none" id="notif-riwayat-badge"></span>
+          </a>
         </div>
       </li>
       <!--/ Notifikasi -->

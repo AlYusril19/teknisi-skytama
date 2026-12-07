@@ -188,6 +188,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 |---|---|---|
 | `/`, `/login`, `/logout` | `LoginController` | |
 | `/notifikasi`, `/notifikasi/baca-semua` | lonceng navbar | `NotifikasiService::ringkasan()` |
+| `/notifikasi/pusat` (+`/baca-semua`), `/notifikasi/riwayat/{id}`, `/notifikasi/laporan/{laporan}` | `PusatNotifikasiController` | Pusat notifikasi (riwayat milik sendiri); tautan komentar → halaman laporan sesuai portal |
 | `/chat-laporan/{laporan}` (+fetch/store) | `ChatLaporanController` | Komentar laporan, akses dicek `NotifikasiService::bolehAkses` |
 | `/chat-reimburse/...` | `ChatReimburseController` | Komentar reimburse |
 | `/pengajuan-izin/{id}/bukti` | | Lihat bukti cuti/izin/sakit |
@@ -720,6 +721,7 @@ Pengingat jadwal esok hari dikirim ke Telegram staf berjadwal pada jam `kpi_jadw
 | Jenis pekerjaan | `JenisPekerjaanController`, `jenis_pekerjaan` | Tingkat kesulitan, durasi standar, bobot KPI WO |
 | Notifikasi | `NotifikasiService` | Lonceng navbar; status baca per user mulai `PER_USER_SEJAK`. Teknisi/helper (Beta 1.9.8.7, `itemTugasWo`): tiap WO berstatus `ditugaskan` miliknya = 1 item (URGEN di atas, buka `tugas.show`) + 1 item "Pekerjaan belum diambil" (WO `baru` tanpa penugasan). Berbasis status: hilang sendiri setelah tugas dikerjakan / diambil. Telegram saat ditugaskan (`AlurWorkOrder::kabari`) tetap seperti dulu |
 | Chat laporan | `ChatLaporanController`, `chat_laporan`, `chat_laporan_reads` | Balasan & mention (mention → Telegram) |
+| Pusat notifikasi (Beta 1.9.9.1) | `PusatNotifikasi`, `PusatNotifikasiController`, tabel `notifikasi` | Riwayat per user, disimpan 90 hari. **Telegram:** setiap `SendTelegramNotification` yang dibuat dicatat untuk user yang `users.id_telegram`-nya sama (baris pertama = judul, tanpa tag HTML; tautan pertama = url; chat tak dikenal/grup dilewati; pesan sama dalam 60 detik tidak dobel; argumen ke-4 `false` = jangan catat). **Komentar laporan:** pembuat, tim, peserta diskusi sebelumnya, dan yang di-@mention (jenis `mention`), kecuali penulis. Akun nonaktif tidak dicatat. Membuka diskusi laporan menandai riwayat komentarnya dibaca. Tautan komentar (lonceng, riwayat, Telegram mention) = `notifikasi.laporan`: admin berizin `laporan.lihat` → `laporan-admin.show`; teknisi → `laporan.index`; mitra (laporan selesai) → `laporan-mitra.index`; lainnya → pusat. Semua dengan `?diskusi=ID` yang membuka live chat otomatis (`chat-laporan.js`). Modal chat punya tombol **Lihat laporan** (halaman detail admin / modal detail teknisi & mitra); modal detail teknisi & mitra punya tombol **Komentar**. Lonceng: "Lihat semua notifikasi" + jumlah riwayat belum dibaca (tidak ditambah ke angka lonceng) |
 | Audit log | `Services/Audit`, `AuditLogController`, `audit_log` | `Audit::catat(aksi, model, id, ringkasan, sebelum, sesudah)`; hanya baca |
 | Role & akses | `PeranController`, `peran`, `peran_user` | §3 |
 | Sesi idle | `IdleTimeout`, `sesi-idle.js` | §3.2 |
@@ -759,6 +761,7 @@ Web ini **sudah production**. Setiap push ke `master` harus aman untuk data dan 
 |---|---|---|
 | `fsm:pantau-jaringan` | tiap 5 menit, `withoutOverlapping(10)` | §11 |
 | `fsm:ingat-jadwal` | tiap 15 menit (kirim sekali per hari pada jamnya) | §13.3 |
+| `bersihkan-notifikasi` (closure) | harian 02:30 | hapus riwayat pusat notifikasi > 90 hari |
 
 Server production wajib punya cron:
 

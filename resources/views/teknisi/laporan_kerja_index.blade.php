@@ -164,6 +164,7 @@
       </div>
       
       <div class="modal-footer">
+        <button type="button" class="btn btn-outline-primary me-auto" id="laporanKomentar" data-chat-laporan=""><i class="bx bx-comment-detail me-1"></i> Komentar</button>
         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
       </div>
     </div>
@@ -217,6 +218,7 @@
             // Ambil tombol yang memicu modal
             var button = event.relatedTarget;
             var laporanId = button.getAttribute('data-id');
+            document.getElementById('laporanKomentar').setAttribute('data-chat-laporan', laporanId);
             
             // Lakukan ajax untuk mengambil data laporan
             fetch(@json(url('/laporan')) + '/' + laporanId, { headers: { 'Accept': 'application/json' } })

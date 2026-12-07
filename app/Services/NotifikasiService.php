@@ -153,6 +153,8 @@ class NotifikasiService
             $read->save();
         }
 
+        PusatNotifikasi::tandaiKomentarDibaca($laporanId, $userId);
+
         // tetap isi kolom lama agar fitur yang masih membaca is_read tidak berubah perilakunya
         ChatLaporan::where('laporan_id', $laporanId)
             ->where('user_id', '!=', $userId)
@@ -187,11 +189,8 @@ class NotifikasiService
                     continue;
                 }
 
-                $peranPenerima = \App\Services\HakAkses::peranUntuk($userId, $user['role'] ?? null);
-                $portalPenerima = \App\Services\HakAkses::portal($peranPenerima);
-                $halaman = $portalPenerima === 'admin'
-                    ? route('laporan-admin.create')
-                    : ($portalPenerima === 'teknisi' ? route('laporan.index') : url('/'));
+                // langsung ke laporan yang dikomentari (halaman tujuan dipilih sesuai portal penerima saat dibuka)
+                $halaman = PusatNotifikasi::urlLaporan($laporan->id);
 
                 $pesan = "💬 <b>Anda disebut dalam komentar laporan</b>\n"
                     . 'Dari: <b>' . $esc($pengirim) . "</b>\n"
@@ -199,10 +198,11 @@ class NotifikasiService
                     . '<i>' . $esc(Str::limit($komentar->isi, 500)) . "</i>\n\n"
                     . 'Buka: ' . $esc($halaman);
 
+                // riwayat sudah dicatat PusatNotifikasi::catatKomentar (jenis "mention"), jangan dobel
                 \App\Jobs\SendTelegramNotification::dispatchAfterResponse('message', [
                     'message' => $pesan,
                     'chat_id' => $chatId,
-                ], $token);
+                ], $token, false);
             }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Gagal kirim Telegram mention: ' . $e->getMessage());
@@ -298,6 +298,8 @@ class NotifikasiService
                     'color' => $disebut ? 'info' : 'primary',
                     'mentioned' => $disebut,
                     'laporan_id' => $laporan->id,
+                    // menuju halaman laporan yang dikomentari, diskusi langsung terbuka
+                    'url' => PusatNotifikasi::urlLaporan($laporan->id),
                     'title' => ($disebut ? 'Anda disebut · ' : '') . self::judulLaporan($laporan),
                     'text' => ($pengirim['name'] ?? 'Unknown') . ': ' . Str::limit($pesan->isi, 70),
                     'count' => (int) $row->jumlah,
@@ -354,6 +356,8 @@ class NotifikasiService
             'chat_total' => (int) $perLaporan->sum(),
             'per_laporan' => $perLaporan,
             'items' => $items,
+            // pusat notifikasi (riwayat): tidak ditambahkan ke total agar tidak dobel dengan item di atas
+            'riwayat_belum' => PusatNotifikasi::jumlahBelumDibaca($userId),
         ];
     }
 }

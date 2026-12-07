@@ -2,7 +2,8 @@
  * Lonceng notifikasi di navbar.
  * - polling /notifikasi tiap 30 detik (berhenti saat tab tidak aktif)
  * - memperbarui badge lonceng + badge "Comment" ([data-laporan-id] .notif-chat) di halaman
- * - item chat membuka modal live chat langsung
+ * - item chat menuju halaman laporan yang dikomentari (diskusi langsung terbuka); tanpa url: buka modal di tempat
+ * - jumlah riwayat belum dibaca di tautan "Lihat semua notifikasi" (pusat notifikasi)
  */
 (function () {
   'use strict';
@@ -49,6 +50,13 @@
     });
   }
 
+  function renderRiwayat(jumlah) {
+    const badge = document.getElementById('notif-riwayat-badge');
+    if (!badge) return;
+    badge.textContent = (jumlah > 99 ? '99+' : jumlah) + ' belum dibaca';
+    badge.classList.toggle('d-none', !jumlah);
+  }
+
   function renderList(items, chatTotal) {
     const list = document.getElementById('notif-list');
     const readAll = document.getElementById('notif-read-all');
@@ -66,8 +74,8 @@
     }
 
     items.forEach(item => {
-      const link = el(item.type === 'chat' ? 'button' : 'a', 'notif-item d-flex gap-3 w-100 text-start');
-      if (item.type === 'chat') {
+      const link = el(item.type === 'chat' && !item.url ? 'button' : 'a', 'notif-item d-flex gap-3 w-100 text-start');
+      if (item.type === 'chat' && !item.url) {
         link.type = 'button';
         link.addEventListener('click', () => {
           const toggle = document.getElementById('notif-toggle');
@@ -112,6 +120,7 @@
       renderBadge(data.total || 0);
       renderList(data.items || [], data.chat_total || 0);
       renderPageBadges(data.per_laporan);
+      renderRiwayat(data.riwayat_belum || 0);
     } catch (e) {
       // jaringan putus: coba lagi di siklus berikutnya
     } finally {

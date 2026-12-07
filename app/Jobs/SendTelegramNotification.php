@@ -22,12 +22,16 @@ class SendTelegramNotification implements ShouldQueue
     /**
      * Create a new job instance.
      * $token opsional: token API pengirim. Jika kosong memakai token di session (perilaku lama).
+     * Setiap pesan juga dicatat ke pusat notifikasi pemilik chat ($catatRiwayat = false bila sudah dicatat sendiri).
      */
-    public function __construct($type, $data, $token = null)
+    public function __construct($type, $data, $token = null, bool $catatRiwayat = true)
     {
         $this->type = $type;
         $this->data = $data;
         $this->token = $token;
+        if ($catatRiwayat && is_array($data)) {
+            \App\Services\PusatNotifikasi::catatTelegram((string) $type, $data);
+        }
     }
 
     /**
