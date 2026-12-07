@@ -70,4 +70,36 @@ class LaporanDetailTest extends TestCase
         $this->masuk(1, 'superadmin', 'Super')->get(route('laporan-admin.show', $mitra->id))->assertOk()->assertSee('Rp 90.000')
             ->assertDontSee('Buka antrean approval');
     }
+
+    public function test_foto_popup_bisa_digeser_tidak_tab_baru(): void
+    {
+        $l = $this->laporan(['status' => 'selesai']);
+        foreach (['a.jpg', 'b.jpg', 'c.jpg'] as $f) {
+            \App\Models\Galeri::create(['laporan_id' => $l->id, 'file_path' => 'dokumentasi_foto/' . $f]);
+        }
+
+        $html = $this->masuk(1, 'superadmin', 'Super')->get(route('laporan-admin.show', $l->id))->assertOk()->getContent();
+
+        $this->assertDoesNotMatchRegularExpression('#<a[^>]+storage/dokumentasi_foto[^>]*>#', $html, 'foto tidak lagi tautan tab baru');
+        $this->assertSame(3, substr_count($html, 'data-galeri-ke="'));
+        $this->assertSame(3, substr_count($html, 'class="carousel-item'));
+        $this->assertStringContainsString('data-bs-slide="next"', $html);
+        $this->assertStringContainsString('1 / 3', $html);
+    }
+
+    public function test_laporan_selesai_bisa_didiskusikan_qc(): void
+    {
+        $l = $this->laporan(['status' => 'selesai']);
+
+        $this->masuk(1, 'superadmin', 'Super')->get(route('laporan-admin.show', $l->id))->assertOk()
+            ->assertSee('data-diskusi-laporan', false)->assertSee('data-chat-laporan="' . $l->id . '"', false);
+        $this->masuk(1, 'superadmin', 'Super')->get(route('laporan-admin.index'))->assertOk()
+            ->assertSee('data-chat-laporan="' . $l->id . '"', false)->assertSee('Komentar / revisi');
+
+        // petugas QC (hanya izin laporan.lihat) bisa menulis catatan revisi di laporan yang sudah disetujui
+        $this->masuk(30, 'petugas_qc', 'QC')->postJson('/chat-laporan', ['laporan_id' => $l->id, 'komentar' => 'Foto splicing kurang jelas, mohon revisi'])
+            ->assertSuccessful();
+        $this->assertSame(1, \App\Models\ChatLaporan::where('laporan_id', $l->id)->count());
+        $this->masuk(1, 'superadmin', 'Super')->get(route('laporan-admin.show', $l->id))->assertSee('1 komentar.');
+    }
 }

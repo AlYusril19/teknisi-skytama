@@ -279,6 +279,7 @@ class LaporanKerjaAdminController extends Controller
                 // tagihan hanya untuk laporan mitra (revisi C6)
                 'tagihan' => $laporan->customer_id ? $tagihan : collect(),
                 'workOrder' => \App\Models\WorkOrder::where('laporan_kerja_id', $laporan->id)->first(),
+                'jumlahKomentar' => ChatLaporan::where('laporan_id', $laporan->id)->count(),
             ]);
         }
 

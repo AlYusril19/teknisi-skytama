@@ -52,9 +52,9 @@
                     <h6 class="text-muted text-uppercase small mb-2">Dokumentasi</h6>
                     <div class="d-flex flex-wrap gap-2">
                         @foreach ($galeri as $foto)
-                            <a href="{{ asset('storage/' . $foto->file_path) }}" target="_blank" rel="noopener">
-                                <img src="{{ asset('storage/' . $foto->file_path) }}" alt="Dokumentasi" class="rounded border" style="width: 96px; height: 96px; object-fit: cover">
-                            </a>
+                            <button type="button" class="btn p-0 border-0" data-galeri-ke="{{ $loop->index }}" aria-label="Buka foto {{ $loop->iteration }} dari {{ $galeri->count() }}">
+                                <img src="{{ asset('storage/' . $foto->file_path) }}" alt="Dokumentasi {{ $loop->iteration }}" class="rounded border" style="width: 96px; height: 96px; object-fit: cover" loading="lazy">
+                            </button>
                         @endforeach
                     </div>
                 @endif
@@ -73,6 +73,22 @@
                 </ul>
             </div>
         </div>
+        {{-- Diskusi: live chat komentar laporan (layouts.partials.chat_laporan), juga untuk laporan yang sudah selesai --}}
+        <div class="card mb-3" data-diskusi-laporan>
+            <div class="card-body">
+                <h6 class="text-muted text-uppercase small mb-2">Diskusi</h6>
+                <p class="small text-muted mb-2">
+                    Catatan revisi dari atasan, QC, atau tim gudang setelah laporan disetujui. Sebut <strong>@nama</strong> agar teknisi mendapat notifikasi.
+                    @if ($jumlahKomentar)<br>{{ $jumlahKomentar }} komentar.@endif
+                </p>
+                <button type="button" class="btn btn-sm btn-primary" data-chat-laporan="{{ $laporan->id }}">
+                    <span class="d-flex align-items-center" data-laporan-id="{{ $laporan->id }}">
+                        <i class="bx bx-comment-detail me-1"></i> Buka diskusi
+                        <span class="notif-chat badge rounded-pill bg-danger ms-1" style="display:none"></span>
+                    </span>
+                </button>
+            </div>
+        </div>
         @if ($tagihan->isNotEmpty())
             <div class="card">
                 <div class="card-body">
@@ -88,4 +104,63 @@
         @endif
     </div>
 </div>
+
+@if ($galeri->isNotEmpty())
+    {{-- Foto dokumentasi: popup dan bisa digeser (tombol panah, keyboard, atau usap di HP) --}}
+    <div class="modal fade" id="galeriModal" tabindex="-1" aria-label="Foto dokumentasi" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl">
+            <div class="modal-content bg-dark border-0">
+                <div class="modal-header border-0 py-2">
+                    <span class="text-white small" data-galeri-posisi>1 / {{ $galeri->count() }}</span>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body p-0">
+                    <div id="galeriCarousel" class="carousel slide" data-bs-interval="false" data-bs-touch="true" data-bs-keyboard="true">
+                        <div class="carousel-inner">
+                            @foreach ($galeri as $foto)
+                                <div class="carousel-item {{ $loop->first ? 'active' : '' }}">
+                                    <img src="{{ asset('storage/' . $foto->file_path) }}" class="d-block mx-auto" alt="Dokumentasi {{ $loop->iteration }}"
+                                        style="max-height: 80vh; max-width: 100%; object-fit: contain">
+                                </div>
+                            @endforeach
+                        </div>
+                        @if ($galeri->count() > 1)
+                            <button class="carousel-control-prev" type="button" data-bs-target="#galeriCarousel" data-bs-slide="prev" aria-label="Foto sebelumnya">
+                                <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+                            </button>
+                            <button class="carousel-control-next" type="button" data-bs-target="#galeriCarousel" data-bs-slide="next" aria-label="Foto berikutnya">
+                                <span class="carousel-control-next-icon" aria-hidden="true"></span>
+                            </button>
+                        @endif
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        var modalEl = document.getElementById('galeriModal');
+        var carouselEl = document.getElementById('galeriCarousel');
+        if (!modalEl || !carouselEl || !window.bootstrap) return;
+        var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        var carousel = bootstrap.Carousel.getOrCreateInstance(carouselEl, { interval: false, ride: false, touch: true, keyboard: true });
+        var posisi = modalEl.querySelector('[data-galeri-posisi]');
+        var total = carouselEl.querySelectorAll('.carousel-item').length;
+        carouselEl.addEventListener('slid.bs.carousel', function (e) { posisi.textContent = (e.to + 1) + ' / ' + total; });
+        document.querySelectorAll('[data-galeri-ke]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var ke = Number(btn.dataset.galeriKe);
+                carousel.to(ke);
+                posisi.textContent = (ke + 1) + ' / ' + total;
+                modal.show();
+            });
+        });
+        // panah kiri/kanan saat popup terbuka
+        modalEl.addEventListener('keydown', function (e) {
+            if (e.key === 'ArrowLeft') carousel.prev();
+            if (e.key === 'ArrowRight') carousel.next();
+        });
+    });
+    </script>
+@endif
 @endsection

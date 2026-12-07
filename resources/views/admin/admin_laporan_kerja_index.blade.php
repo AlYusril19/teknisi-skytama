@@ -101,13 +101,26 @@
                             </td>
                             <td>{{ formatTime($data->jam_mulai) }} - {{  formatTime($data->jam_selesai) }}{{ $data->labelLewatHari() }}</td>
                             <td align="center">
-                                <div class="dropdown">
+                                <div class="dropdown d-inline-flex align-items-center gap-1">
+                                    {{-- jumlah komentar belum dibaca (diisi public/js/notifikasi.js) --}}
+                                    <button type="button" class="btn p-0 text-primary" data-chat-laporan="{{ $data->id }}" title="Komentar / revisi">
+                                        <span class="d-flex align-items-center" data-laporan-id="{{ $data->id }}">
+                                            <i class="bx bx-comment-detail"></i>
+                                            <span class="notif-chat badge rounded-pill bg-danger ms-1" style="display:none"></span>
+                                        </span>
+                                    </button>
                                     <button type="button" class="btn p-0 dropdown-toggle hide-arrow" data-bs-toggle="dropdown">
                                         <i class="bx bx-dots-vertical-rounded"></i>
                                     </button>
                                     <div class="dropdown-menu">
                                         <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}">
                                             <i class="bx bx-show-alt me-2"></i> Show
+                                        </button>
+                                        <a class="dropdown-item" href="{{ route('laporan-admin.show', $data->id) }}">
+                                            <i class="bx bx-detail me-2"></i> Halaman detail
+                                        </a>
+                                        <button type="button" class="dropdown-item" data-chat-laporan="{{ $data->id }}">
+                                            <i class="bx bx-comment-detail me-2"></i> Komentar / revisi
                                         </button>
                                         @if ($data->status === 'selesai' && $data->customer_id && ! $data->penagihan_id && punyaIzin('tagihan.ubah'))
                                             <a class="dropdown-item" href="{{ route('tagihan-laporan.edit', $data->id) }}">
