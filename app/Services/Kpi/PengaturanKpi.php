@@ -68,6 +68,12 @@ class PengaturanKpi
 
         // jadwal ulang WO oleh teknisi (pelanggan tidak di rumah)
         'kpi_maks_jadwal_ulang' => '2', // per WO; di atas itu hanya admin (ubah jadwal WO)
+
+        // pengingat WO belum diambil ke semua pemegang izin Work Order (hanya di jam ini); 0 menit = mati
+        'kpi_wo_ingat_menit' => '30',
+        'kpi_wo_ingat_ulang' => '30', // ulangi tiap sekian menit selama belum diambil; 0 = sekali saja
+        'kpi_wo_ingat_mulai' => '08:00',
+        'kpi_wo_ingat_selesai' => '21:00',
     ];
 
     /** Kunci yang bukan angka biasa. */
@@ -84,6 +90,10 @@ class PengaturanKpi
         'kpi_notif_gangguan' => ['required', 'in:0,1'],
         'kpi_notif_ingat_persen' => ['required', 'integer', 'min:0', 'max:100'],
         'kpi_jadwal_ingat_jam' => ['nullable', 'date_format:H:i'],
+        'kpi_wo_ingat_menit' => ['required', 'integer', 'min:0', 'max:1440'],
+        'kpi_wo_ingat_ulang' => ['required', 'integer', 'min:0', 'max:1440'],
+        'kpi_wo_ingat_mulai' => ['required', 'date_format:H:i'],
+        'kpi_wo_ingat_selesai' => ['required', 'date_format:H:i'],
     ];
 
     public const LABEL = [
@@ -120,6 +130,10 @@ class PengaturanKpi
         'kpi_notif_gangguan' => 'Kirim gangguan baru ke operator lewat Telegram',
         'kpi_notif_ingat_persen' => 'Pengingat bila belum ditindak setelah (% target)',
         'kpi_jadwal_ingat_jam' => 'Kirim pengingat jadwal esok hari pada jam',
+        'kpi_wo_ingat_menit' => 'Ingatkan bila WO belum diambil setelah (menit)',
+        'kpi_wo_ingat_ulang' => 'Ulangi pengingat tiap (menit)',
+        'kpi_wo_ingat_mulai' => 'Pengingat aktif mulai jam',
+        'kpi_wo_ingat_selesai' => 'Pengingat aktif sampai jam',
     ];
 
     /** Daftar dipisah koma / baris baru → huruf kecil, tanpa duplikat. */

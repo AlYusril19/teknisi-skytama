@@ -28,6 +28,8 @@ class WorkOrder extends Model
         'saran_at' => 'datetime',
         'antre_at' => 'datetime',
         'diambil_at' => 'datetime',
+        'pengingat_at' => 'datetime',
+        'pengingat_jeda_sampai' => 'datetime',
     ];
 
     public const STATUS = [

@@ -7,6 +7,7 @@
         'komentar' => ['bx-message-rounded-dots', 'primary', 'Komentar'],
         'mention' => ['bx-at', 'info', 'Anda disebut'],
         'telegram' => ['bx-paper-plane', 'secondary', 'Telegram'],
+        'wo' => ['bx-time', 'warning', 'Work order'],
     ];
 @endphp
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2" data-pusat-notifikasi>

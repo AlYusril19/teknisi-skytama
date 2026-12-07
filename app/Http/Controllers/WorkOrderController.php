@@ -219,7 +219,7 @@ class WorkOrderController extends Controller
 
         return view('admin.fsm.work_order_show', [
             'wo' => $workOrder,
-            'nama' => $this->namaUser($workOrder->penugasan->pluck('user_id')),
+            'nama' => $this->namaUser($workOrder->penugasan->pluck('user_id')->push($workOrder->pengingat_jeda_oleh)->filter()),
             'teknisi' => $this->daftarTeknisi(),
             'tiketTerbuka' => in_array($workOrder->status, WorkOrder::AKTIF, true)
                 ? Tiket::where('status', 'terbuka')->orderByDesc('id')->limit(200)->get() : collect(),
@@ -320,6 +320,33 @@ class WorkOrderController extends Controller
         }
 
         return back()->with('success', 'Work order dibatalkan.');
+    }
+
+    /** Jeda pengingat "WO belum diambil" untuk WO ini (durasi menit / jam + alasan). */
+    public function jedaPengingat(Request $request, WorkOrder $workOrder)
+    {
+        $data = $request->validate([
+            'lama' => 'required|integer|min:1|max:1440',
+            'satuan' => 'required|in:menit,jam',
+            'alasan' => 'required|string|max:255',
+        ], ['alasan.required' => 'Tulis alasan jeda pengingat.']);
+        if ($workOrder->status !== 'baru' || $workOrder->penugasan()->exists()) {
+            return back()->with('error', 'Pengingat hanya untuk work order baru yang belum diambil teknisi.');
+        }
+        $menit = (int) $data['lama'] * ($data['satuan'] === 'jam' ? 60 : 1);
+        if ($menit > 72 * 60) {
+            return back()->withErrors(['lama' => 'Jeda paling lama 72 jam.'])->withInput();
+        }
+        \App\Services\PengingatWorkOrder::jeda($workOrder, $menit, trim($data['alasan']));
+
+        return back()->with('success', 'Pengingat dijeda ' . \App\Services\PengingatWorkOrder::durasi($menit) . '.');
+    }
+
+    public function lanjutkanPengingat(WorkOrder $workOrder)
+    {
+        \App\Services\PengingatWorkOrder::lanjutkan($workOrder);
+
+        return back()->with('success', 'Jeda pengingat dihentikan.');
     }
 
     /** JSON daftar desa Billing (untuk form). */

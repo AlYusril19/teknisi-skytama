@@ -15,6 +15,7 @@
         'Pengurangan & bonus operator' => ['kpi_op_kurang_telat', 'kpi_op_kurang_terlewat', 'kpi_op_kurang_tutup_ulang', 'kpi_op_bonus_luar_kantor'],
         'Pemantau jaringan' => ['kpi_pantau_router_menit', 'kpi_pantau_massal', 'kpi_pantau_kecuali_suspend', 'kpi_pantau_kecuali_profile', 'kpi_pantau_kecuali_paket'],
         'Jadwal ulang work order' => ['kpi_maks_jadwal_ulang'],
+        'Pengingat WO belum diambil' => ['kpi_wo_ingat_menit', 'kpi_wo_ingat_ulang', 'kpi_wo_ingat_mulai', 'kpi_wo_ingat_selesai'],
     ];
     $hariNama = [1 => 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 @endphp
@@ -37,7 +38,7 @@
                         @foreach ($kunci as $k)
                             <div class="mb-3">
                                 <label class="form-label" for="{{ $k }}">{{ $label[$k] }}</label>
-                                @if (in_array($k, ['kpi_kantor_mulai', 'kpi_kantor_selesai'], true))
+                                @if (in_array($k, ['kpi_kantor_mulai', 'kpi_kantor_selesai', 'kpi_wo_ingat_mulai', 'kpi_wo_ingat_selesai'], true))
                                     <input type="time" class="form-control @error($k) is-invalid @enderror" id="{{ $k }}" name="{{ $k }}" value="{{ old($k, $p[$k]) }}" required>
                                 @elseif ($k === 'kpi_jadwal_ingat_jam')
                                     <input type="time" class="form-control @error($k) is-invalid @enderror" id="{{ $k }}" name="{{ $k }}" value="{{ old($k, $p[$k]) }}">
@@ -79,6 +80,8 @@
                                 @if ($k === 'kpi_bonus_luar_jam')<div class="form-text">Per kali ambil / gabung di luar jam kerja; WO urgen dihitung ganda.</div>@endif
                                 @if ($k === 'kpi_kantor_hari')<div class="form-text">Operator yang sudah diatur di <a href="{{ route('jadwal-kerja.index') }}">Jadwal Kerja</a> dinilai menurut shift-nya sendiri.</div>@endif
                                 @if ($k === 'kpi_notif_ingat_persen')<div class="form-text">Mis. target 30 menit, 70% → pengingat di menit ke-21 jam kerja. Sekali per gangguan. 0 = tanpa pengingat.</div>@endif
+                                @if ($k === 'kpi_wo_ingat_menit')<div class="form-text">WO berstatus baru yang belum diambil teknisi selama sekian menit (dihitung dari masuk antrean, atau dari jadwalnya bila dijadwalkan) dikabarkan lewat Telegram & lonceng ke semua pemegang izin Work Order. Admin bisa menjeda per WO dengan alasan. 0 = tanpa pengingat.</div>@endif
+                                @if ($k === 'kpi_wo_ingat_ulang')<div class="form-text">0 = sekali saja per WO (diulang lagi setelah jeda berakhir).</div>@endif
                                 @if ($k === 'kpi_hari_buka_ulang')<div class="form-text">Tiket yang dibuka kembali paling lama sekian hari setelah WO selesai dihitung pengurangan, dibagi sesuai porsi tim.</div>@endif
                             </div>
                         @endforeach

@@ -46,6 +46,13 @@ class TolakAkunNonaktif
             app()->terminating(fn () => UserMirror::segarkanStatus($token, 300));
         }
 
+        // pengingat WO belum diambil ke pemegang izin Work Order (paling sering sekali per menit, setelah respons terkirim).
+        // Memakai token user yang login karena API Telegram Gudang butuh token.
+        $tokenWo = (string) $request->session()->get('api_token');
+        if ($tokenWo !== '' && \App\Services\PengingatWorkOrder::perluCek()) {
+            app()->terminating(fn () => \App\Services\PengingatWorkOrder::jalankan($tokenWo));
+        }
+
         return $next($request);
     }
 }

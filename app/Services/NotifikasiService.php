@@ -324,6 +324,22 @@ class NotifikasiService
                 ];
             }
 
+            // WO belum diambil melewati batas pengingat (tanpa yang dijeda) untuk pemegang izin Work Order
+            if (punyaIzin('work_order')) {
+                $terlambat = PengingatWorkOrder::terlambat()->count();
+                if ($terlambat > 0) {
+                    $items[] = [
+                        'type' => 'link',
+                        'icon' => 'bx-time',
+                        'color' => 'warning',
+                        'title' => 'WO belum diambil teknisi',
+                        'text' => $terlambat . ' work order menunggu lebih dari ' . PengingatWorkOrder::durasi(PengingatWorkOrder::batasMenit()),
+                        'count' => $terlambat,
+                        'url' => route('work-order.index', ['status' => 'baru']),
+                    ];
+                }
+            }
+
             $pembayaran = Pembayaran::where('status', 'pending')->count();
             if ($pembayaran > 0) {
                 $items[] = [

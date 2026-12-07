@@ -180,6 +180,8 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::resource('/work-order', WorkOrderController::class)->only(['index', 'create', 'store', 'show', 'update'])->parameters(['work-order' => 'workOrder']);
         Route::post('/work-order/{workOrder}/tugaskan', [WorkOrderController::class, 'tugaskan'])->name('work-order.tugaskan');
         Route::post('/work-order/{workOrder}/batalkan', [WorkOrderController::class, 'batalkan'])->name('work-order.batalkan');
+        Route::post('/work-order/{workOrder}/jeda-pengingat', [WorkOrderController::class, 'jedaPengingat'])->name('work-order.jeda-pengingat');
+        Route::post('/work-order/{workOrder}/lanjutkan-pengingat', [WorkOrderController::class, 'lanjutkanPengingat'])->name('work-order.lanjutkan-pengingat');
         Route::post('/work-order/{workOrder}/saran', [WorkOrderController::class, 'saran'])->name('work-order.saran');
         Route::post('/work-order/{workOrder}/tautkan-tiket', [WorkOrderController::class, 'tautkanTiket'])->name('work-order.tautkan-tiket');
         Route::post('/work-order-jadwal-ulang/{jadwalUlang}/tolak', [WorkOrderController::class, 'tolakJadwalUlang'])->name('work-order.jadwal-ulang.tolak');

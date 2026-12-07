@@ -131,6 +131,67 @@
     </div>
 
     <div class="col-lg-5">
+        @php
+            $P = \App\Services\PengingatWorkOrder::class;
+            $menungguAmbil = $wo->status === 'baru' && $wo->penugasan->isEmpty();
+        @endphp
+        @if ($menungguAmbil && $P::batasMenit() > 0)
+            {{-- Pengingat "WO belum diambil" ke semua pemegang izin Work Order; admin bisa menjeda dengan alasan --}}
+            @php
+                $menunggu = $P::menitMenunggu($wo);
+                $dijeda = $P::dijeda($wo);
+                $ingatPada = $P::mulaiHitung($wo)->addMinutes($P::batasMenit());
+            @endphp
+            <div class="card mb-4 border {{ $dijeda ? 'border-secondary' : ($menunggu >= $P::batasMenit() ? 'border-warning' : '') }}" data-pengingat-wo>
+                <h5 class="card-header d-flex justify-content-between align-items-center">
+                    Pengingat belum diambil
+                    @if ($dijeda)<span class="badge bg-label-secondary">dijeda</span>
+                    @elseif ($menunggu >= $P::batasMenit())<span class="badge bg-label-warning">terlambat</span>@endif
+                </h5>
+                <div class="card-body">
+                    <p class="mb-2">Menunggu teknisi <strong>{{ $P::durasi($menunggu) }}</strong>.
+                        @if ($dijeda)
+                            Pengingat dijeda sampai <strong>{{ $wo->pengingat_jeda_sampai->format('d-m-Y H:i') }}</strong>
+                            oleh {{ $nama[$wo->pengingat_jeda_oleh] ?? ('#' . $wo->pengingat_jeda_oleh) }}.
+                            <span class="d-block small text-muted">Alasan: {{ $wo->pengingat_jeda_alasan }}</span>
+                        @elseif ($wo->pengingat_at)
+                            Pengingat terakhir {{ $wo->pengingat_at->format('d-m H:i') }}.
+                        @else
+                            Pengingat ke pemegang izin Work Order {{ $ingatPada->isPast() ? 'dikirim pada cek berikutnya' : 'pada ' . $ingatPada->format('d-m H:i') }}
+                            (jam {{ \App\Services\Kpi\PengaturanKpi::get('kpi_wo_ingat_mulai') }}–{{ \App\Services\Kpi\PengaturanKpi::get('kpi_wo_ingat_selesai') }}).
+                        @endif
+                    </p>
+                    @if ($dijeda)
+                        <form method="POST" action="{{ route('work-order.lanjutkan-pengingat', $wo->id) }}">
+                            @csrf
+                            <button class="btn btn-sm btn-outline-secondary"><i class="bx bx-play me-1"></i> Hentikan jeda</button>
+                        </form>
+                    @else
+                        <details @if ($errors->has('lama') || $errors->has('alasan')) open @endif>
+                            <summary class="small text-primary" style="cursor: pointer">Jeda pengingat</summary>
+                            <form method="POST" action="{{ route('work-order.jeda-pengingat', $wo->id) }}" class="mt-2">
+                                @csrf
+                                <label class="form-label small mb-1" for="jedaLama">Lama jeda</label>
+                                <div class="input-group input-group-sm mb-2">
+                                    <input type="number" min="1" max="1440" class="form-control @error('lama') is-invalid @enderror" id="jedaLama" name="lama" value="{{ old('lama', 1) }}" required>
+                                    <select class="form-select" name="satuan" style="max-width: 110px" aria-label="Satuan lama jeda">
+                                        <option value="menit" @selected(old('satuan') === 'menit')>menit</option>
+                                        <option value="jam" @selected(old('satuan', 'jam') === 'jam')>jam</option>
+                                    </select>
+                                    @error('lama')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                </div>
+                                <label class="form-label small mb-1" for="jedaAlasan">Alasan</label>
+                                <input type="text" class="form-control form-control-sm mb-2 @error('alasan') is-invalid @enderror" id="jedaAlasan" name="alasan" maxlength="255" value="{{ old('alasan') }}"
+                                       placeholder="mis. menunggu konfirmasi pelanggan" required>
+                                @error('alasan')<div class="invalid-feedback mb-2">{{ $message }}</div>@enderror
+                                <button class="btn btn-sm btn-outline-warning"><i class="bx bx-pause me-1"></i> Jeda pengingat</button>
+                                <div class="form-text">Paling lama 72 jam. Tercatat di riwayat WO.</div>
+                            </form>
+                        </details>
+                    @endif
+                </div>
+            </div>
+        @endif
         <div class="card mb-4">
             <h5 class="card-header">Teknisi</h5>
             <div class="card-body">

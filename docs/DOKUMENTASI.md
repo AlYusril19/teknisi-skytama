@@ -482,6 +482,15 @@ stateDiagram-v2
 
 Urutan: (1) **URGEN** terdampak ≥ `ambang_urgen` (20) → Telegram ke teknisi & admin; (2) **massal** (cakupan desa atau terdampak ≥ `ambang_massal` 5), diurutkan Σ rating pelanggan terdampak; (3) **diutamakan** (saran rating tinggi ≥ `rating_tinggi` 8 yang diterima admin, hanya jenis `perbaikan`); (4) prioritas pilihan admin; (5) urutan masuk. Tiket terbuka satu desa ≥ `tiket_massal` (3) → admin dikabari "kemungkinan gangguan massal". Rating dibaca dari Billing; Billing mati = rating kosong, WO tetap jalan.
 
+### 10.2a Pengingat WO belum diambil (`PengingatWorkOrder`, Beta 1.9.9.3)
+
+- **Siapa terlambat:** WO `baru` tanpa penugasan, tidak dijeda, menunggu ≥ `kpi_wo_ingat_menit` (bawaan 30). Menunggu dihitung dari `antre_at` (atau `created_at`); bila `jadwal` lebih lambat, dari jadwal.
+- **Kapan dikirim:** hanya di jam `kpi_wo_ingat_mulai`–`kpi_wo_ingat_selesai` (bawaan 08:00–21:00). WO semalam dikabarkan begitu jam mulai. Diulang tiap `kpi_wo_ingat_ulang` menit (bawaan 30, 0 = sekali). Semua di Pengaturan KPI → "Pengingat WO belum diambil"; menit 0 = fitur mati.
+- **Penerima:** semua akun aktif yang perannya memegang izin `work_order` (superadmin/owner selalu; bawaan juga kepala teknisi). Satu pesan Telegram berisi daftar WO (maks 10) + riwayat pusat notifikasi jenis `wo` untuk semua penerima (juga yang tanpa Telegram). Lonceng pemegang izin menampilkan item "WO belum diambil teknisi" secara langsung.
+- **Pemicu:** API Telegram Gudang butuh token user, jadi tidak lewat cron: `TolakAkunNonaktif` menjalankan `PengingatWorkOrder::jalankan(token user)` setelah respons terkirim, paling sering sekali per menit (cache `fsm:pengingat-wo:cek`). Lonceng setiap user dipoll tiap 30 detik, jadi selama ada yang membuka aplikasi pengingat berjalan. Bila tidak ada satu pun user online, pengingat menunggu sampai ada request berikutnya.
+- **Jeda (admin berizin `work_order`):** kartu "Pengingat belum diambil" di halaman WO: lama (menit/jam, maks 72 jam) + alasan wajib → kolom `pengingat_jeda_sampai/_alasan/_oleh`, riwayat WO `jeda_pengingat`, audit `work_order.jeda_pengingat`. Setelah jeda habis, langsung diingatkan lagi bila masih belum diambil. "Hentikan jeda" membatalkan.
+- **DB:** kolom nullable baru di `work_order` (`pengingat_at`, `pengingat_jeda_*`), aditif.
+
 ### 10.3 Tiket pelanggan
 
 | | |
