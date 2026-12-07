@@ -257,7 +257,7 @@
             var laporanId = button.getAttribute('data-id');
             
             // Lakukan ajax untuk mengambil data laporan
-            fetch(`/laporan-admin/${laporanId}`)
+            fetch(`/laporan-admin/${laporanId}`, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(response => response.json())
                 .then(data => {
                     // isi data laporan

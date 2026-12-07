@@ -245,11 +245,17 @@ class LaporanKerjaAdminController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(string $id)
+    /**
+     * Detail satu laporan. Dibuka dari browser (tautan "Laporan #" di WO / aduan) = halaman detail;
+     * dipanggil modal Riwayat Laporan (Accept: application/json) = JSON seperti dulu.
+     * Data pembuat laporan hanya id & nama (dulu ikut email, no. HP, tanggal lahir, alamat).
+     */
+    public function show(Request $request, string $id)
     {
         // Ambil laporan berdasarkan ID
         $laporan = LaporanKerja::findOrFail($id);
-        $laporan->user = UserApi::getUserById($laporan->user_id);
+        $pembuat = UserApi::getUserById($laporan->user_id);
+        $laporan->user = ['id' => (int) $laporan->user_id, 'name' => $pembuat['name'] ?? KehadiranLaporan::nama($laporan->user_id)];
 
         $penjualan = ApiResponse::get('/api/get-penjualan/' . $id)->json();
         $pembelian = ApiResponse::get('/api/get-pembelian/' . $id)->json();
@@ -261,7 +267,22 @@ class LaporanKerjaAdminController extends Controller
         $galeri = $laporan->galeri; // Ambil galeri terkait
         $tagihan = $laporan->tagihan; // Ambil tagihan
 
-        // Return sebagai JSON
+        if (! $request->expectsJson() && ! $request->ajax()) {
+            $laporan->loadMissing('teknisi');
+
+            return view('admin.laporan_detail', [
+                'laporan' => $laporan,
+                'tim' => $laporan->teknisi->map(fn ($t) => ['nama' => KehadiranLaporan::nama($t->teknisi_id), 'helper' => (bool) $t->helper]),
+                'barangKeluarView' => $barangKeluarView,
+                'barangKembaliView' => $barangKembaliView,
+                'galeri' => $galeri,
+                // tagihan hanya untuk laporan mitra (revisi C6)
+                'tagihan' => $laporan->customer_id ? $tagihan : collect(),
+                'workOrder' => \App\Models\WorkOrder::where('laporan_kerja_id', $laporan->id)->first(),
+            ]);
+        }
+
+        // Return sebagai JSON (modal Riwayat Laporan)
         return response()->json([
             'laporan' => $laporan,
             'barangKeluarView' => $barangKeluarView,
