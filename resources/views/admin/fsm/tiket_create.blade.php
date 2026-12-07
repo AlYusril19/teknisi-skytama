@@ -156,9 +156,16 @@
     const panel = $('#panelWo'), daftarWo = $('#daftarWo');
     let permintaan = 0;
     let pilihanLama = @json(old('sumber') ? (string) old('wo_gabung', '') : null);
-    function sembunyikanWo() {
+    // garansi perbaikan: pelanggan yang WO-nya baru selesai mengeluh lagi
+    function teksGaransi(g) {
+        return '<i class="bx bx-shield-x"></i> <strong>Masa garansi perbaikan:</strong> ' + (g.url ? '<a href="' + esc(g.url) + '" target="_blank">' + esc(g.nomor) + '</a>' : esc(g.nomor)) +
+            ' (' + esc(g.jenis) + ') selesai ' + esc(g.selesai) + ' — ' + (g.hari === 0 ? 'hari ini' : g.hari + ' hari lalu') + ', sisa garansi ' + g.sisa + ' hari. Teknisi: ' + esc(g.teknisi || '-') + '.' +
+            (g.catatan ? '<div class="text-muted">Catatan pengerjaan lalu: ' + esc(g.catatan) + '</div>' : '') +
+            '<div class="text-muted">WO untuk keluhan ini otomatis ditandai garansi; KPI teknisi di atas berkurang kecuali penyebabnya terbukti di luar kelalaian (alasan + foto, disetujui admin).</div>';
+    }    function sembunyikanWo() {
         permintaan++;
         panel.classList.add('d-none');
+        const pg = document.getElementById('panelGaransi'); if (pg) { pg.classList.add('d-none'); pg.innerHTML = ''; }
         daftarWo.innerHTML = '';
         $('#woTerpisah').checked = true; // tidak ada pilihan WO = catat terpisah (perilaku lama)
     }
@@ -170,7 +177,13 @@
         fetch(urlWo + '?' + qs, { headers: { Accept: 'application/json' } })
             .then((r) => r.ok ? r.json() : { data: [] })
             .then((j) => {
-                if (ke !== permintaan || !(j.data || []).length) return;
+                if (ke !== permintaan) return;
+                if (j.garansi) {
+                    let pg = document.getElementById('panelGaransi');
+                    if (!pg) { pg = document.createElement('div'); pg.id = 'panelGaransi'; pg.className = 'alert alert-warning small mt-2'; panel.parentNode.insertBefore(pg, panel); }
+                    pg.innerHTML = teksGaransi(j.garansi); pg.classList.remove('d-none');
+                }
+                if (!(j.data || []).length) return;
                 daftarWo.innerHTML = j.data.map((w, i) => {
                     // bawaan: WO pertama dipilih; kembali dari validasi gagal: pakai pilihan sebelumnya
                     const pilih = pilihanLama !== null ? String(w.id) === pilihanLama : i === 0;

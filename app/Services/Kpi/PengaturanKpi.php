@@ -74,6 +74,23 @@ class PengaturanKpi
         'kpi_wo_ingat_ulang' => '30', // ulangi tiap sekian menit selama belum diambil; 0 = sekali saja
         'kpi_wo_ingat_mulai' => '08:00',
         'kpi_wo_ingat_selesai' => '21:00',
+
+        // garansi perbaikan: keluhan berulang ≤ N hari setelah WO selesai mengurangi KPI teknisi WO lama (0 = mati)
+        'kpi_garansi_hari' => '14',
+        'kpi_kurang_garansi' => '3',
+
+        // disiplin status WO (pengingat saat batas, catatan KPI saat batas + toleransi); 0 = mati
+        'kpi_batas_mulai_menit' => '120', // diambil → "Mulai" (menit jam kerja, dari jadwal bila lebih lambat)
+        'kpi_batas_kerja_persen' => '200', // "Mulai" → Selesai / Tunda: persen durasi standar jenis pekerjaan
+        'kpi_batas_laporan_jam' => '24', // WO selesai → laporan dikirim (jam dinding)
+        'kpi_batas_toleransi_persen' => '50',
+        'kpi_sekaligus_menit' => '5', // mulai → selesai lebih cepat dari ini = status dibuat sekaligus
+        'kpi_gps_radius_m' => '500', // jarak maks dari titik pelanggan / WO saat Mulai & Selesai; 0 = lokasi hanya dicatat
+        'kpi_kurang_telat_mulai' => '1',
+        'kpi_kurang_lama_kerja' => '1',
+        'kpi_kurang_sekaligus' => '2',
+        'kpi_kurang_lokasi' => '1',
+        'kpi_kurang_laporan' => '1',
     ];
 
     /** Kunci yang bukan angka biasa. */
@@ -94,9 +111,29 @@ class PengaturanKpi
         'kpi_wo_ingat_ulang' => ['required', 'integer', 'min:0', 'max:1440'],
         'kpi_wo_ingat_mulai' => ['required', 'date_format:H:i'],
         'kpi_wo_ingat_selesai' => ['required', 'date_format:H:i'],
+        'kpi_garansi_hari' => ['required', 'integer', 'min:0', 'max:180'],
+        'kpi_batas_mulai_menit' => ['required', 'integer', 'min:0', 'max:2880'],
+        'kpi_batas_kerja_persen' => ['required', 'integer', 'min:0', 'max:1000'],
+        'kpi_batas_laporan_jam' => ['required', 'integer', 'min:0', 'max:240'],
+        'kpi_batas_toleransi_persen' => ['required', 'integer', 'min:0', 'max:500'],
+        'kpi_sekaligus_menit' => ['required', 'integer', 'min:0', 'max:240'],
+        'kpi_gps_radius_m' => ['required', 'integer', 'min:0', 'max:50000'],
     ];
 
     public const LABEL = [
+        'kpi_garansi_hari' => 'Masa garansi perbaikan (hari)',
+        'kpi_kurang_garansi' => 'Pengurangan keluhan berulang (per WO, dibagi porsi)',
+        'kpi_batas_mulai_menit' => 'Batas diambil → Mulai (menit jam kerja)',
+        'kpi_batas_kerja_persen' => 'Batas Mulai → Selesai/Tunda (% durasi standar jenis)',
+        'kpi_batas_laporan_jam' => 'Batas WO selesai → laporan dikirim (jam)',
+        'kpi_batas_toleransi_persen' => 'Toleransi setelah pengingat sebelum tercatat (%)',
+        'kpi_sekaligus_menit' => 'Mulai → Selesai kurang dari (menit) = status sekaligus',
+        'kpi_gps_radius_m' => 'Radius lokasi Mulai/Selesai (meter)',
+        'kpi_kurang_telat_mulai' => 'Pengurangan terlambat mulai',
+        'kpi_kurang_lama_kerja' => 'Pengurangan status tidak diperbarui',
+        'kpi_kurang_sekaligus' => 'Pengurangan status dibuat sekaligus',
+        'kpi_kurang_lokasi' => 'Pengurangan di luar lokasi / tanpa GPS',
+        'kpi_kurang_laporan' => 'Pengurangan laporan terlambat',
         'kpi_rupiah_per_poin' => 'Rupiah per poin KPI',
         'kpi_mulai_periode' => 'Mulai berlaku periode',
         'kpi_bonus_luar_jam' => 'Bonus per ambil di luar jam kerja',

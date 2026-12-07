@@ -52,6 +52,9 @@ class JenisPekerjaanController extends Controller
         ]);
         $data['perlu_qc'] = $request->boolean('perlu_qc');
         $data['perlu_pelanggan'] = $request->boolean('perlu_pelanggan');
+        if (\Illuminate\Support\Facades\Schema::hasColumn('jenis_pekerjaan', 'garansi')) {
+            $data['garansi'] = $request->boolean('garansi');
+        }
         $data['aktif'] = $request->boolean('aktif');
 
         return $data;

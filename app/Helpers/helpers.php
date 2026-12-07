@@ -330,7 +330,7 @@ function judulHalaman(): string
         'aduan' => 'Aduan Mitra', 'aduan-mitra' => 'Aduan', 'audit-log' => 'Audit Log', 'hari-libur' => 'Hari Libur',
         'jadwal-kerja' => 'Jadwal Kerja', 'shift-kerja' => 'Shift Kerja', 'jenis-pekerjaan' => 'Jenis Pekerjaan',
         'kpi' => 'KPI', 'kpi-skema' => 'Skema KPI', 'peran' => 'Peran & Izin', 'pelanggan-billing' => 'Pelanggan',
-        'pengaturan-tagihan' => 'Pengaturan Tagihan', 'pengajuan-izin' => 'Pengajuan Izin', 'notifikasi' => 'Notifikasi',
+        'pengaturan-tagihan' => 'Pengaturan Tagihan', 'pengajuan-izin' => 'Pengajuan Izin', 'notifikasi' => 'Notifikasi', 'status-server' => 'Status Server',
         'penagihan-show' => 'Tagihan', 'show-barang' => 'Barang', 'coming-soon' => 'Segera Hadir',
     ];
     if (isset($judul[$nama])) {

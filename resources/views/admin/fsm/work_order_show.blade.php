@@ -109,6 +109,42 @@
             </div>
         @endif
 
+        @php
+            $catatanWo = \App\Services\DisiplinWorkOrder::siap()
+                ? \App\Models\WorkOrderCatatan::with('user', 'workOrder', 'referensi')->where('work_order_id', $wo->id)->orWhere(fn ($q) => $q->where('jenis', 'garansi')->where('referensi_wo_id', $wo->id))->orderBy('id')->get()
+                : collect();
+            $garansiDari = $wo->garansi_dari_id ? \App\Models\WorkOrder::find($wo->garansi_dari_id) : null;
+        @endphp
+        @if ($garansiDari)
+            <div class="alert alert-warning small">
+                <i class="bx bx-shield-x"></i> <strong>Keluhan berulang (masa garansi)</strong> dari <a href="{{ route('work-order.show', $garansiDari->id) }}">{{ $garansiDari->nomor }}</a>
+                (selesai {{ $garansiDari->selesai_at?->format('d-m-Y H:i') }}).
+                Penyebab: <strong>{{ $wo->garansi_penyebab ? (\App\Models\WorkOrderCatatan::PENYEBAB[$wo->garansi_penyebab] ?? $wo->garansi_penyebab) : 'belum diisi (diisi teknisi saat Selesai)' }}</strong>
+            </div>
+        @endif
+        @if ($catatanWo->isNotEmpty())
+            <div class="card mb-4">
+                <h5 class="card-header">Catatan disiplin & garansi <small class="text-muted fw-normal">(mengurangi KPI kecuali dikecualikan · <a href="{{ route('kpi.catatan') }}">semua catatan</a>)</small></h5>
+                <div class="card-body">
+                    @foreach ($catatanWo as $c)
+                        <div class="border rounded p-2 mb-2">
+                            <div class="d-flex justify-content-between flex-wrap gap-1">
+                                <span class="small"><strong>{{ $c->label() }}</strong> · {{ $c->user->name ?? '#' . $c->user_id }}
+                                    @if ($c->work_order_id !== $wo->id) · di <a href="{{ route('work-order.show', $c->work_order_id) }}">{{ $c->workOrder->nomor ?? '' }}</a>@endif
+                                    @if ($c->referensi_wo_id && $c->referensi_wo_id !== $wo->id) · keluhan <a href="{{ route('work-order.show', $c->referensi_wo_id) }}">{{ $c->referensi->nomor ?? '' }}</a>@endif
+                                </span>
+                                {!! $c->badge() !!}
+                            </div>
+                            <div class="small text-muted">{{ $c->keterangan }}</div>
+                            @if (punyaIzin('gaji', 'work_order'))
+                                @include('admin.kpi.partials.catatan_putus', ['c' => $c])
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+
         <div class="card">
             <h5 class="card-header">Riwayat</h5>
             <div class="card-body">
@@ -122,6 +158,8 @@
                                 </div>
                                 <div class="small text-muted">{{ $l->user_nama ?? '#' . $l->user_id }} · {{ $l->created_at?->format('d-m-Y H:i') }}</div>
                                 @if ($l->catatan)<div class="small" style="white-space: pre-line">{{ $l->catatan }}</div>@endif
+                                @if ($l->lat !== null)<div class="small"><a href="https://www.google.com/maps/search/?api=1&query={{ urlencode($l->lat . ',' . $l->lng) }}" target="_blank" rel="noopener"><i class="bx bx-current-location"></i> lokasi teknisi</a>@if ($l->jarak_m !== null) · <span class="{{ $l->jarak_m > (int) \App\Services\Kpi\PengaturanKpi::get('kpi_gps_radius_m') && (int) \App\Services\Kpi\PengaturanKpi::get('kpi_gps_radius_m') > 0 ? 'text-danger fw-semibold' : 'text-muted' }}">±{{ \App\Services\DisiplinWorkOrder::teksJarak((int) $l->jarak_m) }} dari titik pekerjaan</span>@endif @if ($l->akurasi_m)<span class="text-muted">(akurasi ±{{ $l->akurasi_m }} m)</span>@endif</div>
+                                @elseif (in_array($l->aksi, ['mulai', 'selesai'], true) && $l->created_at && \App\Services\DisiplinWorkOrder::siap() && $l->created_at->gte(\App\Services\DisiplinWorkOrder::berlakuSejak()))<div class="small text-danger"><i class="bx bx-error"></i> tanpa lokasi GPS</div>@endif
                             </div>
                         </li>
                     @endforeach
@@ -312,7 +350,10 @@
                 <label class="form-label">Keterangan</label>
                 <textarea class="form-control mb-2" name="deskripsi" rows="3" maxlength="2000" required>{{ $wo->deskripsi }}</textarea>
                 <label class="form-label">Lokasi / alamat</label>
-                <input type="text" class="form-control" name="alamat" maxlength="255" value="{{ $wo->alamat }}">
+                <input type="text" class="form-control mb-2" name="alamat" maxlength="255" value="{{ $wo->alamat }}">
+                <label class="form-label">Titik lokasi (koordinat)</label>
+                <input type="text" class="form-control" name="titik" maxlength="500" value="{{ $wo->lat !== null ? $wo->lat . ', ' . $wo->lng : '' }}" placeholder="-7.12345, 112.12345 atau tautan Google Maps">
+                <div class="form-text">Isi bila lokasi bukan rumah pelanggan (mis. tiang / ODP / tarik kabel). Dipakai memeriksa lokasi GPS teknisi saat Mulai & Selesai.</div>
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary">Simpan</button></div>
         </form>

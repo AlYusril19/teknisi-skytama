@@ -310,7 +310,7 @@ class HitungKpi
         $kosong = fn () => [
             'diambil' => 0, 'tepat' => 0, 'telat' => 0, 'telat_urgen' => 0, 'luar_jam' => 0, 'unit_bonus' => 0,
             'poin' => 0.0, 'wo_selesai' => 0, 'berjadwal' => 0, 'tepat_jadwal' => 0, 'buka_ulang' => 0.0, 'revisi' => 0,
-            'aktif' => false, 'wo' => [], 'telat_daftar' => [], 'ju' => [],
+            'aktif' => false, 'wo' => [], 'telat_daftar' => [], 'ju' => [], 'disiplin' => [], 'disiplin_daftar' => [],
         ];
         $d = [];
         $ambil = function ($uid) use (&$d, $kosong) {
@@ -402,8 +402,14 @@ class HitungKpi
         try {
             $buka = AuditLog::where('aksi', 'tiket.buka')->whereBetween('created_at', [$awal, $akhir])->get();
             $woBuka = WorkOrder::with('penugasan')->whereIn('id', $buka->map(fn ($a) => $a->sebelum['work_order_id'] ?? null)->filter()->unique())->get()->keyBy('id');
+            // WO yang sudah tercatat garansi (keluhan berulang) tidak dihitung dua kali
+            $adaGaransi = \App\Services\DisiplinWorkOrder::siap()
+                ? \App\Models\WorkOrderCatatan::where('jenis', 'garansi')->whereIn('work_order_id', $woBuka->keys())->pluck('work_order_id')->flip()->all() : [];
             foreach ($buka as $a) {
                 $wo = $woBuka[$a->sebelum['work_order_id'] ?? 0] ?? null;
+                if ($wo && isset($adaGaransi[$wo->id])) {
+                    continue;
+                }
                 if (! $wo || $wo->status !== 'selesai' || ! $wo->selesai_at || $wo->selesai_at->diffInDays($a->created_at, false) > $hari) {
                     continue;
                 }
@@ -429,6 +435,25 @@ class HitungKpi
             }
         } catch (\Throwable $e) {
             Log::warning('KPI: data revisi laporan tidak terbaca: ' . $e->getMessage());
+        }
+
+        // 5. Catatan disiplin & garansi (kecuali yang dikecualikan admin) yang dibuat dalam periode
+        try {
+            if (\App\Services\DisiplinWorkOrder::siap()) {
+                $catatan = \App\Models\WorkOrderCatatan::with('workOrder:id,nomor')->where('status', '!=', 'dikecualikan')
+                    ->whereBetween('created_at', [$awal, $akhir])->orderBy('id')->get();
+                foreach ($catatan as $c) {
+                    $u = $ambil((int) $c->user_id);
+                    $d[$u]['aktif'] = true;
+                    $d[$u]['disiplin'][$c->jenis] = round(($d[$u]['disiplin'][$c->jenis] ?? 0) + (float) $c->bobot, 2);
+                    if (count($d[$u]['disiplin_daftar']) < 50) {
+                        $d[$u]['disiplin_daftar'][] = ['nomor' => $c->workOrder->nomor ?? ('#' . $c->work_order_id), 'jenis' => $c->label(), 'bobot' => (float) $c->bobot,
+                            'status' => $c->status, 'tanggal' => $c->created_at->format('d-m-Y'), 'ket' => $c->keterangan];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('KPI: catatan disiplin tidak terbaca: ' . $e->getMessage());
         }
 
         // hanya yang punya kegiatan WO di periode ini
@@ -497,7 +522,7 @@ class HitungKpi
                 'kecepatan' => $L && $L['diambil'] ? $L['tepat'] / $L['diambil'] : 1,
                 'penyelesaian' => $L && $mP > 0 ? $L['poin'] / $mP : 0,
                 'jadwal' => $L && $L['berjadwal'] ? $L['tepat_jadwal'] / $L['berjadwal'] : 1,
-                'kualitas' => 1 - (($L['buka_ulang'] ?? 0) + ($L['revisi'] ?? 0) + ($aduanDiKualitas === 'kualitas' ? $jmlAduan : 0)) / max(1, $L['wo_selesai'] ?? 0),
+                'kualitas' => 1 - (($L['buka_ulang'] ?? 0) + ($L['revisi'] ?? 0) + ($L['disiplin']['garansi'] ?? 0) + ($aduanDiKualitas === 'kualitas' ? $jmlAduan : 0)) / max(1, $L['wo_selesai'] ?? 0),
                 'respon' => $K && ($K['tindakan'] + $K['terlewat']) > 0 ? $K['tepat'] / ($K['tindakan'] + $K['terlewat']) : 1,
                 'volume' => $mT > 0 ? ($K['tindakan'] ?? 0) / $mT : 1,
                 'kualitas_op' => 1 - (($K['tutup_ulang'] ?? 0) + ($aduanDiKualitas === 'kualitas_op' ? $jmlAduan : 0)) / max(1, $K['tindakan'] ?? 0),
@@ -518,6 +543,11 @@ class HitungKpi
                     'buka_ulang' => round($L['buka_ulang'] * (float) $p['kpi_kurang_buka_ulang'], 2),
                     'revisi' => $L['revisi'] * (float) $p['kpi_kurang_revisi'],
                 ];
+                foreach (\App\Models\WorkOrderCatatan::KURANG as $jenis => $kunci) {
+                    if (! empty($L['disiplin'][$jenis])) {
+                        $kurang[$jenis] = round($L['disiplin'][$jenis] * (float) ($p[$kunci] ?? 0), 2);
+                    }
+                }
             }
             if ($K) {
                 $kurang += [
@@ -545,7 +575,10 @@ class HitungKpi
                     'luar_jam' => $L['luar_jam'], 'poin' => round($L['poin'], 2), 'poin_tertinggi' => round($mP, 2),
                     'wo_selesai' => $L['wo_selesai'], 'berjadwal' => $L['berjadwal'], 'tepat_jadwal' => $L['tepat_jadwal'],
                     'buka_ulang' => round($L['buka_ulang'], 2), 'revisi' => $L['revisi'],
-                ];
+                ] + $L['disiplin'];
+                if (! empty($L['disiplin_daftar'])) {
+                    $rincian['disiplin_daftar'] = $L['disiplin_daftar'];
+                }
                 $rincian['wo'] = $L['wo'];
                 $rincian['telat_daftar'] = array_slice($L['telat_daftar'], 0, 50);
                 if (! empty($L['ju'])) {

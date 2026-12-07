@@ -50,6 +50,12 @@
                         <label class="form-label" for="alamat">Lokasi / alamat pekerjaan <span class="text-muted small">(opsional)</span></label>
                         <input type="text" class="form-control" id="alamat" name="alamat" maxlength="255" value="{{ old('alamat') }}" placeholder="kosongkan = alamat pelanggan / desa">
                     </div>
+                    <div class="col-12">
+                        <label class="form-label" for="titik">Titik lokasi (koordinat) <span class="text-muted small">(opsional)</span></label>
+                        <input type="text" class="form-control @error('titik') is-invalid @enderror" id="titik" name="titik" maxlength="500" value="{{ old('titik') }}" placeholder="-7.12345, 112.12345 atau tempel tautan Google Maps">
+                        @error('titik')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        <div class="form-text">Isi bila lokasi bukan rumah pelanggan (mis. tiang / ODP / tarik kabel). Dipakai memeriksa lokasi GPS teknisi saat Mulai & Selesai. Kosong = memakai koordinat pelanggan di Billing.</div>
+                    </div>
                 </div>
             </div>
 
@@ -186,13 +192,27 @@
     }
     // C2: peringatan (tidak memblokir) bila pelanggan sudah ada di WO yang masih berjalan → cegah WO ganda
     const urlWo = @json(route('pelanggan-billing.wo-aktif'));
-    function peringatanWo(li, p) {
+    // garansi perbaikan: pelanggan yang WO-nya baru selesai mengeluh lagi
+    function teksGaransi(g) {
+        return '<i class="bx bx-shield-x"></i> <strong>Masa garansi perbaikan:</strong> ' + (g.url ? '<a href="' + esc(g.url) + '" target="_blank">' + esc(g.nomor) + '</a>' : esc(g.nomor)) +
+            ' (' + esc(g.jenis) + ') selesai ' + esc(g.selesai) + ' — ' + (g.hari === 0 ? 'hari ini' : g.hari + ' hari lalu') + ', sisa garansi ' + g.sisa + ' hari. Teknisi: ' + esc(g.teknisi || '-') + '.' +
+            (g.catatan ? '<div class="text-muted">Catatan pengerjaan lalu: ' + esc(g.catatan) + '</div>' : '') +
+            '<div class="text-muted">WO untuk keluhan ini otomatis ditandai garansi; KPI teknisi di atas berkurang kecuali penyebabnya terbukti di luar kelalaian (alasan + foto, disetujui admin).</div>';
+    }    function peringatanWo(li, p) {
         const qs = new URLSearchParams();
         [['id', p.id], ['kode', p.kode], ['desa', p.desa]].forEach(([k, v]) => { if (v) qs.set(k, v); });
         fetch(urlWo + '?' + qs, { headers: { Accept: 'application/json' } })
             .then((r) => r.ok ? r.json() : { data: [] })
             .then((j) => {
-                if (!(j.data || []).length || !li.isConnected) return;
+                if (!li.isConnected) return;
+                if (j.garansi) {
+                    li.classList.add('flex-wrap');
+                    const g = document.createElement('div');
+                    g.className = 'w-100 small alert alert-warning py-1 px-2 mt-1 mb-0';
+                    g.innerHTML = teksGaransi(j.garansi);
+                    li.appendChild(g);
+                }
+                if (!(j.data || []).length) return;
                 li.classList.add('flex-wrap');
                 const div = document.createElement('div');
                 div.className = 'w-100 small text-warning mt-1';

@@ -52,6 +52,10 @@ class TolakAkunNonaktif
         if ($tokenWo !== '' && \App\Services\PengingatWorkOrder::perluCek()) {
             app()->terminating(fn () => \App\Services\PengingatWorkOrder::jalankan($tokenWo));
         }
+        // disiplin status WO & laporan (batas waktu, pengingat ke teknisi, catatan KPI): sekali per menit, setelah respons terkirim
+        if ($tokenWo !== '' && \App\Services\DisiplinWorkOrder::perluCek()) {
+            app()->terminating(fn () => \App\Services\DisiplinWorkOrder::jalankan($tokenWo));
+        }
 
         return $next($request);
     }

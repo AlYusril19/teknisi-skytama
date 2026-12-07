@@ -102,6 +102,7 @@ class WorkOrderController extends Controller
             'jadwal' => 'nullable|date',
             'deskripsi' => 'required|string|max:2000',
             'alamat' => 'nullable|string|max:255',
+            'titik' => ['nullable', 'string', 'max:500', function ($a, $v, $gagal) { if (trim((string) $v) !== '' && ! \App\Services\DisiplinWorkOrder::bacaTitik($v)) { $gagal('Titik lokasi tidak dikenali. Tempel koordinat "-7.12345, 112.12345" atau tautan Google Maps yang berisi koordinat.'); } }],
             'pelanggan_kode' => 'nullable|array|max:' . self::MAKS_PELANGGAN,
             'pelanggan_kode.*' => 'string|max:40',
             'manual' => 'nullable|array|max:20',
@@ -178,6 +179,8 @@ class WorkOrderController extends Controller
                 'desa' => $desa,
                 'jumlah_pelanggan_desa' => $jumlahDesa,
                 'alamat' => $data['alamat'] ?? null,
+                'lat' => \App\Services\DisiplinWorkOrder::bacaTitik($data['titik'] ?? null)[0] ?? null,
+                'lng' => \App\Services\DisiplinWorkOrder::bacaTitik($data['titik'] ?? null)[1] ?? null,
                 'deskripsi' => $data['deskripsi'],
                 'jadwal' => $data['jadwal'] ?? null,
                 'status' => 'baru',
@@ -237,8 +240,15 @@ class WorkOrderController extends Controller
             'jadwal' => 'nullable|date',
             'deskripsi' => 'required|string|max:2000',
             'alamat' => 'nullable|string|max:255',
+            'titik' => ['nullable', 'string', 'max:500', function ($a, $v, $gagal) { if (trim((string) $v) !== '' && ! \App\Services\DisiplinWorkOrder::bacaTitik($v)) { $gagal('Titik lokasi tidak dikenali. Tempel koordinat "-7.12345, 112.12345" atau tautan Google Maps yang berisi koordinat.'); } }],
         ]);
+        $titik = \App\Services\DisiplinWorkOrder::bacaTitik($data['titik'] ?? null);
+        unset($data['titik']);
         $workOrder->fill($data + ['jadwal' => null, 'alamat' => null]);
+        if ($request->has('titik')) {
+            $workOrder->lat = $titik[0] ?? null;
+            $workOrder->lng = $titik[1] ?? null;
+        }
         [$sebelum, $sesudah] = Audit::perubahan($workOrder);
         if (! $sesudah) {
             return back()->with('success', 'Tidak ada perubahan.');

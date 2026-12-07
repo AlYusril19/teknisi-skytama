@@ -152,7 +152,7 @@
               $lihatKeuangan = punyaIzin('penagihan', 'pembayaran', 'reimburse');
               $lihatSdm = punyaIzin('gaji', 'shift', 'hari_libur');
               $superadmin = session('user_role') === 'superadmin';
-              $lihatPengaturan = punyaIzin('biaya', 'kendaraan', 'jenis_pekerjaan', 'pengaturan_tagihan', 'audit.lihat') || $superadmin;
+              $lihatPengaturan = punyaIzin('biaya', 'kendaraan', 'jenis_pekerjaan', 'pengaturan_tagihan', 'audit.lihat', 'sistem.status') || $superadmin;
               $gangguanBelum = null;
               if (punyaIzin('tiket')) {
                   try { $gangguanBelum = \App\Models\GangguanJaringan::where('status', 'down')->whereNull('tindakan')->where(fn ($w) => $w->whereNull('jadwal_at')->orWhere('jadwal_at', '<=', now()))->count(); } catch (\Throwable $e) { $gangguanBelum = null; }
@@ -317,7 +317,7 @@
                 <div>KPI</div>
               </a>
               <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('kpi.*') && ! \Route::is('kpi.pengaturan*') ? 'active' : '' }}">
+                <li class="menu-item {{ \Route::is('kpi.*') && ! \Route::is('kpi.pengaturan*') && ! \Route::is('kpi.catatan*') ? 'active' : '' }}">
                   <a href="{{ route('kpi.index') }}" class="menu-link"><div>Nilai KPI Bulanan</div></a>
                 </li>
                 <li class="menu-item {{ \Route::is('kpi-skema.*') ? 'active' : '' }}">
@@ -325,6 +325,10 @@
                 </li>
                 <li class="menu-item {{ \Route::is('kpi.pengaturan*') ? 'active' : '' }}">
                   <a href="{{ route('kpi.pengaturan') }}" class="menu-link"><div>Pengaturan KPI</div></a>
+                </li>
+                @php $jmlAjuan = \App\Services\DisiplinWorkOrder::siap() ? \App\Models\WorkOrderCatatan::where('status', 'diajukan')->count() : 0; @endphp
+                <li class="menu-item {{ \Route::is('kpi.catatan*') ? 'active' : '' }}">
+                  <a href="{{ route('kpi.catatan') }}" class="menu-link"><div>Catatan disiplin</div>@if ($jmlAjuan)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlAjuan }}</span>@endif</a>
                 </li>
               </ul>
             </li>
@@ -406,6 +410,14 @@
               <a href="{{ route('audit-log.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-history"></i>
                 <div>Audit Log</div>
+              </a>
+            </li>
+            @endif
+            @if (punyaIzin('sistem.status'))
+            <li class="menu-item {{ \Route::is('status-server.*') ? 'active' : '' }}">
+              <a href="{{ route('status-server.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-server"></i>
+                <div>Status Server</div>
               </a>
             </li>
             @endif

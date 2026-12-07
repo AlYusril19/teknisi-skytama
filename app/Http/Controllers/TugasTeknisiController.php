@@ -51,7 +51,19 @@ class TugasTeknisiController extends Controller
         abort_unless($ikut || in_array($workOrder->status, WorkOrder::AKTIF, true), 404);
         $nama = User::whereIn('id', $workOrder->penugasan->pluck('user_id'))->pluck('name', 'id');
 
-        return view('teknisi.tugas_show', ['wo' => $workOrder, 'nama' => $nama, 'ikut' => $ikut]);
+        // garansi & catatan disiplin (aman bila tabel belum dimigrasi)
+        $catatan = collect();
+        $garansiDari = null;
+        if (\App\Services\DisiplinWorkOrder::siap()) {
+            $uid = (int) session('user_id');
+            $catatan = \App\Models\WorkOrderCatatan::with('workOrder', 'user')
+                ->where(fn ($q) => $q->where(fn ($x) => $x->where('work_order_id', $workOrder->id)->where('user_id', $uid))
+                    ->orWhere(fn ($x) => $x->where('jenis', 'garansi')->where('referensi_wo_id', $workOrder->id)))
+                ->orderBy('id')->get();
+            $garansiDari = $workOrder->garansi_dari_id ? WorkOrder::with('penugasan.user', 'jenis')->find($workOrder->garansi_dari_id) : null;
+        }
+
+        return view('teknisi.tugas_show', ['wo' => $workOrder, 'nama' => $nama, 'ikut' => $ikut, 'catatan' => $catatan, 'garansiDari' => $garansiDari]);
     }
 
     public function ambil(WorkOrder $workOrder)
@@ -111,6 +123,29 @@ class TugasTeknisiController extends Controller
             . '. Admin sudah dikabari. Tekan "Mulai kerjakan" saat kembali ke lokasi.');
     }
 
+    /** Teknisi mengajukan pengecualian atas catatan disiplin / garansi (alasan + bukti). */
+    public function ajukanCatatan(Request $request, \App\Models\WorkOrderCatatan $catatan)
+    {
+        abort_unless(\App\Services\DisiplinWorkOrder::bolehAjukan($catatan, (int) session('user_id')), 403);
+        $data = $request->validate([
+            'alasan' => 'required|string|min:10|max:1000',
+            'penyebab' => ['nullable', Rule::in(array_keys(\App\Models\WorkOrderCatatan::PENYEBAB))],
+            'bukti' => 'nullable|image|max:8192',
+        ], [], ['bukti' => 'foto bukti']);
+        $path = $request->hasFile('bukti') ? $request->file('bukti')->store('bukti_kpi', 'public') : null;
+        try {
+            \App\Services\DisiplinWorkOrder::ajukan($catatan, $data['alasan'], $path, $data['penyebab'] ?? null);
+        } catch (InvalidArgumentException $e) {
+            if ($path) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($path);
+            }
+
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Pengecualian diajukan; menunggu keputusan admin.');
+    }
+
     public function aksi(Request $request, WorkOrder $workOrder)
     {
         $workOrder->load('penugasan');
@@ -118,14 +153,61 @@ class TugasTeknisiController extends Controller
         $data = $request->validate([
             'aksi' => ['required', Rule::in(array_keys(AlurWorkOrder::AKSI_TEKNISI))],
             'catatan' => 'nullable|string|max:2000',
-        ]);
+            'lat' => 'nullable|numeric|between:-90,90',
+            'lng' => 'nullable|numeric|between:-180,180',
+            'akurasi' => 'nullable|numeric|min:0',
+            'garansi_penyebab' => ['nullable', Rule::in(array_keys(\App\Models\WorkOrderCatatan::PENYEBAB))],
+            'garansi_alasan' => 'nullable|string|max:1000',
+            'garansi_bukti' => 'nullable|image|max:8192',
+        ], [], ['garansi_bukti' => 'foto bukti penyebab']);
+
+        // WO dalam masa garansi: penyebab kendala berulang wajib diisi saat Selesai
+        $isiGaransi = $data['aksi'] === 'selesai' && $workOrder->garansi_dari_id && \App\Services\DisiplinWorkOrder::siap()
+            && \App\Models\WorkOrderCatatan::where('jenis', 'garansi')->where('referensi_wo_id', $workOrder->id)->exists();
+        $buktiPath = null;
+        if ($isiGaransi) {
+            $p = $data['garansi_penyebab'] ?? null;
+            if (! $p) {
+                return back()->withInput()->with('error', 'WO ini keluhan berulang (masa garansi): pilih penyebab kendala sebelum Selesai.');
+            }
+            if ($p !== 'kelalaian' && (mb_strlen(trim((string) ($data['garansi_alasan'] ?? ''))) < 10 || ! $request->hasFile('garansi_bukti'))) {
+                return back()->withInput()->with('error', 'Penyebab selain kelalaian wajib alasan jelas (min. 10 huruf) dan foto bukti.');
+            }
+            if ($request->hasFile('garansi_bukti')) {
+                $buktiPath = $request->file('garansi_bukti')->store('bukti_kpi', 'public');
+            }
+        }
 
         try {
             AlurWorkOrder::aksiTeknisi($workOrder, $data['aksi'], $data['catatan'] ?? null);
         } catch (InvalidArgumentException $e) {
+            if ($buktiPath) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($buktiPath);
+            }
+
             return back()->withInput()->with('error', $e->getMessage());
         }
 
+        // disiplin: lokasi GPS, status sekaligus, penyebab garansi. Gagal di sini tidak membatalkan aksi.
+        $peringatan = [];
+        try {
+            $wo = $workOrder->fresh();
+            if (in_array($data['aksi'], ['mulai', 'selesai'], true)) {
+                $peringatan[] = \App\Services\DisiplinWorkOrder::periksaLokasi($wo, $data['aksi'], $data['lat'] ?? null, $data['lng'] ?? null, $data['akurasi'] ?? null);
+            }
+            if ($data['aksi'] === 'selesai') {
+                $peringatan[] = \App\Services\DisiplinWorkOrder::periksaSekaligus($wo);
+                if ($isiGaransi) {
+                    \App\Services\DisiplinWorkOrder::isiPenyebab($wo, $data['garansi_penyebab'], $data['garansi_alasan'] ?? null, $buktiPath);
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Disiplin aksi WO gagal: ' . $e->getMessage());
+        }
+        $peringatan = array_values(array_filter($peringatan));
+        if ($peringatan) {
+            session()->flash('warning', implode(' ', $peringatan));
+        }
         $pesan = [
             'mulai' => 'Pekerjaan dimulai.',
             'tunda' => 'Pekerjaan ditunda.',

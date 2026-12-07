@@ -11,7 +11,7 @@
         'kecepatan' => ($h['diambil'] ?? 0) . ' WO diambil sendiri, ' . ($h['tepat'] ?? 0) . ' tepat target' . (($h['diambil'] ?? 0) == 0 ? ' (tidak ada data: nilai penuh)' : ''),
         'penyelesaian' => ($h['wo_selesai'] ?? 0) . ' WO selesai, poin ' . ($h['poin'] ?? 0) . ' dari tertinggi ' . ($h['poin_tertinggi'] ?? 0) . ' (sesama skema)',
         'jadwal' => ($h['tepat_jadwal'] ?? 0) . ' dari ' . ($h['berjadwal'] ?? 0) . ' WO berjadwal' . (($h['berjadwal'] ?? 0) == 0 ? ' (tidak ada: nilai penuh)' : ''),
-        'kualitas' => 'tiket dibuka kembali ' . ($h['buka_ulang'] ?? 0) . ', laporan direvisi ' . ($h['revisi'] ?? 0) . ', aduan mitra terbukti ' . ($r['aduan'] ?? 0),
+        'kualitas' => 'tiket dibuka kembali ' . ($h['buka_ulang'] ?? 0) . ', keluhan berulang (garansi) ' . ($h['garansi'] ?? 0) . ', laporan direvisi ' . ($h['revisi'] ?? 0) . ', aduan mitra terbukti ' . ($r['aduan'] ?? 0),
         'respon' => ($o['tepat'] ?? 0) . ' tepat dari ' . ($o['tindakan'] ?? 0) . ' tindakan' . (($o['terlewat'] ?? 0) > 0 ? ' + ' . $o['terlewat'] . ' bagian tugas terlewat' : ''),
         'volume' => ($o['tindakan'] ?? 0) . ' dari tertinggi ' . ($o['tindakan_tertinggi'] ?? 0) . ' (sesama skema)',
         'kualitas_op' => 'tiket ditutup lalu dibuka kembali ' . ($o['tutup_ulang'] ?? 0) . (isset($b['kualitas']) ? '' : ', aduan mitra terbukti ' . ($r['aduan'] ?? 0)),
@@ -21,6 +21,9 @@
         'buka_ulang' => 'tiket dibuka kembali', 'revisi' => 'laporan direvisi',
         'telat_op' => 'telat menindak (' . ($o['telat'] ?? 0) . ')', 'terlewat' => 'tugas terlewat', 'tutup_ulang' => 'tiket ditutup lalu dibuka kembali',
         'aduan' => 'aduan mitra (' . ($r['aduan'] ?? 0) . ')',
+        'garansi' => 'keluhan berulang / garansi (' . ($h['garansi'] ?? 0) . ')', 'telat_mulai' => 'terlambat mulai (' . ($h['telat_mulai'] ?? 0) . ')',
+        'lama_kerja' => 'status tidak diperbarui (' . ($h['lama_kerja'] ?? 0) . ')', 'sekaligus' => 'status dibuat sekaligus (' . ($h['sekaligus'] ?? 0) . ')',
+        'lokasi' => 'di luar lokasi / tanpa GPS (' . ($h['lokasi'] ?? 0) . ')', 'laporan' => 'laporan terlambat (' . ($h['laporan'] ?? 0) . ')',
     ];
     $bonusDasar = collect([
         isset($r['hitungan']) ? ($h['luar_jam'] ?? 0) . ' kali ambil / gabung di luar jam kerja' : null,
@@ -72,6 +75,13 @@
     <div class="small fw-semibold">Gangguan sengaja dimatikan / dijadwalkan / dikecualikan bulan ini ({{ $r['jumlah_kecuali_op'] ?? count($r['kecuali_op_daftar']) }}) — tidak dihitung terlewat</div>
     <ul class="small mb-3">@foreach ($r['kecuali_op_daftar'] as $t)<li>{{ $t['sasaran'] }} · {{ $t['jenis'] }}@if (! empty($t['alasan'])): <span class="text-muted">{{ $t['alasan'] }}</span>@endif</li>@endforeach</ul>
 @endif
+@if (! empty($r['disiplin_daftar']))
+    <div class="small fw-semibold">Catatan disiplin & garansi (mengurangi nilai; bisa diajukan pengecualian di halaman tugas)</div>
+    <ul class="small mb-3">@foreach ($r['disiplin_daftar'] as $t)
+        <li>{{ $t['tanggal'] }} · {{ $t['nomor'] }} · <strong>{{ $t['jenis'] }}</strong>@if ($t['bobot'] != 1) (porsi {{ $t['bobot'] * 100 }}%)@endif @if ($t['status'] === 'diajukan')<span class="badge bg-label-warning">pengecualian diajukan</span>@endif<div class="text-muted">{{ $t['ket'] }}</div></li>
+    @endforeach</ul>
+@endif
+
 @if (! empty($r['jadwal_ulang_daftar']))
     <div class="small fw-semibold">Jadwal ulang WO (pelanggan tidak di rumah) — tepat jadwal dihitung dari jadwal baru</div>
     <ul class="small mb-3">@foreach ($r['jadwal_ulang_daftar'] as $t)

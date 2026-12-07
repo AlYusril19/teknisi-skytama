@@ -771,6 +771,7 @@ Web ini **sudah production**. Setiap push ke `master` harus aman untuk data dan 
 | `fsm:pantau-jaringan` | tiap 5 menit, `withoutOverlapping(10)` | §11 |
 | `fsm:ingat-jadwal` | tiap 15 menit (kirim sekali per hari pada jamnya) | §13.3 |
 | `bersihkan-notifikasi` (closure) | harian 02:30 | hapus riwayat pusat notifikasi > 90 hari |
+| `detak-scheduler` (closure) | tiap menit | menulis cache `sistem:detak-scheduler`; dibaca halaman Status Server untuk tahu cron masih jalan |
 
 Server production wajib punya cron:
 
@@ -779,6 +780,19 @@ Server production wajib punya cron:
 ```
 
 Tanpa cron, gangguan hanya diperiksa saat admin menekan tombol Periksa.
+
+### 16.1a Status Server (`KondisiServer`, Beta 1.9.9.4)
+
+Menu **Status Server** (izin `sistem.status`, kelompok Sensitif; superadmin/owner otomatis) menampilkan apa yang kurang di server agar web berjalan normal. Hanya membaca, tidak mengubah apa pun. Setiap baris: status (Perlu diperbaiki / Disarankan / Normal / Info), kondisi, dan saran perintah perbaikannya.
+
+| Grup | Yang diperiksa |
+|---|---|
+| PHP | versi ≥ 8.1; ekstensi wajib (ctype, curl, dom, fileinfo, filter, hash, json, mbstring, openssl, pcre, pdo, pdo_mysql, session, tokenizer, xml); disarankan (gd & exif untuk foto kendaraan, opcache, zip, intl); `upload_max_filesize` ≥ 5M, `post_max_size` ≥ 40M, `max_file_uploads` ≥ 10, `memory_limit` ≥ 256M; zona waktu |
+| Aplikasi | APP_KEY, APP_DEBUG di production, APP_URL vs alamat yang dibuka, folder storage & bootstrap/cache bisa ditulis, tautan `public/storage`, paket di `composer.lock` vs `vendor` (kurang / beda versi), migrasi belum dijalankan, cache config/route |
+| Database | koneksi & versi, ukuran |
+| Penyimpanan | sisa disk (< 1 GB / 5% = masalah, < 5 GB / 15% = saran), ukuran foto upload & log (dihitung paling sering tiap 30 menit; "Periksa ulang" menghitung ulang) |
+| Layanan latar | cache, cron (`detak-scheduler` > 5 menit = berhenti), antrean (sync / database: tugas tertahan > 10 menit = worker mati), `failed_jobs` |
+| Koneksi API | Gudang (`/api/user` dengan token sesi; 401 = token kedaluwarsa, bukan server mati; > 2 detik = lambat), Billing + kesegaran monitoring jaringan |
 
 ### 16.2 Checklist deploy (setiap rilis)
 

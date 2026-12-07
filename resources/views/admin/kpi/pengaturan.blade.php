@@ -16,6 +16,9 @@
         'Pemantau jaringan' => ['kpi_pantau_router_menit', 'kpi_pantau_massal', 'kpi_pantau_kecuali_suspend', 'kpi_pantau_kecuali_profile', 'kpi_pantau_kecuali_paket'],
         'Jadwal ulang work order' => ['kpi_maks_jadwal_ulang'],
         'Pengingat WO belum diambil' => ['kpi_wo_ingat_menit', 'kpi_wo_ingat_ulang', 'kpi_wo_ingat_mulai', 'kpi_wo_ingat_selesai'],
+        'Garansi perbaikan (keluhan berulang)' => ['kpi_garansi_hari', 'kpi_kurang_garansi'],
+        'Disiplin status WO & laporan' => ['kpi_batas_mulai_menit', 'kpi_batas_kerja_persen', 'kpi_batas_laporan_jam', 'kpi_batas_toleransi_persen', 'kpi_sekaligus_menit', 'kpi_gps_radius_m'],
+        'Pengurangan disiplin (poin)' => ['kpi_kurang_telat_mulai', 'kpi_kurang_lama_kerja', 'kpi_kurang_sekaligus', 'kpi_kurang_lokasi', 'kpi_kurang_laporan'],
     ];
     $hariNama = [1 => 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 @endphp
@@ -79,6 +82,10 @@
                                 @if ($k === 'kpi_persen_helper')<div class="form-text">Sesama teknisi dibagi rata. Helper / magang mendapat persen ini tanpa mengurangi bagian teknisi. Admin bisa mengganti per WO di halaman work order (wajib alasan).</div>@endif
                                 @if ($k === 'kpi_bonus_luar_jam')<div class="form-text">Per kali ambil / gabung di luar jam kerja; WO urgen dihitung ganda.</div>@endif
                                 @if ($k === 'kpi_kantor_hari')<div class="form-text">Operator yang sudah diatur di <a href="{{ route('jadwal-kerja.index') }}">Jadwal Kerja</a> dinilai menurut shift-nya sendiri.</div>@endif
+                                @if ($k === 'kpi_garansi_hari')<div class="form-text">WO baru (jenis bertanda garansi di <a href="{{ route('jenis-pekerjaan.index') }}">Jenis Pekerjaan</a>) untuk pelanggan yang WO-nya selesai ≤ sekian hari lalu ditandai garansi & ditampilkan saat membuat tiket / WO. Teknisi WO baru wajib mengisi penyebab; selain kelalaian butuh alasan + foto dan persetujuan admin. 0 = mati.</div>@endif
+                                @if ($k === 'kpi_batas_kerja_persen')<div class="form-text">Mis. durasi standar 60 menit × 200% = 120 menit jam kerja sejak Mulai. Jenis dengan durasi 0 tidak dibatasi.</div>@endif
+                                @if ($k === 'kpi_batas_toleransi_persen')<div class="form-text">Saat batas tercapai teknisi diingatkan (Telegram); bila setelah tambahan sekian % masih belum diperbarui, tercatat mengurangi KPI dan admin dikabari. Semua catatan bisa diajukan pengecualian di <a href="{{ route('kpi.catatan') }}">Catatan disiplin</a>.</div>@endif
+                                @if ($k === 'kpi_gps_radius_m')<div class="form-text">Titik: koordinat pelanggan di Billing, atau titik lokasi yang diisi admin di WO. WO tanpa titik: lokasi hanya dicatat. 0 = lokasi hanya dicatat (tidak dinilai).</div>@endif
                                 @if ($k === 'kpi_notif_ingat_persen')<div class="form-text">Mis. target 30 menit, 70% → pengingat di menit ke-21 jam kerja. Sekali per gangguan. 0 = tanpa pengingat.</div>@endif
                                 @if ($k === 'kpi_wo_ingat_menit')<div class="form-text">WO berstatus baru yang belum diambil teknisi selama sekian menit (dihitung dari masuk antrean, atau dari jadwalnya bila dijadwalkan) dikabarkan lewat Telegram & lonceng ke semua pemegang izin Work Order. Admin bisa menjeda per WO dengan alasan. 0 = tanpa pengingat.</div>@endif
                                 @if ($k === 'kpi_wo_ingat_ulang')<div class="form-text">0 = sekali saja per WO (diulang lagi setelah jeda berakhir).</div>@endif

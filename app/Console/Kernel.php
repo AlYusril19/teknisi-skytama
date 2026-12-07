@@ -15,6 +15,8 @@ class Kernel extends ConsoleKernel
         // pemantau gangguan jaringan (baca API Billing). Butuh cron: * * * * * php artisan schedule:run
         $schedule->command('fsm:pantau-jaringan')->everyFiveMinutes()->withoutOverlapping(10);
         // pengingat jadwal kerja esok hari (jam diatur di Pengaturan KPI; sekali per hari)
+        // detak: halaman Status Server memeriksa cron schedule:run masih berjalan
+        $schedule->call(fn () => \Illuminate\Support\Facades\Cache::forever(\App\Services\KondisiServer::KUNCI_DETAK, time()))->everyMinute()->name('detak-scheduler');
         // riwayat pusat notifikasi lebih dari 90 hari dihapus
         $schedule->call(fn () => \App\Services\PusatNotifikasi::bersihkan())->dailyAt('02:30')->name('bersihkan-notifikasi')->withoutOverlapping();
         $schedule->command('fsm:ingat-jadwal')->everyFifteenMinutes()->withoutOverlapping(10);

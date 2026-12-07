@@ -92,7 +92,16 @@ class PelangganBillingController extends Controller
         ]);
         $wo = WoAktifPelanggan::cari($data['id'] ?? null, $data['kode'] ?? null, $data['desa'] ?? null);
 
-        return response()->json(['ok' => true, 'data' => $wo->map(fn ($w) => WoAktifPelanggan::ringkas($w))->values()]);
+        // garansi perbaikan: WO selesai ≤ N hari lalu untuk pelanggan ini (peringatan keluhan berulang)
+        $garansi = null;
+        try {
+            $g = \App\Services\DisiplinWorkOrder::cariGaransi($data['id'] ?? null, $data['kode'] ?? null);
+            $garansi = $g ? \App\Services\DisiplinWorkOrder::ringkasGaransi($g) : null;
+        } catch (\Throwable $e) {
+            $garansi = null;
+        }
+
+        return response()->json(['ok' => true, 'data' => $wo->map(fn ($w) => WoAktifPelanggan::ringkas($w))->values(), 'garansi' => $garansi]);
     }
 
     public function show(string $pelanggan)

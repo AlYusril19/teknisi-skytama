@@ -87,6 +87,7 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::post('/tugas/{workOrder}/aksi', [TugasTeknisiController::class, 'aksi'])->name('tugas.aksi');
     Route::post('/tugas/{workOrder}/ambil', [TugasTeknisiController::class, 'ambil'])->name('tugas.ambil');
     Route::post('/tugas/{workOrder}/gabung', [TugasTeknisiController::class, 'gabung'])->name('tugas.gabung');
+    Route::post('/tugas-catatan/{catatan}/ajukan', [TugasTeknisiController::class, 'ajukanCatatan'])->name('tugas.catatan.ajukan');
     Route::post('/tugas/{workOrder}/jadwal-ulang', [TugasTeknisiController::class, 'jadwalUlang'])->name('tugas.jadwal-ulang');
     Route::get('/kpi-saya', [KpiSayaController::class, 'index'])->name('kpi-saya.index');
     Route::get('/jadwal-saya', [\App\Http\Controllers\JadwalSayaController::class, 'index'])->name('jadwal-saya.index');
@@ -127,6 +128,10 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::get('/jadwal-saya-admin', [\App\Http\Controllers\JadwalSayaController::class, 'index'])->name('jadwal-saya-admin.index');
     Route::post('/jadwal-saya-admin/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya-admin.ajukan');
     Route::post('/jadwal-saya-admin/pengajuan/{pengajuan}/batal', [\App\Http\Controllers\JadwalSayaController::class, 'batal'])->name('jadwal-saya-admin.batal');
+
+    // catatan disiplin & garansi KPI teknisi: pemegang izin gaji (KPI) atau work order
+    Route::get('/kpi-catatan', [\App\Http\Controllers\KpiCatatanController::class, 'index'])->name('kpi.catatan')->middleware('izin:gaji,work_order');
+    Route::post('/kpi-catatan/{catatan}/putuskan', [\App\Http\Controllers\KpiCatatanController::class, 'putuskan'])->name('kpi.catatan.putuskan')->middleware('izin:gaji,work_order');
 
     Route::middleware('izin:gaji')->group(function () {
         Route::resource('/item-gaji', ItemGajiController::class);
@@ -214,6 +219,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     });
     Route::resource('/jenis-pekerjaan', JenisPekerjaanController::class)->only(['index', 'store', 'update'])->parameters(['jenis-pekerjaan' => 'jenisPekerjaan'])->middleware('izin:jenis_pekerjaan');
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index')->middleware('izin:audit.lihat');
+    Route::get('/status-server', [\App\Http\Controllers\StatusServerController::class, 'index'])->name('status-server.index')->middleware('izin:sistem.status');
 });
 
 // Role & hak akses: khusus superadmin (tidak bisa diberikan lewat checklist)

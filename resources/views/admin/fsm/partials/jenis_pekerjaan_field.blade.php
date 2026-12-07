@@ -33,6 +33,12 @@
             <input class="form-check-input" type="checkbox" name="perlu_pelanggan" value="1" id="plg-{{ $id }}" {{ ($j?->perlu_pelanggan ?? true) ? 'checked' : '' }}>
             <label class="form-check-label" for="plg-{{ $id }}">Wajib pelanggan Billing</label>
         </div>
+        @if (\Illuminate\Support\Facades\Schema::hasColumn('jenis_pekerjaan', 'garansi'))
+        <div class="form-check" title="WO jenis ini untuk pelanggan yang baru selesai dikerjakan dihitung keluhan berulang (masa garansi) dan mengurangi KPI teknisi sebelumnya">
+            <input class="form-check-input" type="checkbox" name="garansi" value="1" id="gar-{{ $id }}" {{ ($j?->garansi ?? true) ? 'checked' : '' }}>
+            <label class="form-check-label" for="gar-{{ $id }}">Masuk garansi perbaikan (keluhan berulang)</label>
+        </div>
+        @endif
         <div class="form-check">
             <input class="form-check-input" type="checkbox" name="aktif" value="1" id="aktif-{{ $id }}" {{ ($j?->aktif ?? true) ? 'checked' : '' }}>
             <label class="form-check-label" for="aktif-{{ $id }}">Aktif</label>

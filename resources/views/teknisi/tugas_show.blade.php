@@ -77,20 +77,84 @@
     </ul>
 </div>
 
+@php
+    $catatan = $catatan ?? collect();
+    $perluPenyebab = $ikut && ($garansiDari ?? null) && $wo->status === 'dikerjakan' && $catatan->where('jenis', 'garansi')->where('referensi_wo_id', $wo->id)->isNotEmpty();
+@endphp
+@if ($garansiDari ?? null)
+    <div class="alert alert-warning small mb-3">
+        <i class="bx bx-shield-x"></i> <strong>Keluhan berulang (masa garansi).</strong>
+        Pelanggan ini dikerjakan di {{ $garansiDari->nomor }} ({{ $garansiDari->jenis->nama ?? '-' }}), selesai {{ $garansiDari->selesai_at?->format('d-m-Y H:i') }}
+        oleh {{ $garansiDari->penugasan->map(fn ($t) => $t->user->name ?? '#' . $t->user_id)->implode(', ') }}.
+        @if ($garansiDari->catatan_teknisi)<div class="text-muted">Catatan lalu: {{ \Illuminate\Support\Str::limit($garansiDari->catatan_teknisi, 160) }}</div>@endif
+        <div class="mt-1">Saat <strong>Selesai</strong>, pilih penyebab kendala. Bila bukan kelalaian (mis. petir, pohon tumbang), tulis alasan jelas dan lampirkan foto bukti; admin yang memutuskan.</div>
+        @if ($wo->garansi_penyebab)<div class="mt-1">Penyebab tercatat: <strong>{{ \App\Models\WorkOrderCatatan::PENYEBAB[$wo->garansi_penyebab] ?? $wo->garansi_penyebab }}</strong></div>@endif
+    </div>
+@endif
+
+@if ($catatan->isNotEmpty())
+    <div class="card mb-3 border border-danger">
+        <div class="card-body">
+            <h6 class="mb-2"><i class="bx bx-error"></i> Catatan KPI di work order ini</h6>
+            @foreach ($catatan as $c)
+                <div class="border rounded p-2 mb-2">
+                    <div class="d-flex justify-content-between flex-wrap gap-1">
+                        <strong class="small">{{ $c->label() }}{{ (int) $c->user_id !== (int) session('user_id') ? ' · ' . ($c->user->name ?? '') : '' }}</strong>
+                        {!! $c->badge() !!}
+                    </div>
+                    <div class="small text-muted">{{ $c->keterangan }}</div>
+                    @if ($c->alasan)<div class="small">Alasan: {{ $c->alasan }} @if ($c->bukti)<a href="{{ asset('storage/' . $c->bukti) }}" target="_blank">foto bukti</a>@endif</div>@endif
+                    @if ($c->catatan_admin)<div class="small">Admin: {{ $c->catatan_admin }}</div>@endif
+                    @if ($c->status === 'aktif')
+                        <details class="mt-1">
+                            <summary class="small text-primary">Ajukan pengecualian</summary>
+                            <form method="POST" action="{{ route('tugas.catatan.ajukan', $c->id) }}" enctype="multipart/form-data" class="mt-2">
+                                @csrf
+                                @if ($c->jenis === 'garansi')
+                                    <select name="penyebab" class="form-select form-select-sm mb-2" required>
+                                        @foreach (\App\Models\WorkOrderCatatan::PENYEBAB as $k => $l)@if ($k !== 'kelalaian')<option value="{{ $k }}">{{ $l }}</option>@endif @endforeach
+                                    </select>
+                                @endif
+                                <textarea name="alasan" class="form-control form-control-sm mb-2" rows="2" minlength="10" maxlength="1000" required placeholder="Alasan jelas, mis. tidak ada sinyal di lokasi, status diperbarui setelah dapat sinyal"></textarea>
+                                <label class="form-label small mb-1">Foto bukti {{ $c->jenis === 'garansi' ? '(wajib)' : '(opsional)' }}</label>
+                                <input type="file" name="bukti" class="form-control form-control-sm mb-2" accept="image/*" capture="environment" @required($c->jenis === 'garansi')>
+                                <button class="btn btn-sm btn-outline-primary w-100">Kirim pengajuan</button>
+                            </form>
+                        </details>
+                    @endif
+                </div>
+            @endforeach
+        </div>
+    </div>
+@endif
+
 @if ($aksi->isNotEmpty())
     <div class="card mb-3">
         <div class="card-body">
-            <form method="POST" action="{{ route('tugas.aksi', $wo->id) }}">
+            <form method="POST" action="{{ route('tugas.aksi', $wo->id) }}" enctype="multipart/form-data" id="formAksi">
                 @csrf
-                <label class="form-label" for="catatan">Catatan <span class="text-muted small">(wajib untuk Tunda & Selesai)</span></label>
+                <input type="hidden" name="lat"><input type="hidden" name="lng"><input type="hidden" name="akurasi"><input type="hidden" name="aksi" id="aksiDipilih">
+                @if ($perluPenyebab)
+                    <div class="border border-warning rounded p-2 mb-3">
+                        <label class="form-label small mb-1" for="garansi_penyebab">Penyebab kendala berulang <span class="text-danger">(wajib saat Selesai)</span></label>
+                        <select class="form-select form-select-sm mb-2" id="garansi_penyebab" name="garansi_penyebab">
+                            <option value="">— pilih —</option>
+                            @foreach (\App\Models\WorkOrderCatatan::PENYEBAB as $k => $l)<option value="{{ $k }}" @selected(old('garansi_penyebab') === $k)>{{ $l }}</option>@endforeach
+                        </select>
+                        <textarea class="form-control form-control-sm mb-2" name="garansi_alasan" rows="2" maxlength="1000" placeholder="Alasan jelas (wajib bila bukan kelalaian), mis. kabel putus tertimpa dahan saat hujan angin">{{ old('garansi_alasan') }}</textarea>
+                        <label class="form-label small mb-1">Foto bukti (wajib bila bukan kelalaian)</label>
+                        <input type="file" class="form-control form-control-sm" name="garansi_bukti" accept="image/*" capture="environment">
+                    </div>
+                @endif                <label class="form-label" for="catatan">Catatan <span class="text-muted small">(wajib untuk Tunda & Selesai)</span></label>
                 <textarea class="form-control mb-3" id="catatan" name="catatan" rows="3" maxlength="2000" placeholder="mis. Kabel disambung ulang, 12 pelanggan normal kembali">{{ old('catatan') }}</textarea>
                 <div class="d-flex flex-wrap gap-2">
                     @foreach ($aksi as $a)
-                        <button name="aksi" value="{{ $a }}" class="btn {{ $a === 'selesai' ? 'btn-success' : ($a === 'tunda' ? 'btn-outline-warning' : 'btn-primary') }}">
+                        <button type="button" data-aksi="{{ $a }}" class="btn btn-aksi {{ $a === 'selesai' ? 'btn-success' : ($a === 'tunda' ? 'btn-outline-warning' : 'btn-primary') }}">
                             {{ \App\Services\AlurWorkOrder::LABEL_AKSI[$a] }}
                         </button>
                     @endforeach
                 </div>
+                <div class="small text-muted mt-2" id="infoLokasi"><i class="bx bx-current-location"></i> Tombol Mulai & Selesai mencatat lokasi GPS Anda. Tekan saat berada di lokasi pekerjaan.</div>
             </form>
         </div>
     </div>
@@ -165,4 +229,27 @@
         @endforeach
     </ul>
 </div>
+@endsection
+
+@section('js')
+<script>
+(function () {
+    const form = document.getElementById('formAksi');
+    if (!form) return;
+    const kirim = (aksi) => { document.getElementById('aksiDipilih').value = aksi; form.submit(); };
+    form.querySelectorAll('.btn-aksi').forEach((b) => b.addEventListener('click', () => {
+        const aksi = b.dataset.aksi;
+        if (!['mulai', 'selesai'].includes(aksi) || !navigator.geolocation) { kirim(aksi); return; }
+        form.querySelectorAll('.btn-aksi').forEach((x) => x.disabled = true);
+        b.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Mengambil lokasi…';
+        let selesai = false;
+        const lanjut = () => { if (!selesai) { selesai = true; kirim(aksi); } };
+        setTimeout(lanjut, 15000); // GPS lambat: tetap kirim (tercatat tanpa lokasi)
+        navigator.geolocation.getCurrentPosition((p) => {
+            form.lat.value = p.coords.latitude; form.lng.value = p.coords.longitude; form.akurasi.value = Math.round(p.coords.accuracy || 0);
+            lanjut();
+        }, lanjut, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    }));
+})();
+</script>
 @endsection

@@ -47,7 +47,8 @@
                         <td class="text-end text-nowrap">{{ $j->durasi_standar_menit }} menit</td>
                         <td class="text-end">{{ rtrim(rtrim($j->bobot_kpi, '0'), '.') }}</td>
                         <td>{!! $j->perlu_qc ? '<span class="badge bg-label-info">wajib</span>' : '<span class="small text-muted">tidak</span>' !!}</td>
-                        <td>{!! $j->perlu_pelanggan ? '<span class="badge bg-label-primary">Billing</span>' : '<span class="small text-muted">opsional</span>' !!}</td>
+                        <td>{!! $j->perlu_pelanggan ? '<span class="badge bg-label-primary">Billing</span>' : '<span class="small text-muted">opsional</span>' !!}
+                            @if ($j->garansi ?? false)<span class="badge bg-label-warning" title="masuk garansi perbaikan">garansi</span>@endif</td>
                         <td><span class="badge {{ $j->aktif ? 'bg-label-success' : 'bg-label-secondary' }}">{{ $j->aktif ? 'Aktif' : 'Nonaktif' }}</span></td>
                         <td class="text-end">
                             <button type="button" class="btn btn-sm btn-icon btn-outline-primary" data-bs-toggle="modal" data-bs-target="#ubahJenis{{ $j->id }}" title="Ubah"><i class="bx bx-edit"></i></button>

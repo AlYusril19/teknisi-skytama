@@ -55,6 +55,7 @@ class HakAkses
         'Sensitif' => [
             'gaji' => 'Gaji (item gaji, gaji staff)',
             'pengaturan_tagihan' => 'Pengaturan tagihan (rumus, lembur, markup)',
+            'sistem.status' => 'Status server (PHP, paket, penyimpanan, cron, API: hanya baca)',
         ],
     ];
 

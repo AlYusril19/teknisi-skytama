@@ -46,7 +46,8 @@ class SkemaKpi
         'Target lapangan (menit jam kerja)' => ['kpi_target_urgen', 'kpi_target_massal', 'kpi_target_diutamakan', 'kpi_target_lain'],
         'Target kantor (menit jam kantor)' => ['kpi_op_target_gangguan', 'kpi_op_target_tiket'],
         'Pengurangan' => ['kpi_kurang_telat', 'kpi_kurang_telat_urgen', 'kpi_kurang_buka_ulang', 'kpi_kurang_revisi',
-            'kpi_op_kurang_telat', 'kpi_op_kurang_terlewat', 'kpi_op_kurang_tutup_ulang', 'kpi_kurang_aduan'],
+            'kpi_op_kurang_telat', 'kpi_op_kurang_terlewat', 'kpi_op_kurang_tutup_ulang', 'kpi_kurang_aduan',
+            'kpi_kurang_garansi', 'kpi_kurang_telat_mulai', 'kpi_kurang_lama_kerja', 'kpi_kurang_sekaligus', 'kpi_kurang_lokasi', 'kpi_kurang_laporan'],
     ];
 
     private static ?Collection $aktif = null;

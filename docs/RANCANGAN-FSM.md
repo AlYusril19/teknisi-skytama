@@ -1190,3 +1190,56 @@ Permintaan: mitra melihat apakah teknisi sedang kosong, ada jadwal WO, atau seda
 - Validasi dan alur simpan booking tidak berubah (tidak ada blokir).
 - Uji: `uji_ketersediaan.php` 17 lulus; `uji_booking` 43 dan `uji_notif_mitra` 12 tetap lulus.
 - Deploy: `git pull` saja (tanpa migrasi), lalu `php artisan route:clear` bila rute di-cache dan `php artisan view:clear`.
+
+## 15. Garansi perbaikan & disiplin status WO (selesai, belum di-commit)
+
+Kasus: teknisi mengambil WO lalu berangkat, tetapi tidak memperbarui status saat di lokasi; "Mulai" dan "Selesai" baru ditekan sekaligus (menit yang sama) ketika diminta laporan. Pelanggan yang mengeluh lagi beberapa hari setelah perbaikan juga belum terdeteksi.
+
+### 15.1 Keputusan pengguna (7 Des 2026)
+- Garansi: **potong KPI kecuali dikecualikan**. Keluhan berulang dalam masa garansi otomatis dianggap kelalaian teknisi WO lama. Teknisi WO baru mengisi penyebab saat Selesai; penyebab selain kelalaian (alam, pihak lain, pelanggan, jaringan, lainnya) wajib alasan + foto bukti dan menunggu keputusan admin.
+- Disiplin status, semua dipilih: batas waktu + pengingat, lokasi GPS saat Mulai/Selesai, deteksi status sekaligus, batas kirim laporan.
+- WO yang alamatnya diisi manual oleh admin (bukan pelanggan): isian opsional **Titik lokasi** (koordinat atau tautan Google Maps). Tanpa titik, GPS hanya dicatat dan tidak dibandingkan.
+
+### 15.2 Database (aditif, migrasi `2026_12_23_100000_create_disiplin_work_order_tables`)
+- Tabel baru `work_order_catatan`: satu catatan per WO × teknisi × jenis (garansi, telat_mulai, lama_kerja, sekaligus, lokasi, laporan), bobot, status `aktif | diajukan | dikecualikan`, penyebab, alasan, bukti, siapa mengajukan dan memutus.
+- `work_order`: `lat`, `lng` (titik manual), `garansi_dari_id`, `garansi_penyebab` (semua nullable).
+- `work_order_log`: `lat`, `lng`, `akurasi_m`, `jarak_m` (nullable).
+- `jenis_pekerjaan.garansi` (default 1). Migrasi mematikannya untuk nama berisi instalasi, pasang, pemutusan, putus, dismantle, migrasi, relokasi, pindah. Admin bisa mengubahnya di Jenis Pekerjaan.
+
+### 15.3 Alur
+- **Peringatan saat buat tiket / WO**: memilih pelanggan memunculkan kotak kuning "Masa garansi" berisi WO lama, tanggal selesai, H+, sisa hari, teknisi, dan catatan teknisi (dari `pelanggan-billing-wo-aktif`).
+- **Penandaan otomatis**: setiap pelanggan yang masuk WO, lewat jalur pembuatan WO mana pun, dicek (hook `WorkOrderPelanggan::created`). WO perbaikan baru ≤ `kpi_garansi_hari` (14) hari setelah WO selesai untuk pelanggan yang sama membuat catatan "garansi" bagi setiap teknisi WO lama, dengan bobot = porsi KPI-nya. Riwayat kedua WO ikut mencatat.
+- **Teknisi WO garansi**: halaman tugas menampilkan banner WO lama. Saat Selesai, teknisi wajib memilih penyebab. Kelalaian membuat catatan tetap aktif; penyebab lain wajib alasan (≥ 10 huruf) + foto, catatan menjadi "diajukan", dan admin dikabari.
+- **GPS**: tombol Mulai / Selesai mengambil lokasi browser (paling lama 12 detik; tanpa lokasi tetap terkirim). Lokasi disimpan di riwayat WO. Jarak dihitung ke titik manual WO atau ke koordinat pelanggan. Bila tanpa GPS, atau jarak dikurangi akurasi melebihi `kpi_gps_radius_m` (500 m), tercatat "lokasi".
+- **Status sekaligus**: jika Mulai → Selesai kurang dari `kpi_sekaligus_menit` (5 menit), tercatat "sekaligus".
+- **Batas waktu** (dicek sekali per menit setelah respons web, seperti pengingat WO):
+  - diambil tapi belum Mulai: `kpi_batas_mulai_menit` (120 menit kerja, dihitung dari waktu ambil atau jadwal);
+  - dikerjakan terlalu lama: `kpi_batas_kerja_persen` (200%) × durasi standar jenis;
+  - laporan belum dikirim setelah Selesai: `kpi_batas_laporan_jam` (24 jam dinding).
+  Saat batas tercapai, teknisi menerima pengingat Telegram + pusat notifikasi sekali. Saat batas × (1 + `kpi_batas_toleransi_persen` 50%) tercapai, catatan dibuat dan admin dikabari.
+- **Pengecualian**: teknisi mengajukan dari kartu "Catatan KPI di work order ini" (alasan + foto; untuk garansi foto wajib). Admin memutuskan di menu KPI → **Catatan disiplin** (`/kpi-catatan`, izin gaji atau work_order) atau di detail WO: Kecualikan, Tolak (wajib alasan), dengan opsi kabari teknisi lewat Telegram.
+- **KPI**: catatan yang tidak dikecualikan dan dibuat dalam periode mengurangi poin: jumlah bobot × `kpi_kurang_*` (garansi 3, sekaligus 2, lainnya 1). Garansi juga masuk pembilang komponen kualitas. Tiket buka-ulang untuk WO yang sudah punya catatan garansi tidak dihitung dua kali. Rincian KPI menampilkan daftar catatannya. Nilai pengurangan bisa di-override per skema.
+- Kejadian sebelum fitur dipasang tidak dinilai: tanggal mulai disimpan di `pengaturan.disiplin_wo_mulai` saat pemeriksaan pertama.
+
+### 15.4 Aman saat transisi
+- Semua pemeriksaan dibungkus try/catch. Kegagalan GPS, sekaligus, atau penyebab tidak membatalkan aksi teknisi.
+- Tanpa migrasi, `DisiplinWorkOrder::siap()` bernilai false: fitur diam dan halaman lama tetap jalan.
+- Semua batas bisa dimatikan dengan nilai 0 di Pengaturan KPI.
+
+### 15.5 Uji
+`uji_disiplin.php` (scratchpad): 58/58 OK, mencakup peringatan JSON, penandaan + bobot, jenis tanpa garansi, idempoten, penyebab wajib/bukti, GPS dekat/jauh/tanpa GPS, titik manual, sekaligus, pengingat → catatan setelah toleransi, berlaku-sejak, pengajuan/putusan + audit, integrasi KPI, dan render halaman.
+
+Uji lama `uji_jadwal2` 51/51 OK, setelah data pengajuan_izin lokal dibersihkan di dalam transaksi uji. Kegagalan lain di uji lama berasal dari data lokal dan commit sebelumnya, bukan dari fitur ini:
+- peran admin kini punya izin work_order, jenis_pekerjaan, gaji;
+- sudah ada WO dan tiket Desember asli;
+- draf laporan otomatis (1.9.6);
+- endpoint monitoring Billing baru (1.9.8.5) yang belum dikenal Http::fake di uji lama.
+
+### 15.6 Langkah deploy
+1. `php artisan migrate` (aditif).
+2. `php artisan view:clear && php artisan route:clear`.
+3. `php artisan storage:link` (bila belum): foto bukti disimpan di disk public `bukti_kpi/`.
+4. Pastikan situs memakai **HTTPS**: browser hanya memberi lokasi GPS di HTTPS.
+5. Periksa penanda "Masuk garansi perbaikan" di menu Jenis Pekerjaan.
+6. Buka Pengaturan KPI, periksa angka garansi dan disiplin, lalu simpan sekali.
+7. Hitung ulang KPI periode draf bila perlu.
