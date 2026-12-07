@@ -216,6 +216,57 @@ class NotifikasiService
         return Str::limit($judul, 60);
     }
 
+    /**
+     * Notifikasi tugas work order untuk teknisi / helper (dulu hanya angka di menu Tugas):
+     *  - tiap WO yang ditugaskan ke dia dan belum dikerjakan (status "ditugaskan") → satu item, buka detail tugas;
+     *  - pekerjaan yang belum diambil siapa pun → satu item ringkas, buka daftar Tugas.
+     * Hilang sendiri setelah tugas mulai dikerjakan / diambil (sama seperti item admin "laporan pending").
+     */
+    public static function itemTugasWo(int $userId): array
+    {
+        $items = [];
+        try {
+            $baru = \App\Models\WorkOrder::untukTeknisi($userId)->where('status', 'ditugaskan')
+                ->with(['penugasan' => fn ($q) => $q->where('user_id', $userId)])
+                ->orderByDesc('urgen')->orderBy('jadwal')->orderByDesc('id')->get();
+            foreach ($baru->take(10) as $wo) {
+                $sejak = $wo->penugasan->first()?->created_at ?? $wo->updated_at;
+                $items[] = [
+                    'type' => 'link',
+                    'icon' => $wo->urgen ? 'bx-error' : 'bx-task',
+                    'color' => $wo->urgen ? 'danger' : 'info',
+                    'title' => ($wo->urgen ? '🚨 URGEN · ' : '') . 'Tugas baru: ' . $wo->nomor,
+                    'text' => Str::limit($wo->sasaran(), 60) . ($wo->jadwal ? ' · jadwal ' . $wo->jadwal->format('d-m H:i') : ''),
+                    'count' => 1,
+                    'time' => $sejak?->diffForHumans(),
+                    'timestamp' => $sejak?->timestamp,
+                    'url' => route('tugas.show', $wo->id),
+                ];
+            }
+            if ($baru->count() > 10) {
+                $items[] = ['type' => 'link', 'icon' => 'bx-task', 'color' => 'info', 'title' => 'Tugas baru lainnya',
+                    'text' => ($baru->count() - 10) . ' tugas lain menunggu dikerjakan', 'count' => $baru->count() - 10, 'url' => route('tugas.index')];
+            }
+
+            $tersedia = \App\Models\WorkOrder::where('status', 'baru')->whereDoesntHave('penugasan')->count();
+            if ($tersedia > 0) {
+                $items[] = [
+                    'type' => 'link',
+                    'icon' => 'bx-briefcase-alt',
+                    'color' => 'warning',
+                    'title' => 'Pekerjaan belum diambil',
+                    'text' => $tersedia . ' work order menunggu teknisi',
+                    'count' => $tersedia,
+                    'url' => route('tugas.index'),
+                ];
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::info('Notifikasi tugas WO gagal: ' . $e->getMessage()); // tabel WO belum ada: tanpa item
+        }
+
+        return $items;
+    }
+
     /** Data lengkap untuk dropdown lonceng. */
     public static function ringkasan(): array
     {
@@ -295,6 +346,7 @@ class NotifikasiService
                     'url' => route('laporan.index'),
                 ];
             }
+            $items = array_merge($items, self::itemTugasWo((int) $userId));
         }
 
         return [

@@ -714,7 +714,7 @@ Pengingat jadwal esok hari dikirim ke Telegram staf berjadwal pada jam `kpi_jadw
 | Biaya customer | `BiayaController`, `biaya` | Tarif & jarak tempuh per mitra; wajib ada sebelum laporan mitra di-approve |
 | Hari libur | `HariLiburController`, `hari_libur` | Dipakai tagihan (lembur libur), jadwal, jam kantor |
 | Jenis pekerjaan | `JenisPekerjaanController`, `jenis_pekerjaan` | Tingkat kesulitan, durasi standar, bobot KPI WO |
-| Notifikasi | `NotifikasiService` | Lonceng navbar; status baca per user mulai `PER_USER_SEJAK` |
+| Notifikasi | `NotifikasiService` | Lonceng navbar; status baca per user mulai `PER_USER_SEJAK`. Teknisi/helper (Beta 1.9.8.7, `itemTugasWo`): tiap WO berstatus `ditugaskan` miliknya = 1 item (URGEN di atas, buka `tugas.show`) + 1 item "Pekerjaan belum diambil" (WO `baru` tanpa penugasan). Berbasis status: hilang sendiri setelah tugas dikerjakan / diambil. Telegram saat ditugaskan (`AlurWorkOrder::kabari`) tetap seperti dulu |
 | Chat laporan | `ChatLaporanController`, `chat_laporan`, `chat_laporan_reads` | Balasan & mention (mention → Telegram) |
 | Audit log | `Services/Audit`, `AuditLogController`, `audit_log` | `Audit::catat(aksi, model, id, ringkasan, sebelum, sesudah)`; hanya baca |
 | Role & akses | `PeranController`, `peran`, `peran_user` | §3 |
