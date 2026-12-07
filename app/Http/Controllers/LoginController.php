@@ -34,6 +34,14 @@ class LoginController extends Controller
             $token = $response->json()['token'];
             $user = $response->json()['user']; // Ambil data user dari response
 
+            // akun nonaktif di gudang: tolak SEBELUM session diisi (dulu session sudah terisi lalu hanya tampil halaman error,
+            // sehingga user nonaktif tetap bisa membuka halaman lain). Status mirror lokal ikut diperbarui.
+            if (! self::statusAktif($user['status'] ?? null)) {
+                UserMirror::sync($user);
+
+                return redirect('/login')->with('error', self::PESAN_NONAKTIF);
+            }
+
             // cegah session fixation: id session baru setiap login
             $request->session()->regenerate();
 
@@ -53,29 +61,24 @@ class LoginController extends Controller
                 'last_activity_at' => time(),
             ]);
 
-            // status aktif
-            if ($user['status'] === 'aktif') {
-                // simpan mirror user dari API gudang ke tabel users lokal & tandai login di guard web.
-                // Gagal sync tidak menghentikan login (session API di atas tetap jadi acuan utama).
-                $mirror = UserMirror::sync($user, true);
-                if ($mirror) {
-                    Auth::login($mirror);
-                }
-
-                // Redirect ke halaman pertama yang boleh dibuka role ini
-                $halaman = HakAkses::halamanAwal(session('user_role'));
-                if ($halaman) {
-                    return redirect($halaman)->with('success', 'Login successful');
-                }
-
-                // role belum diberi akses (mis. operator baru): jangan tampilkan halaman kosong
-                $role = session('user_role');
-                self::clearSession();
-
-                return redirect('/login')->with('error', 'Akun Anda (role ' . $role . ') belum diberi akses ke web ini. Hubungi superadmin.');
-            } else {
-                return view('layouts.app_sneat_error');
+            // simpan mirror user dari API gudang ke tabel users lokal & tandai login di guard web.
+            // Gagal sync tidak menghentikan login (session API di atas tetap jadi acuan utama).
+            $mirror = UserMirror::sync($user, true);
+            if ($mirror) {
+                Auth::login($mirror);
             }
+
+            // Redirect ke halaman pertama yang boleh dibuka role ini
+            $halaman = HakAkses::halamanAwal(session('user_role'));
+            if ($halaman) {
+                return redirect($halaman)->with('success', 'Login successful');
+            }
+
+            // role belum diberi akses (mis. operator baru): jangan tampilkan halaman kosong
+            $role = session('user_role');
+            self::clearSession();
+
+            return redirect('/login')->with('error', 'Akun Anda (role ' . $role . ') belum diberi akses ke web ini. Hubungi superadmin.');
         } else {
             return back()->with('error', 'Login failed. Please check your credentials.');
         }
@@ -102,6 +105,14 @@ class LoginController extends Controller
             'user_photo', 'id_telegram', 'nohp', 'last_activity_at',
         ]);
         session()->regenerateToken();
+    }
+
+    public const PESAN_NONAKTIF = 'Akun Anda nonaktif, tidak bisa login ke web ini. Hubungi admin.';
+
+    /** Hanya status "aktif" yang boleh login (status dari API gudang / mirror lokal). */
+    public static function statusAktif(?string $status): bool
+    {
+        return mb_strtolower(trim((string) $status)) === 'aktif';
     }
 
     public static function pesanIdle(): string

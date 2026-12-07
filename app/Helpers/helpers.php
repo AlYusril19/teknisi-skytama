@@ -187,9 +187,20 @@ function getInv($id){
     return $invoice;
 }
 
+/** Admin dari daftar gudang: status kosong = perilaku lama (dikirim), selain "aktif" dilewati. */
+function adminAktif($chat): bool
+{
+    $status = is_array($chat) ? ($chat['status'] ?? null) : null;
+
+    return $status === null || trim((string) $status) === '' || mb_strtolower(trim((string) $status)) === 'aktif';
+}
+
 function sendMessageAdmin($message){
     $chatId = ApiResponse::get('/api/get-user-admin')->json();
     foreach ($chatId as $chat) {
+        if (! adminAktif($chat)) {
+            continue; // akun nonaktif tidak menerima notifikasi
+        }
         SendTelegramNotification::dispatch('message', [
             'message' => $message,
             'chat_id' => $chat['id_telegram'],
@@ -215,6 +226,9 @@ function sendPhoto($photoUrl, $chatId, $caption = null){
 function sendPhotoAdmin($photoUrl, $caption = null){
     $chatId = ApiResponse::get('/api/get-user-admin')->json();
     foreach ($chatId as $chat) {
+        if (! adminAktif($chat)) {
+            continue; // akun nonaktif tidak menerima notifikasi
+        }
         SendTelegramNotification::dispatch('photo', [
             'file_path' => $photoUrl,
             'chat_id' => $chat['id_telegram'],

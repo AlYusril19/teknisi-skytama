@@ -220,7 +220,7 @@ class PrioritasWorkOrder
             Log::info('sendMessageAdmin gagal, pakai user lokal: ' . $e->getMessage());
         }
         try {
-            $chat = User::whereIn('role', ['admin', 'superadmin'])->whereNotNull('id_telegram')->where('id_telegram', '!=', '')
+            $chat = User::whereIn('role', ['admin', 'superadmin'])->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'))->whereNotNull('id_telegram')->where('id_telegram', '!=', '')
                 ->pluck('id_telegram')->unique();
             foreach ($chat as $id) {
                 sendMessage($pesan, $id);

@@ -8,6 +8,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class SendTelegramNotification implements ShouldQueue
 {
@@ -33,10 +35,37 @@ class SendTelegramNotification implements ShouldQueue
      */
     public function handle(): void
     {
+        $chatId = $this->data['chat_id'] ?? null;
+        if (self::penerimaNonaktif($chatId)) {
+            Log::info('Notifikasi Telegram tidak dikirim: penerima ' . $chatId . ' berstatus nonaktif.');
+
+            return;
+        }
         if ($this->type == 'message') {
             ApiResponse::post('/api/send-message', $this->data, $this->token);
         } elseif ($this->type == 'photo') {
             ApiResponse::post('/api/send-photo', $this->data, $this->token);
         }
+    }
+
+    /**
+     * Chat Telegram milik akun nonaktif tidak menerima notifikasi apa pun (semua jalur Telegram lewat job ini).
+     * Dicek dari mirror user lokal saat job dijalankan. Chat yang juga dipakai akun aktif, atau tidak dikenal
+     * (mis. grup), tetap dikirim seperti dulu.
+     */
+    public static function penerimaNonaktif($chatId): bool
+    {
+        $chatId = trim((string) $chatId);
+        if ($chatId === '') {
+            return false;
+        }
+        try {
+            $status = DB::table('users')->where('id_telegram', $chatId)->pluck('status')
+                ->map(fn ($s) => mb_strtolower(trim((string) $s)));
+        } catch (\Throwable $e) {
+            return false;
+        }
+
+        return $status->isNotEmpty() && ! $status->contains(fn ($s) => $s === '' || $s === 'aktif');
     }
 }

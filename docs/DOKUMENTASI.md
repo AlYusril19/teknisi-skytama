@@ -81,7 +81,7 @@ app/
 ├── Http/
 │   ├── Controllers/                   ← ±40 controller (daftar per modul di §6–§14); backup/ = salinan lama, TIDAK di-route
 │   └── Middleware/                    ← AuthWithToken (auth.api), PortalMiddleware (portal), IzinMiddleware (izin),
-│                                         RoleMiddleware (role), IdleTimeout (global web)
+│                                         RoleMiddleware (role), IdleTimeout + TolakAkunNonaktif (global web)
 ├── Jobs/SendTelegramNotification.php  ← kirim Telegram lewat Gudang
 ├── Models/                            ← model Eloquent (UserApi = pembungkus API, bukan tabel)
 └── Services/                          ← LOGIKA BISNIS ADA DI SINI (controller tipis)
@@ -136,7 +136,9 @@ sequenceDiagram
 
 - **Halaman awal admin (C6, Beta 1.9.8):** bila saklar `beranda_kerja_awal` = `1` (bawaan, keputusan K-4), semua role berportal admin yang punya minimal satu izin (dan superadmin) masuk ke **Beranda Kerja** (`/beranda-kerja`). Saklar `0` = urutan lama (`dashboard` → `admin.index`, `laporan.approve` → antrean, dst.). `halamanAwal` juga dipakai `IzinMiddleware` & `PortalMiddleware` sebagai tujuan pengalihan.
 
-- Status user ≠ `aktif` → halaman error.
+- **Akun nonaktif (Beta 1.9.8.6):** status dari Gudang ≠ `aktif` → login ditolak **sebelum** sesi diisi, kembali ke `/login` dengan pesan `LoginController::PESAN_NONAKTIF`; status mirror lokal ikut diperbarui. (Dulu sesi sudah terisi lalu hanya tampil halaman error, sehingga akun nonaktif tetap bisa membuka halaman lain.)
+  - Sesi yang sedang berjalan dihentikan middleware global `TolakAkunNonaktif` bila `users.status` lokal ≠ `aktif` (JSON → 401). Status kosong / user belum ada di mirror = tidak diblokir (perilaku lama). Mirror diperbarui setiap data user diambil dari Gudang (`UserApi`, login).
+  - **Notifikasi:** semua Telegram lewat `SendTelegramNotification`; saat job dijalankan, chat milik akun nonaktif dilewati (`penerimaNonaktif`), kecuali chat itu juga dipakai akun aktif / tidak dikenal (grup). `sendMessageAdmin` / `sendPhotoAdmin` melewati admin Gudang berstatus nonaktif; cadangan admin lokal (`PrioritasWorkOrder::kirimKeAdmin`) hanya admin aktif. Notifikasi di dalam web hanya terlihat setelah login, jadi ikut tertutup.
 - **Role efektif** = role yang diatur superadmin di menu *Role & Akses* (tabel `peran_user`); bila tidak ada, role dari Gudang. Role di Gudang tidak pernah diubah.
 - `HakAkses::segarkanSesi()` dipanggil di middleware, jadi perubahan role langsung berlaku tanpa login ulang.
 
@@ -148,6 +150,7 @@ sequenceDiagram
 | `portal:admin\|teknisi\|mitra` | `PortalMiddleware` | Portal role efektif harus cocok; jika tidak, diarahkan ke halaman awalnya |
 | `izin:a,b` | `IzinMiddleware` | Lolos bila role punya **salah satu** izin (superadmin selalu lolos) |
 | `role:superadmin` | `RoleMiddleware` | Khusus menu Role & Akses |
+| (global web) | `TolakAkunNonaktif` | Sesi akun yang kini nonaktif (mirror `users.status` ≠ `aktif`) dihentikan, kembali ke login |
 | (global web) | `IdleTimeout` | Logout otomatis setelah `session.idle_timeout` menit (default 10) tanpa aktivitas; aktivitas dilaporkan `POST /sesi/ping` dari `public/js/sesi-idle.js`; request polling dengan header `X-Idle-Ignore` tidak dihitung |
 
 ### 3.3 Role bawaan & izin (`app/Services/HakAkses.php`)

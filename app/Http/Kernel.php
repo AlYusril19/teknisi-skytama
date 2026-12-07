@@ -37,6 +37,7 @@ class Kernel extends HttpKernel
             \App\Http\Middleware\VerifyCsrfToken::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             \App\Http\Middleware\IdleTimeout::class,
+            \App\Http\Middleware\TolakAkunNonaktif::class,
         ],
 
         'api' => [
