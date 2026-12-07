@@ -44,7 +44,8 @@ class NotifikasiService
         }
 
         if (\App\Services\HakAkses::portal($role) === 'mitra') {
-            return $query->whereIn('customer_id', getCustomerId($userId)->all());
+            // mitra hanya melihat laporan yang sudah disetujui; diskusi draft/pending/revisi tetap internal
+            return $query->where('status', 'selesai')->whereIn('customer_id', getCustomerId($userId)->all());
         }
 
         return $query->where(function ($q) use ($userId) {

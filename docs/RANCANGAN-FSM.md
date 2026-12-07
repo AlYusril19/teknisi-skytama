@@ -1065,3 +1065,128 @@ Skrip `uji_jenis_mitra.php` (scratchpad sesi ini): **45 pemeriksaan lulus**. Cak
    - admin membuka approval, mengoreksi jenis, lalu Accept;
    - masuk sebagai mitra → *Monitoring & Daftar Kegiatan* → cek kartu monitoring dan filter.
 6. Beri tahu teknisi: laporan Mitra sekarang wajib memilih jenis pekerjaan. Laporan mitra lama akan tampil "Belum ditentukan"; admin bisa mengisinya bila laporan itu diproses ulang.
+
+### 13.8 Perbaikan: komentar di portal mitra (7 Des 2026)
+
+Tombol **Komentar** di detail laporan mitra tidak berfungsi karena halaman `mitra/mitra_laporan_kerja_index` memakai layout `app_sneat_blank`, yang tidak memuat modul komentar (`layouts/partials/chat_laporan`). Modul itu kini dimuat di `@section('js')` halaman tersebut. Hak akses tidak berubah: `NotifikasiService::bolehAkses` membatasi mitra pada laporan milik pelanggannya. Uji `uji_jenis_mitra.php` kini 50 pemeriksaan: mitra bisa membaca dan mengirim komentar di laporan sendiri, dan mendapat 403 di laporan mitra lain. Deploy: cukup `php artisan view:clear`.
+
+## 14. Booking order jasa dari portal mitra (selesai, Beta-Version-1.9.9.2)
+
+Mitra memesan pekerjaan teknisi dari portal. Admin menerimanya, lalu booking itu menjadi Work Order biasa.
+
+### 14.1 Keputusan pengguna (7 Des 2026)
+
+- **Alur:** booking → admin terima atau tolak → saat diterima, **sekali klik menjadi Work Order** → teknisi mengambil WO seperti biasa (masuk KPI seperti WO lain) → laporan dari WO otomatis berjenis Mitra → **booking selesai saat laporan disetujui admin**.
+- **Jam dari mitra hanya permintaan.** Admin menetapkan jadwal pasti saat menerima. Jadwal itu boleh berbeda dari permintaan, untuk mengantisipasi bentrok dengan kegiatan utama. Halaman proses menampilkan WO aktif lain di tanggal yang sama.
+- **Isi form:** jenis pekerjaan, permintaan tanggal & jam, alamat, dan deskripsi (wajib); kontak di lokasi (nama + HP), maksimal 3 foto, dan titik lokasi berupa link Maps atau koordinat (opsional).
+- **Notifikasi:** admin menerima Telegram saat ada booking baru atau booking dibatalkan. Mitra menerima Telegram saat booking diterima (berikut jadwalnya, ditandai bila digeser), ditolak (berikut alasannya), dan selesai.
+- **Pembatalan:** mitra bisa membatalkan selama status masih *menunggu*. Setelah diproses, perubahan dilakukan lewat admin.
+
+### 14.2 Database (aditif)
+
+Migrasi `2026_12_21_100000_create_booking_mitra_table`, berisi **tabel baru** `booking_mitra` dengan kolom:
+- `nomor` BKM-yymm-nnnn;
+- `mitra_id`, `mitra_nama`, `customer_id`;
+- `jenis_pekerjaan`;
+- `jadwal_minta`, `jadwal_setuju`;
+- `alamat`, `link_maps`, `kontak_nama`, `kontak_hp`, `deskripsi`, `foto` (json);
+- `status` (menunggu/diterima/ditolak/dibatalkan/selesai);
+- `tanggapan` (teks admin untuk mitra);
+- `work_order_id`, `diproses_oleh`/`_at`, `selesai_at`.
+
+**Tabel `work_order` tidak diubah.** Tautan cukup lewat `booking_mitra.work_order_id`. Foto disimpan di disk `public`, folder `booking_mitra/`, sama seperti foto dokumentasi laporan.
+
+### 14.3 Perubahan
+
+- **Baru:**
+  - `App\Models\BookingMitra` (status tampil mengikuti kemajuan WO, link Maps aman);
+  - `App\Services\BookingMitraService` (`terima`, `tolak`, `batal`, `selesaiDariLaporan`, notifikasi);
+  - `BookingMitraController`;
+  - view `mitra/booking_index`, `admin/booking_mitra_index`, `admin/booking_mitra_show`.
+- **Rute:**
+  - portal mitra: `booking-mitra.index|store|batal` (store dibatasi `throttle:10,1`);
+  - admin, di dalam grup `izin:work_order`: `booking-admin.index|show|terima|tolak`.
+- **Menu:** "Booking Order Jasa" di portal mitra; "Booking Mitra" dengan lencana jumlah *menunggu* di menu Operasional admin.
+- **Terima** (`BookingMitraService::terima`):
+  - membuat WO dengan cakupan *pelanggan* (pelanggan mitra diisi manual: nama, HP kontak, alamat);
+  - jenis WO memetakan perbaikan→`perbaikan`, pemasangan→`instalasi`, migrasi→`migrasi`, pemutusan→`pemutusan` (bisa diganti admin);
+  - jadwal = jadwal disetujui; deskripsi memuat nomor booking, kontak, dan lokasi;
+  - lalu `PrioritasWorkOrder::hitung` dan `AlurWorkOrder::umumkan` seperti WO baru. Proses dikunci (`lockForUpdate`) agar tidak membuat WO ganda.
+- **Form laporan dari WO** (`teknisi/partials/isi_dari_work_order`): bila WO berasal dari booking, form terisi Kegiatan = Mitra, pelanggan, dan jenis pekerjaan booking.
+- **Approval laporan** (`LaporanKerjaAdminController@update`, status selesai) memanggil `BookingMitraService::selesaiDariLaporan`, yang dibungkus try/catch dan tidak pernah menggagalkan approval.
+- **Status yang dilihat mitra** selama diterima: *menunggu teknisi → teknisi sudah ditentukan → sedang dikerjakan → selesai dikerjakan, menunggu verifikasi → selesai*. Nama teknisi, jadwal disetujui beserta permintaan awal, dan tanggapan admin ikut tampil.
+
+### 14.4 Hak akses
+
+- Mitra hanya melihat dan membatalkan booking untuk pelanggan miliknya (`getCustomerId`); booking mitra lain → 404.
+- Pelanggan di form dibatasi pada milik mitra (validasi `Rule::in`).
+- Halaman admin memakai izin `work_order`.
+- Teknisi tidak bisa membuka portal booking.
+
+### 14.5 Aman saat transisi
+
+Sebelum `migrate`, `BookingMitra::tersedia()` bernilai false:
+- halaman booking mitra mengalihkan ke beranda dengan pesan "belum aktif";
+- menu admin tidak menampilkan lencana;
+- form laporan dari WO dan approval tetap berjalan seperti biasa.
+
+### 14.6 Uji
+
+Skrip `uji_booking.php` (scratchpad sesi ini): **43 pemeriksaan lulus**. Cakupan:
+- validasi: jenis wajib, pelanggan milik mitra lain, jadwal lampau, link `javascript:`, lebih dari 3 foto;
+- simpan dan foto;
+- Telegram admin dan mitra;
+- hak akses: mitra A ↔ B, teknisi, mitra ke admin;
+- batal: hanya saat menunggu;
+- tolak: wajib alasan;
+- terima: WO dibuat dengan jadwal admin, terima dua kali ditolak;
+- status mengikuti WO;
+- prefill form laporan dari WO;
+- booking selesai saat laporan disetujui, dan approval laporan biasa tetap jalan.
+
+### 14.7 Langkah deploy
+
+1. Backup database production.
+2. `git pull`.
+3. `php artisan migrate --force`. Aditif: hanya membuat tabel `booking_mitra`.
+4. `php artisan view:clear` dan `php artisan route:clear`.
+5. Pastikan `php artisan storage:link` sudah ada, karena foto lampiran memakai `/storage` seperti foto laporan.
+6. Pastikan worker antrean/Telegram berjalan seperti biasa.
+7. Uji singkat:
+   - mitra membuat booking;
+   - admin *Booking Mitra* → Terima dengan jam digeser → cek WO dan pesan Telegram mitra;
+   - teknisi mengambil WO → selesai → *Buat laporan* (form terisi Mitra) → admin Accept → booking menjadi Selesai di portal mitra.
+8. Beri tahu mitra bahwa menu **Booking Order Jasa** sudah tersedia, dan bahwa jam yang dipilih masih berupa permintaan.
+
+### 14.8 Perbaikan: mitra menerima notifikasi yang bukan untuknya (7 Des 2026)
+
+Ada dua sebab.
+
+1. **Riwayat Telegram dicatat per ID Telegram.**
+   - Masalah: `PusatNotifikasi::catatTelegram` mencatat setiap pesan ke *semua* akun yang memakai `id_telegram` itu. Di data lokal, mitra *Figur* (id 7) memakai ID Telegram yang sama dengan staff (id 2) dan superadmin (id 6). Akibatnya mitra menerima "Pekerjaan baru, siapa yang bisa ambil?", "Booking baru dari mitra lain", "Aduan … kesalahan Anda", dan sebagainya.
+   - Perbaikan:
+     - `sendMessage($pesan, $chatId, $untukUser = null)` kini bisa menyebut penerima. Kunci `untuk_user` hanya dipakai untuk riwayat dan dibuang sebelum dikirim ke API Gudang (`SendTelegramNotification::handle`).
+     - `PusatNotifikasi::penerimaTelegram`: bila penerima disebut, hanya akun itu yang dicatat (dan hanya jika memang pemilik chat tersebut). Bila tidak disebut dan chat dipakai beberapa akun, akun portal mitra dilewati selama ada akun internal. Chat yang hanya dimiliki satu akun dicatat seperti dulu.
+     - Pengirim yang tahu penerimanya kini menyebutkannya: `HitungKpi::kabari` (KPI dan aduan) dan `BookingMitraService::kabariMitra`.
+2. **Lonceng komentar mitra mencakup laporan yang belum disetujui.**
+   - Masalah: `NotifikasiService::laporanTerlihat` untuk mitra memuat semua laporan pelanggannya, termasuk draft, pending, dan reject. Diskusi revisi internal antara admin dan teknisi jadi ikut muncul.
+   - Perbaikan: untuk mitra kini hanya laporan berstatus **selesai**, sama dengan yang bisa dibuka di portal mitra. Ini juga berlaku untuk akses modal komentar (`bolehAkses`).
+
+Uji `uji_notif_mitra.php`: 12 pemeriksaan lulus. Uji `uji_jenis_mitra` (50), `uji_booking` (43), dan `uji_form_laporan` (29) tetap lulus.
+
+Catatan: perbaikan ini tidak menghapus riwayat salah alamat yang **sudah tercatat** di tabel `notifikasi`. Pembersihannya perlu diputuskan terpisah. Langkah deploy: cukup `git pull`; tidak ada migrasi.
+
+### 14.9 Keterangan ketersediaan teknisi di halaman booking mitra (7 Des 2026)
+
+Permintaan: mitra melihat apakah teknisi sedang kosong, ada jadwal WO, atau sedang ada kerjaan. Mitra **tetap bisa order**; keputusan jadwal tetap di admin.
+
+- `BookingMitraService::ketersediaan(?Carbon $waktu)` mengembalikan status `kosong` / `jadwal` / `sibuk` + judul, pesan, daftar jam.
+  - **sibuk** ("Teknisi sedang ada kerjaan"): ada WO berstatus `dikerjakan`, dan waktu yang dicek adalah sekarang atau ≤ 2 jam dari sekarang.
+  - **jadwal** ("Teknisi sedang ada jadwal WO"): ada WO `baru`/`ditugaskan`/`tertunda` terjadwal di tanggal itu. Kuning bila ada yang ≤ 2 jam (`JARAK_BENTROK`) dari jam permintaan, biru bila hari sama tapi jam jauh ("kemungkinan masih bisa").
+  - **kosong** ("Teknisi sedang kosong, kemungkinan bisa order jasa").
+  - Galat apa pun → "belum bisa dicek, silakan tetap order" (try/catch, tidak menggagalkan halaman).
+- Portal mitra `/booking-mitra`: kotak "Saat ini: …" di atas halaman; di bawah isian tanggal & jam muncul keterangan untuk jam yang dipilih (JSON `GET /booking-mitra/ketersediaan?waktu=…`, rute `booking-mitra.ketersediaan`, `throttle:60,1`, grup `portal:mitra`).
+- Yang dibuka ke mitra hanya jam dan status — tanpa nomor WO, alamat, pelanggan, atau nama teknisi.
+- Validasi dan alur simpan booking tidak berubah (tidak ada blokir).
+- Uji: `uji_ketersediaan.php` 17 lulus; `uji_booking` 43 dan `uji_notif_mitra` 12 tetap lulus.
+- Deploy: `git pull` saja (tanpa migrasi), lalu `php artisan route:clear` bila rute di-cache dan `php artisan view:clear`.

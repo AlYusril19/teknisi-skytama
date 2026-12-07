@@ -64,6 +64,11 @@ Route::middleware(['auth.api', 'portal:mitra'])->group(function () {
     // aduan kejanggalan (hitungan tagihan / pekerjaan teknisi)
     Route::get('/aduan-mitra', [AduanMitraController::class, 'mitraIndex'])->name('aduan-mitra.index');
     Route::post('/aduan-mitra', [AduanMitraController::class, 'mitraStore'])->name('aduan-mitra.store');
+    // booking order jasa: mitra memesan, admin menjadikannya Work Order
+    Route::get('/booking-mitra', [\App\Http\Controllers\BookingMitraController::class, 'mitraIndex'])->name('booking-mitra.index');
+    Route::get('/booking-mitra/ketersediaan', [\App\Http\Controllers\BookingMitraController::class, 'mitraKetersediaan'])->name('booking-mitra.ketersediaan')->middleware('throttle:60,1');
+    Route::post('/booking-mitra', [\App\Http\Controllers\BookingMitraController::class, 'mitraStore'])->name('booking-mitra.store')->middleware('throttle:10,1');
+    Route::post('/booking-mitra/{booking}/batal', [\App\Http\Controllers\BookingMitraController::class, 'mitraBatal'])->whereNumber('booking')->name('booking-mitra.batal');
 });
 
 Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
@@ -179,6 +184,11 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/work-order/{workOrder}/tautkan-tiket', [WorkOrderController::class, 'tautkanTiket'])->name('work-order.tautkan-tiket');
         Route::post('/work-order-jadwal-ulang/{jadwalUlang}/tolak', [WorkOrderController::class, 'tolakJadwalUlang'])->name('work-order.jadwal-ulang.tolak');
         Route::get('/work-order-desa', [WorkOrderController::class, 'desa'])->name('work-order.desa');
+        // booking order jasa dari mitra
+        Route::get('/booking-admin', [\App\Http\Controllers\BookingMitraController::class, 'index'])->name('booking-admin.index');
+        Route::get('/booking-admin/{booking}', [\App\Http\Controllers\BookingMitraController::class, 'show'])->whereNumber('booking')->name('booking-admin.show');
+        Route::post('/booking-admin/{booking}/terima', [\App\Http\Controllers\BookingMitraController::class, 'terima'])->whereNumber('booking')->name('booking-admin.terima');
+        Route::post('/booking-admin/{booking}/tolak', [\App\Http\Controllers\BookingMitraController::class, 'tolak'])->whereNumber('booking')->name('booking-admin.tolak');
     });
     Route::middleware('izin:penagihan')->group(function () {
         // aduan kejanggalan dari mitra: periksa & putuskan siapa yang salah (masuk KPI)

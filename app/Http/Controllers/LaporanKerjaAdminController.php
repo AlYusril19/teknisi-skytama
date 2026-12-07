@@ -459,6 +459,8 @@ class LaporanKerjaAdminController extends Controller
             }
             
             $linkWhatsApp = "https://wa.me/6285755556574?text=" . urlencode($pesanWhatsApp);
+            // booking mitra yang WO-nya bertaut ke laporan ini menjadi selesai (tidak pernah menggagalkan approval)
+            \App\Services\BookingMitraService::selesaiDariLaporan($laporan);
             if ($barangKeluar || $barangKembali) {
                 $laporan->update($data);
                 if ($barangKembali) {

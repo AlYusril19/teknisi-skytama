@@ -14,6 +14,11 @@
             . ($wo->catatan_teknisi ? "\nHasil: " . $wo->catatan_teknisi : ''),
         'alamat_kegiatan' => $wo->alamatTampil() === '-' ? '' : $wo->alamatTampil(),
     ];
+    // WO dari booking mitra: laporan menjadi laporan Mitra untuk pelanggan & jenis pekerjaan booking
+    $bookingWo = \App\Models\BookingMitra::untukWorkOrder($wo->id);
+    if ($bookingWo) {
+        $isi = ['jenis_kegiatan' => 'mitra', 'customer_id' => (string) $bookingWo->customer_id, 'jenis_pekerjaan_mitra' => $bookingWo->jenis_pekerjaan] + $isi;
+    }
 @endphp
 <script>
 document.addEventListener('DOMContentLoaded', function () {

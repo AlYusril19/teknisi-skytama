@@ -183,6 +183,12 @@
                 </li>
               </ul>
             </li>
+            <li class="menu-item {{ \Route::is('booking-mitra.*') ? 'active' : '' }}">
+              <a href="{{ route('booking-mitra.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-calendar-plus"></i>
+                <div>Booking Order Jasa</div>
+              </a>
+            </li>
             <li class="menu-item {{ \Route::is('aduan-mitra.*') ? 'active' : '' }}">
               <a href="{{ route('aduan-mitra.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-error-alt"></i>

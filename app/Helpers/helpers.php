@@ -208,11 +208,19 @@ function sendMessageAdmin($message){
     }
 }
 
-function sendMessage($message, $chatId){
-    $response = SendTelegramNotification::dispatch('message', [
+/**
+ * $untukUser (opsional): id user yang dituju. Dipakai pusat notifikasi saat satu ID Telegram
+ * dipakai beberapa akun, agar pesan tidak tercatat di akun lain (mis. akun mitra).
+ */
+function sendMessage($message, $chatId, $untukUser = null){
+    $data = [
         'message' => $message,
         'chat_id' => $chatId,
-    ]);
+    ];
+    if ($untukUser !== null && $untukUser !== []) {
+        $data['untuk_user'] = $untukUser;
+    }
+    $response = SendTelegramNotification::dispatch('message', $data);
 }
 
 function sendPhoto($photoUrl, $chatId, $caption = null){

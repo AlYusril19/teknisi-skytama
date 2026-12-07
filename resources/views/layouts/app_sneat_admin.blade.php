@@ -191,6 +191,18 @@
                 <div>Work Order</div>
               </a>
             </li>
+            @php
+              try { $bookingMenunggu = \App\Models\BookingMitra::tersedia() ? \App\Models\BookingMitra::where('status', 'menunggu')->count() : 0; } catch (\Throwable $e) { $bookingMenunggu = 0; }
+            @endphp
+            <li class="menu-item {{ \Route::is('booking-admin.*') ? 'active' : '' }}">
+              <a href="{{ route('booking-admin.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-calendar-plus"></i>
+                <div>Booking Mitra</div>
+                @if ($bookingMenunggu > 0)
+                  <span class="badge rounded-pill bg-danger ms-auto">{{ $bookingMenunggu }}</span>
+                @endif
+              </a>
+            </li>
             @endif
             @if (punyaIzin('tiket'))
             <li class="menu-item {{ \Route::is('tiket.*') ? 'active' : '' }}">

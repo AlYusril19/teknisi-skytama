@@ -601,7 +601,7 @@ class HitungKpi
         try {
             $chat = User::whereKey($userId)->value('id_telegram');
             if ($chat) {
-                sendMessage($pesan, $chat);
+                sendMessage($pesan, $chat, (int) $userId);
             }
         } catch (\Throwable $e) {
             Log::info('Notifikasi KPI gagal: ' . $e->getMessage());

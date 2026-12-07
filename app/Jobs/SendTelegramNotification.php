@@ -45,10 +45,11 @@ class SendTelegramNotification implements ShouldQueue
 
             return;
         }
+        $kirim = is_array($this->data) ? array_diff_key($this->data, ['untuk_user' => true]) : $this->data; // kunci internal riwayat
         if ($this->type == 'message') {
-            ApiResponse::post('/api/send-message', $this->data, $this->token);
+            ApiResponse::post('/api/send-message', $kirim, $this->token);
         } elseif ($this->type == 'photo') {
-            ApiResponse::post('/api/send-photo', $this->data, $this->token);
+            ApiResponse::post('/api/send-photo', $kirim, $this->token);
         }
     }
 

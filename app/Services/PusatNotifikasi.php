@@ -73,7 +73,7 @@ class PusatNotifikasi
             if ($chatId === '') {
                 return;
             }
-            $userIds = DB::table('users')->where('id_telegram', $chatId)->pluck('id');
+            $userIds = self::penerimaTelegram($chatId, $data['untuk_user'] ?? null);
             if ($userIds->isEmpty()) {
                 return;
             }
@@ -88,6 +88,30 @@ class PusatNotifikasi
         } catch (\Throwable $e) {
             Log::info('Riwayat Telegram tidak tercatat: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Akun yang riwayatnya mencatat pesan ke $chatId.
+     * - Pengirim menyebut penerima ($untukUser): hanya akun itu yang memang memakai chat tersebut.
+     * - Tidak disebut dan chat dipakai beberapa akun: akun portal mitra dilewati bila ada akun internal
+     *   (pesan tanpa penerima eksplisit adalah notifikasi internal: WO, KPI, aduan, laporan).
+     */
+    public static function penerimaTelegram(string $chatId, $untukUser = null): \Illuminate\Support\Collection
+    {
+        $akun = DB::table('users')->where('id_telegram', $chatId)->get(['id', 'role']);
+        if ($untukUser !== null && $untukUser !== []) {
+            $dituju = collect((array) $untukUser)->map(fn ($id) => (int) $id);
+
+            return $akun->pluck('id')->map(fn ($id) => (int) $id)->intersect($dituju)->values();
+        }
+        if ($akun->count() > 1) {
+            $internal = $akun->reject(fn ($u) => \App\Services\HakAkses::portal($u->role) === 'mitra');
+            if ($internal->isNotEmpty()) {
+                $akun = $internal;
+            }
+        }
+
+        return $akun->pluck('id')->map(fn ($id) => (int) $id)->values();
     }
 
     /**
