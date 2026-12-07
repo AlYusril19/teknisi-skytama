@@ -27,7 +27,7 @@ class KpiSkemaController extends Controller
         $peta = SkemaKpi::peta();
         $skema = KpiSkema::orderByDesc('aktif')->orderBy('id')->get();
         $pakai = collect($peta)->groupBy(fn ($x) => $x['skema']?->id ?? 0)->map->count();
-        $semuaPengguna = User::where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role']);
+        $semuaPengguna = User::aktif()->where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role']);
         // role yang tidak dibebani KPI (tanpa pengecualian) disembunyikan agar tabel tidak ramai
         $relevan = fn ($u) => ($peta[$u->id]['skema'] ?? null) || ($peta[$u->id]['sumber'] ?? '-') === 'pengguna';
         $semua = $request->boolean('semua');
@@ -92,6 +92,9 @@ class KpiSkemaController extends Controller
     {
         if ($user->role === 'mitra') {
             abort(404);
+        }
+        if (! $user->isAktif()) {
+            return back()->with('error', 'Akun ' . $user->name . ' nonaktif, skema KPI-nya tidak bisa diubah.');
         }
         $data = $request->validate([
             'skema' => ['required', function ($a, $v, $gagal) {

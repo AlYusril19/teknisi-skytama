@@ -27,7 +27,7 @@ class JadwalSayaController extends Controller
         $terdaftar = JadwalKerja::punyaJadwal($uid);
         $b = (string) $request->query('bulan');
         $bulan = preg_match('/^\d{4}-\d{2}$/', $b) ? Carbon::createFromFormat('Y-m-d', $b . '-01')->startOfDay() : now()->startOfMonth();
-        $anggota = User::whereIn('id', JadwalKerja::anggota())->orderBy('name')->get(['id', 'name']);
+        $anggota = User::aktif()->whereIn('id', JadwalKerja::anggota())->orderBy('name')->get(['id', 'name']);
 
         return view('teknisi.jadwal_saya', [
             'admin' => $admin,

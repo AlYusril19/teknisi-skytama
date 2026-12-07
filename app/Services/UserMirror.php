@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -45,6 +46,56 @@ class UserMirror
 
             return null;
         }
+    }
+
+    private const KUNCI_SEGAR = 'user-mirror:segar';
+
+    /** Sudah lebih dari $jedaDetik sejak status semua user terakhir disegarkan dari gudang. */
+    public static function perluSegar(int $jedaDetik): bool
+    {
+        return time() - (int) Cache::get(self::KUNCI_SEGAR, 0) >= $jedaDetik;
+    }
+
+    /**
+     * Segarkan data (terutama status aktif / nonaktif) semua user di mirror dari API gudang.
+     * API gudang butuh token login, jadi hanya bisa dari request user yang sedang login (tidak dari scheduler).
+     * Dibatasi sekali per $jedaDetik; gudang tidak terhubung / token ditolak = berhenti, mirror tetap seperti semula.
+     *
+     * @return int jumlah user yang diperbarui
+     */
+    public static function segarkanStatus(?string $token, int $jedaDetik = 300): int
+    {
+        if (! $token || ! self::perluSegar($jedaDetik)) {
+            return 0;
+        }
+        $kunci = Cache::lock('user-mirror:segar:jalan', 120);
+        if (! $kunci->get()) {
+            return 0;
+        }
+        $n = 0;
+        try {
+            foreach (User::where('email', 'not like', 'stale-%')->pluck('id') as $id) {
+                try {
+                    $res = \ApiResponse::get('/api/get-user/' . $id, $token);
+                } catch (\Throwable $e) {
+                    Log::info('Segarkan status user berhenti: gudang tidak terhubung. ' . $e->getMessage());
+                    break;
+                }
+                if (in_array($res->status(), [401, 403], true)) {
+                    break; // token ditolak: coba lagi di putaran berikutnya
+                }
+                $data = $res->successful() ? $res->json() : null;
+                if (is_array($data) && ! empty($data['id']) && self::sync($data)) {
+                    Cache::forget("user_{$id}");
+                    $n++;
+                }
+            }
+            Cache::put(self::KUNCI_SEGAR, time(), now()->addDay());
+        } finally {
+            $kunci->release();
+        }
+
+        return $n;
     }
 
     /** Data user dari mirror lokal (dipakai saat API gudang tidak bisa dihubungi). */

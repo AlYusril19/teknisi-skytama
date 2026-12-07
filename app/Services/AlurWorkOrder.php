@@ -345,7 +345,7 @@ class AlurWorkOrder
     public static function umumkan(WorkOrder $wo): void
     {
         try {
-            $ids = User::whereIn('role', ['staff', 'magang'])->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'))->pluck('id')->all();
+            $ids = User::aktif()->whereIn('role', ['staff', 'magang'])->pluck('id')->all();
             $judul = match (true) {
                 (bool) $wo->urgen => '🚨 URGEN: gangguan massal ±' . $wo->terdampak . ' pelanggan, butuh tim segera',
                 (bool) $wo->massal => '⚠️ Gangguan massal, siapa yang bisa ambil?',

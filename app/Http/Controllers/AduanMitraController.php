@@ -137,9 +137,9 @@ class AduanMitraController extends Controller
         ]);
         $pelanggar = null;
         if ($data['keputusan'] === 'diterima') {
-            $pelanggar = User::where('role', '!=', 'mitra')->find($data['pelanggar_id']);
+            $pelanggar = User::aktif()->where('role', '!=', 'mitra')->find($data['pelanggar_id']);
             if (! $pelanggar) {
-                return back()->withInput()->with('error', 'Pengguna yang dipilih tidak ditemukan.');
+                return back()->withInput()->with('error', 'Pengguna yang dipilih tidak ditemukan atau akunnya nonaktif.');
             }
             if ((int) $pelanggar->id === (int) session('user_id')) {
                 return back()->withInput()->with('error', 'Aduan tentang kesalahan Anda sendiri harus diputuskan admin lain.');
@@ -172,7 +172,7 @@ class AduanMitraController extends Controller
         $laporan = collect([$aduan->laporan])->filter()->merge($aduan->penagihan?->laporan_kerja ?? []);
         $teknisi = $laporan->pluck('user_id')->merge(Teknisi::whereIn('laporan_id', $laporan->pluck('id'))->pluck('teknisi_id'))->unique()->filter();
         $admin = collect([$aduan->penagihan?->user_id])->filter();
-        $users = User::where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role']);
+        $users = User::aktif()->where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role']);
 
         return [
             'teknisi' => $users->whereIn('id', $teknisi)->values(),

@@ -71,7 +71,8 @@ abstract class TestCase extends BaseTestCase
                 $u = $this->penggunaGudang[$id] ?? (array) (DB::table('users')->find($id) ?? []);
 
                 return Http::response(['id' => $id, 'name' => $u['name'] ?? "U{$id}", 'role' => $u['role'] ?? 'staff',
-                    'id_telegram' => 'tg' . $id, 'email' => "u{$id}@uji.test", 'status' => 'aktif']);
+                    'id_telegram' => 'tg' . $id, 'email' => "u{$id}@uji.test",
+                    'status' => $u['status'] ?? DB::table('users')->where('id', $id)->value('status') ?? 'aktif']);
             }
             if (str_ends_with($path, '/api/penjualan') || str_ends_with($path, '/api/pembelian')) {
                 return Http::response(['status' => 'success'], 201);

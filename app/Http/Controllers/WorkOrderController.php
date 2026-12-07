@@ -358,7 +358,7 @@ class WorkOrderController extends Controller
             $hasil = collect();
         }
         if ($hasil->isEmpty()) {
-            $hasil = User::whereIn('role', ['staff', 'magang'])->where(fn ($q) => $q->whereNull('status')->orWhere('status', 'aktif'))
+            $hasil = User::aktif()->whereIn('role', ['staff', 'magang'])
                 ->orderBy('name')->get()
                 ->map(fn ($u) => ['id' => (int) $u->id, 'nama' => $u->name, 'peran' => $u->role === 'magang' ? 'Helper' : 'Teknisi']);
         }

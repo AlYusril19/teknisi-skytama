@@ -30,17 +30,17 @@ class JadwalKerjaController extends Controller
         $piket = PantauJaringan::operatorPiket();
         $punya = JadwalKerjaPola::distinct()->pluck('user_id')->merge(JadwalKerjaTanggal::distinct()->pluck('user_id'))->map(fn ($x) => (int) $x)->unique()->all();
         $semua = $request->boolean('semua');
-        $pengguna = User::where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role'])
+        $pengguna = User::aktif()->where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role'])
             ->filter(fn ($u) => $semua || in_array($u->id, $piket, true) || in_array($u->id, $punya, true))
             ->sortBy(fn ($u) => (in_array($u->id, $piket, true) ? 0 : 1) . $u->name)->values();
         $dari = now()->subDays(7)->startOfDay();
         $bulan = $this->bulan($request);
-        $anggota = User::whereIn('id', JadwalKerja::anggota())->orderBy('name')->get(['id', 'name']);
+        $anggota = User::aktif()->whereIn('id', JadwalKerja::anggota())->orderBy('name')->get(['id', 'name']);
         RosterJadwal::resetShift();
 
         return view('admin.admin_jadwal_kerja', [
             'pengguna' => $pengguna,
-            'semuaPengguna' => User::where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role']),
+            'semuaPengguna' => User::aktif()->where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role']),
             'semua' => $semua,
             'piket' => $piket,
             'pola' => JadwalKerjaPola::get()->groupBy('user_id')->map(fn ($x) => $x->keyBy('hari')),
@@ -60,6 +60,9 @@ class JadwalKerjaController extends Controller
     public function pola(Request $request, User $user)
     {
         abort_if($user->role === 'mitra', 404);
+        if (! $user->isAktif()) {
+            return back()->with('error', 'Akun ' . $user->name . ' nonaktif, jadwalnya tidak bisa diubah.');
+        }
         $data = $request->validate([
             'hari' => 'nullable|array',
             'hari.*' => ['nullable', 'integer', Rule::exists('shift_kerja', 'id')],
@@ -83,7 +86,7 @@ class JadwalKerjaController extends Controller
     public function simpanTanggal(Request $request)
     {
         $data = $request->validate([
-            'user_id' => ['required', 'integer', Rule::exists('users', 'id')],
+            'user_id' => ['required', 'integer', User::ruleAktif()],
             'tanggal' => 'required|date',
             'status' => ['required', Rule::in(array_keys(JadwalKerjaTanggal::STATUS))],
             'shift_kerja_id' => ['nullable', 'integer', Rule::exists('shift_kerja', 'id')],
@@ -136,10 +139,11 @@ class JadwalKerjaController extends Controller
         $data = $request->validate(['tanggal' => 'required|date', 'nilai' => 'required|array', 'nilai.*' => 'nullable|string|max:20', 'catatan' => 'nullable|string|max:255', 'kabari' => 'nullable|boolean']);
         $tgl = Carbon::parse($data['tanggal'])->startOfDay();
         $ubah = $kunci = 0;
+        $aktif = User::aktif()->whereIn('id', array_keys($data['nilai']))->pluck('id')->map(fn ($x) => (int) $x)->all(); // akun nonaktif dilewati
         try {
-            DB::transaction(function () use ($data, $tgl, &$ubah, &$kunci) {
+            DB::transaction(function () use ($data, $tgl, $aktif, &$ubah, &$kunci) {
                 foreach ($data['nilai'] as $uid => $nilai) {
-                    if ($nilai === null || $nilai === '' || ! JadwalKerja::punyaJadwal((int) $uid)) {
+                    if ($nilai === null || $nilai === '' || ! JadwalKerja::punyaJadwal((int) $uid) || ! in_array((int) $uid, $aktif, true)) {
                         continue;
                     }
                     $r = RosterJadwal::atur((int) $uid, $tgl, $nilai, $data['catatan'] ?? null);
@@ -160,7 +164,7 @@ class JadwalKerjaController extends Controller
     public function pilih(Request $request)
     {
         $data = $request->validate([
-            'user_id' => 'required|array|min:1', 'user_id.*' => ['integer', Rule::exists('users', 'id')],
+            'user_id' => 'required|array|min:1', 'user_id.*' => ['integer', User::ruleAktif()],
             'tanggal' => 'required|array|min:1|max:93', 'tanggal.*' => 'date_format:Y-m-d',
             'nilai' => 'required|string|max:20', 'catatan' => 'nullable|string|max:255', 'kabari' => 'nullable|boolean',
         ], ['tanggal.required' => 'Klik dulu tanggal-tanggal di kalender.', 'user_id.required' => 'Pilih minimal satu staf.'], ['user_id' => 'staf', 'nilai' => 'jadwal']);
@@ -183,7 +187,7 @@ class JadwalKerjaController extends Controller
     public function batch(Request $request)
     {
         $data = $request->validate([
-            'user_id' => 'required|array|min:1', 'user_id.*' => ['integer', Rule::exists('users', 'id')],
+            'user_id' => 'required|array|min:1', 'user_id.*' => ['integer', User::ruleAktif()],
             'dari' => 'required|date', 'sampai' => 'required|date|after_or_equal:dari',
             'hari' => 'nullable|array', 'hari.*' => 'integer|between:1,7',
             'nilai' => 'required|string|max:20', 'catatan' => 'nullable|string|max:255',
@@ -206,8 +210,8 @@ class JadwalKerjaController extends Controller
     {
         $bulan = $this->bulan($request);
         $uids = $request->boolean('semua')
-            ? User::where('role', '!=', 'mitra')->pluck('id')->all()
-            : array_values(array_unique(array_merge(JadwalKerja::anggota(), PantauJaringan::operatorPiket())));
+            ? User::aktif()->where('role', '!=', 'mitra')->pluck('id')->all()
+            : User::aktif()->whereIn('id', array_unique(array_merge(JadwalKerja::anggota(), PantauJaringan::operatorPiket())))->pluck('id')->all();
         $isi = RosterJadwal::eksporCsv($bulan, $uids);
 
         return response($isi, 200, [

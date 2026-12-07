@@ -61,6 +61,27 @@ class User extends Authenticatable
     ];
 
     /** Bentuk data sama seperti respons /api/get-user/{id} dari gudang. */
+    /**
+     * Hanya akun aktif: status "aktif", atau kosong (mirror lama yang belum tersinkron, perilaku lama).
+     * Dipakai di semua pilihan / inputan user (jadwal, KPI, aduan, role) agar akun nonaktif tidak bisa dipilih.
+     */
+    public function scopeAktif($q)
+    {
+        return $q->where(fn ($w) => $w->whereNull('status')->orWhere('status', '')->orWhere('status', 'aktif'));
+    }
+
+    /** Aturan validasi: id user yang ada DAN aktif (akun nonaktif tidak bisa dipilih di form). */
+    public static function ruleAktif(): \Illuminate\Validation\Rules\Exists
+    {
+        return \Illuminate\Validation\Rule::exists('users', 'id')
+            ->where(fn ($w) => $w->whereNull('status')->orWhere('status', '')->orWhere('status', 'aktif'));
+    }
+
+    public function isAktif(): bool
+    {
+        return in_array((string) $this->status, ['', 'aktif'], true);
+    }
+
     public function toApiArray(): array
     {
         return [

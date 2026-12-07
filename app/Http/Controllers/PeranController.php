@@ -6,6 +6,7 @@ use App\Models\Peran;
 use App\Models\PeranUser;
 use App\Models\User;
 use App\Services\HakAkses;
+use App\Services\UserMirror;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -21,7 +22,9 @@ class PeranController extends Controller
         $peran = Peran::orderByDesc('sistem')->orderBy('id')->get();
         $override = PeranUser::pluck('peran_kode', 'user_id');
 
-        // daftar user = mirror lokal dari gudang (terisi saat user login / disinkron)
+        // daftar user = mirror lokal dari gudang (terisi saat user login / disinkron). Status disegarkan dari gudang sekarang
+        // bila sudah > 1 menit, supaya akun yang baru dinonaktifkan langsung hilang dari daftar.
+        UserMirror::segarkanStatus(session('api_token'), 60);
         $cari = trim((string) $request->input('cari'));
         $users = User::query()
             ->where('email', 'not like', 'stale-%')
@@ -31,13 +34,20 @@ class PeranController extends Controller
             ->map(function ($u) use ($override) {
                 $u->peran_efektif = $override[$u->id] ?? $u->role;
                 $u->ditimpa = isset($override[$u->id]);
+                $u->nonaktif = filled($u->status) && ! LoginController::statusAktif($u->status);
 
                 return $u;
             });
 
-        $jumlahPerPeran = $users->countBy('peran_efektif');
+        // akun nonaktif tidak bisa login: disembunyikan dari daftar & hitungan, bisa ditampilkan dengan ?nonaktif=1
+        $jumlahNonaktif = $users->where('nonaktif', true)->count();
+        $tampilNonaktif = $request->boolean('nonaktif');
+        $jumlahPerPeran = $users->where('nonaktif', false)->countBy('peran_efektif');
+        if (! $tampilNonaktif) {
+            $users = $users->where('nonaktif', false)->values();
+        }
 
-        return view('admin.admin_peran_index', compact('peran', 'users', 'jumlahPerPeran', 'cari'));
+        return view('admin.admin_peran_index', compact('peran', 'users', 'jumlahPerPeran', 'cari', 'jumlahNonaktif', 'tampilNonaktif'));
     }
 
     public function create()
@@ -101,6 +111,9 @@ class PeranController extends Controller
         $request->validate(['peran_kode' => ['nullable', Rule::exists('peran', 'kode')]]);
         $user = User::findOrFail($userId);
         $baru = $request->input('peran_kode') ?: null;
+        if (! $user->isAktif()) {
+            return back()->with('error', 'Akun ' . $user->name . ' nonaktif, role-nya tidak bisa diubah.');
+        }
 
         if ((int) $userId === (int) session('user_id')) {
             return back()->with('error', 'Anda tidak bisa mengubah role Anda sendiri.');

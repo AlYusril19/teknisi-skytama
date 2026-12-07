@@ -74,6 +74,7 @@
         <h5 class="mb-0">Role user</h5>
         <form method="GET" class="d-flex gap-2">
             <input type="search" name="cari" class="form-control form-control-sm" placeholder="Cari nama / email" value="{{ $cari }}">
+            @if ($tampilNonaktif)<input type="hidden" name="nonaktif" value="1">@endif
             <button class="btn btn-sm btn-outline-primary">Cari</button>
         </form>
     </div>
@@ -81,6 +82,10 @@
         <p class="small text-muted mb-2">
             Daftar berisi user yang pernah login ke web ini. Pilih "Ikut gudang" untuk kembali memakai role dari gudang.
             Perubahan langsung berlaku tanpa user perlu login ulang.
+            @if ($jumlahNonaktif)
+                <br>Akun <strong>nonaktif</strong> di gudang tidak bisa login, jadi tidak ditampilkan ({{ $jumlahNonaktif }} akun).
+                <a href="{{ route('peran.index', array_filter(['cari' => $cari, 'nonaktif' => $tampilNonaktif ? null : 1])) }}" data-toggle-nonaktif>{{ $tampilNonaktif ? 'Sembunyikan' : 'Tampilkan' }}</a>
+            @endif
         </p>
     </div>
     <div class="table-responsive">
@@ -98,6 +103,9 @@
                     <tr>
                         <td>
                             <strong>{{ $u->name }}</strong>
+                            @if ($u->nonaktif)
+                                <span class="badge bg-label-danger ms-1">nonaktif</span>
+                            @endif
                             <div class="small text-muted">{{ $u->email }}</div>
                         </td>
                         <td><span class="badge bg-label-secondary">{{ $u->role ?? '-' }}</span></td>
@@ -105,6 +113,9 @@
                             @if ($u->id == session('user_id'))
                                 <span class="badge bg-label-success">{{ $daftar[$u->peran_efektif]['nama'] ?? $u->peran_efektif }}</span>
                                 <div class="small text-muted">akun Anda</div>
+                            @elseif ($u->nonaktif)
+                                <span class="badge bg-label-secondary">{{ $daftar[$u->peran_efektif]['nama'] ?? $u->peran_efektif }}</span>
+                                <div class="small text-muted">akun nonaktif, tidak bisa diubah</div>
                             @else
                                 <form method="POST" action="{{ route('peran.atur-user', $u->id) }}" class="d-flex gap-2 align-items-center">
                                     @csrf

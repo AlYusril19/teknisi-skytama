@@ -242,7 +242,7 @@ class RosterJadwal
         $kepala = null;
         $hasil = ['ubah' => 0, 'kunci' => 0, 'galat' => []];
         $awal = $bulan->copy()->startOfMonth();
-        $semuaUser = User::where('role', '!=', 'mitra')->get(['id', 'name']);
+        $semuaUser = User::aktif()->where('role', '!=', 'mitra')->get(['id', 'name']); // akun nonaktif tidak bisa diisi jadwal
 
         DB::transaction(function () use ($barisTeks, &$pisah, &$kepala, &$hasil, $awal, $semuaUser) {
             foreach ($barisTeks as $no => $t) {
