@@ -12,7 +12,7 @@
             <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div>
                     <h5 class="mb-0">{{ $b->nomor }} <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaJenisMitra($b->jenis_pekerjaan) }} align-middle">{{ $b->labelJenis() }}</span></h5>
-                    <small class="text-muted">Dipesan {{ $b->created_at->format('d-m-Y H:i') }} oleh {{ $b->mitra_nama }}</small>
+                    <small class="text-muted">Dipesan {{ $b->created_at->format('d-m-Y H:i') }} oleh {{ $b->mitra_nama }}@if ($b->dicatatAdmin()) · dicatat admin {{ \App\Models\User::whereKey($b->dibuat_oleh)->value('name') ?? '' }} (permintaan via telepon)@endif</small>
                 </div>
                 <span class="badge bg-label-{{ $warnaStatus }}">{{ $labelStatus }}</span>
             </div>

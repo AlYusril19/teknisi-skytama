@@ -224,6 +224,7 @@ class WorkOrderController extends Controller
             'wo' => $workOrder,
             'nama' => $this->namaUser($workOrder->penugasan->pluck('user_id')->push($workOrder->pengingat_jeda_oleh)->filter()),
             'teknisi' => $this->daftarTeknisi(),
+            'mintaBantuan' => AlurWorkOrder::permintaanBantuan($workOrder),
             'tiketTerbuka' => in_array($workOrder->status, WorkOrder::AKTIF, true)
                 ? Tiket::where('status', 'terbuka')->orderByDesc('id')->limit(200)->get() : collect(),
         ]);
@@ -318,6 +319,26 @@ class WorkOrderController extends Controller
         }
 
         return back()->with('success', 'Teknisi ditugaskan.');
+    }
+
+    /** Perintah gabung: tambah teknisi ke WO yang sedang berjalan tanpa mengganti tim yang ada. */
+    public function tambahTim(Request $request, WorkOrder $workOrder)
+    {
+        $teknisiSah = $this->daftarTeknisi()->pluck('id')->all();
+        $data = $request->validate([
+            'tambahan' => 'required|array|min:1',
+            'tambahan.*' => ['integer', Rule::in($teknisiSah)],
+            'catatan' => 'nullable|string|max:255',
+        ], ['tambahan.required' => 'Pilih minimal satu teknisi.', 'tambahan.*.in' => 'Teknisi tidak ditemukan / tidak aktif.']);
+        try {
+            $baru = AlurWorkOrder::tambahTim($workOrder, $data['tambahan'], $data['catatan'] ?? null);
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with($baru ? 'success' : 'error', $baru
+            ? count($baru) . ' teknisi ditambahkan ke tim dan dikabari via Telegram.'
+            : 'Teknisi yang dipilih sudah ada di tim.');
     }
 
     public function batalkan(Request $request, WorkOrder $workOrder)

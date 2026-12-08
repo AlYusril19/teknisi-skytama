@@ -61,8 +61,18 @@ class BookingMitraController extends Controller
     {
         abort_unless(BookingMitra::tersedia(), 503);
         $pelanggan = BookingMitraService::pelangganMitra(session('user_id'));
-        $data = $request->validate([
-            'customer_id' => ['required', 'integer', Rule::in(array_keys($pelanggan))],
+        $data = $request->validate($this->aturanBooking(array_keys($pelanggan)), $this->pesanBooking());
+        $booking = $this->simpanBooking($request, $data, (int) session('user_id'), (string) session('user_name'), null);
+        BookingMitraService::kabariAdminBaru($booking, $pelanggan[(int) $booking->customer_id] ?? '-');
+
+        return redirect()->route('booking-mitra.index')->with('success', 'Booking ' . $booking->nomor . ' terkirim. Jam yang Anda pilih masih berupa permintaan; admin akan mengonfirmasi jadwalnya.');
+    }
+
+    /** Aturan isian booking (dipakai portal mitra & input manual admin). */
+    private function aturanBooking(array $pelangganSah): array
+    {
+        return [
+            'customer_id' => ['required', 'integer', Rule::in($pelangganSah)],
             'jenis_pekerjaan' => ['required', Rule::in(array_keys(LaporanKerja::JENIS_MITRA))],
             'jadwal_minta' => 'required|date|after_or_equal:' . now()->startOfDay()->toDateTimeString() . '|before:' . now()->addMonths(3)->toDateTimeString(),
             'alamat' => 'required|string|max:255',
@@ -76,7 +86,12 @@ class BookingMitraController extends Controller
             'deskripsi' => 'required|string|min:10|max:2000',
             'foto' => 'nullable|array|max:' . BookingMitra::MAKS_FOTO,
             'foto.*' => 'image|mimes:jpeg,png,jpg,webp|max:5120',
-        ], [
+        ];
+    }
+
+    private function pesanBooking(): array
+    {
+        return [
             'customer_id.required' => 'Pilih pelanggan.',
             'customer_id.in' => 'Pelanggan tidak ditemukan.',
             'jenis_pekerjaan.required' => 'Pilih jenis pekerjaan.',
@@ -87,36 +102,43 @@ class BookingMitraController extends Controller
             'foto.max' => 'Maksimal ' . BookingMitra::MAKS_FOTO . ' foto.',
             'foto.*.image' => 'Lampiran harus berupa foto.',
             'foto.*.max' => 'Ukuran foto maksimal 5 MB.',
-        ]);
+        ];
+    }
 
+    /** Simpan booking berstatus menunggu (foto dihapus lagi bila gagal simpan). */
+    private function simpanBooking(Request $request, array $data, int $mitraId, string $mitraNama, ?int $dibuatOleh): BookingMitra
+    {
         $foto = [];
         foreach ((array) $request->file('foto', []) as $f) {
             $foto[] = $f->store('booking_mitra', 'public');
         }
+        $isi = [
+            'nomor' => AlurWorkOrder::nomorBaru('BKM', BookingMitra::class),
+            'mitra_id' => $mitraId,
+            'mitra_nama' => $mitraNama,
+            'customer_id' => $data['customer_id'],
+            'jenis_pekerjaan' => $data['jenis_pekerjaan'],
+            'jadwal_minta' => $data['jadwal_minta'],
+            'alamat' => $data['alamat'],
+            'link_maps' => $data['link_maps'] ?? null,
+            'kontak_nama' => $data['kontak_nama'] ?? null,
+            'kontak_hp' => $data['kontak_hp'] ?? null,
+            'deskripsi' => $data['deskripsi'],
+            'foto' => $foto ?: null,
+            'status' => 'menunggu',
+        ];
+        if ($dibuatOleh && BookingMitra::adaKolomDibuatOleh()) {
+            $isi['dibuat_oleh'] = $dibuatOleh;
+        }
         try {
-            $booking = DB::transaction(fn () => BookingMitra::create([
-                'nomor' => AlurWorkOrder::nomorBaru('BKM', BookingMitra::class),
-                'mitra_id' => session('user_id'),
-                'mitra_nama' => session('user_name'),
-                'customer_id' => $data['customer_id'],
-                'jenis_pekerjaan' => $data['jenis_pekerjaan'],
-                'jadwal_minta' => $data['jadwal_minta'],
-                'alamat' => $data['alamat'],
-                'link_maps' => $data['link_maps'] ?? null,
-                'kontak_nama' => $data['kontak_nama'] ?? null,
-                'kontak_hp' => $data['kontak_hp'] ?? null,
-                'deskripsi' => $data['deskripsi'],
-                'foto' => $foto ?: null,
-                'status' => 'menunggu',
-            ]));
+            $booking = DB::transaction(fn () => BookingMitra::create($isi));
         } catch (\Throwable $e) {
             Storage::disk('public')->delete($foto); // jangan tinggalkan berkas yatim
             throw $e;
         }
-        Audit::catat('booking_mitra.buat', $booking, null, $booking->nomor . ' · ' . $booking->labelJenis());
-        BookingMitraService::kabariAdminBaru($booking, $pelanggan[(int) $booking->customer_id] ?? '-');
+        Audit::catat('booking_mitra.buat', $booking, null, $booking->nomor . ' · ' . $booking->labelJenis() . ($dibuatOleh ? ' (dicatat admin, permintaan via telepon)' : ''));
 
-        return redirect()->route('booking-mitra.index')->with('success', 'Booking ' . $booking->nomor . ' terkirim. Jam yang Anda pilih masih berupa permintaan; admin akan mengonfirmasi jadwalnya.');
+        return $booking;
     }
 
     public function mitraBatal(BookingMitra $booking)
@@ -152,6 +174,64 @@ class BookingMitraController extends Controller
             'jumlahMenunggu' => BookingMitra::where('status', 'menunggu')->count(),
             'pelanggan' => $this->namaPelanggan(),
         ]);
+    }
+
+    /** Form booking manual: mitra minta lewat telepon, admin yang mencatat. */
+    public function create()
+    {
+        if (! BookingMitra::tersedia()) {
+            return redirect()->route('work-order.index')->with('error', 'Tabel booking belum ada. Jalankan php artisan migrate.');
+        }
+        [$mitra, $pelangganPerMitra] = $this->daftarMitra();
+
+        return view('admin.booking_mitra_create', ['mitra' => $mitra, 'pelangganPerMitra' => $pelangganPerMitra]);
+    }
+
+    public function store(Request $request)
+    {
+        abort_unless(BookingMitra::tersedia(), 503);
+        [$mitra, $pelangganPerMitra] = $this->daftarMitra();
+        $request->validate(['mitra_id' => ['required', 'integer', Rule::in(array_keys($mitra))]], ['mitra_id.required' => 'Pilih mitra.', 'mitra_id.in' => 'Mitra tidak ditemukan / tidak aktif.']);
+        $mitraId = (int) $request->input('mitra_id');
+        $pelanggan = $pelangganPerMitra[$mitraId] ?? [];
+        $data = $request->validate($this->aturanBooking(array_keys($pelanggan)), $this->pesanBooking() + ['customer_id.in' => 'Pelanggan ini bukan milik mitra yang dipilih.']);
+
+        $booking = $this->simpanBooking($request, $data, $mitraId, $mitra[$mitraId], (int) session('user_id'));
+        BookingMitraService::kabariMitra($booking, "📞 Booking {$booking->nomor} ({$booking->labelJenis()}) dicatat admin atas permintaan Anda.\n"
+            . 'Permintaan jadwal: ' . $booking->jadwal_minta->translatedFormat('d M Y H:i') . "\nAdmin akan mengonfirmasi jadwalnya. Pantau di menu Booking Order Jasa.");
+
+        return redirect()->route('booking-admin.show', $booking->id)->with('success', 'Booking ' . $booking->nomor . ' dicatat atas nama ' . $mitra[$mitraId] . '. Tetapkan jadwal lalu terima untuk menjadikannya Work Order.');
+    }
+
+    /**
+     * Mitra aktif yang punya pelanggan: [[id => nama], [mitraId => [customerId => nama]]].
+     * Sumber pelanggan: Gudang /api/get-customer (sama dengan portal mitra).
+     */
+    private function daftarMitra(): array
+    {
+        try {
+            $mitra = User::aktif()->get(['id', 'name', 'role'])
+                ->filter(fn ($u) => \App\Services\HakAkses::portal($u->role) === 'mitra')
+                ->sortBy('name')->mapWithKeys(fn ($u) => [(int) $u->id => $u->name])->all();
+        } catch (\Throwable $e) {
+            $mitra = [];
+        }
+        $pelanggan = [];
+        try {
+            foreach ((array) (\ApiResponse::get('/api/get-customer')->json() ?: []) as $c) {
+                $m = (int) ($c['mitra_id'] ?? 0);
+                if ($m && isset($mitra[$m], $c['id'])) {
+                    $pelanggan[$m][(int) $c['id']] = $c['nama'] ?? ('Pelanggan #' . $c['id']);
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::info('Daftar pelanggan mitra (admin) gagal: ' . $e->getMessage());
+        }
+        foreach ($pelanggan as &$p) {
+            asort($p);
+        }
+
+        return [$mitra, $pelanggan];
     }
 
     public function show(BookingMitra $booking)

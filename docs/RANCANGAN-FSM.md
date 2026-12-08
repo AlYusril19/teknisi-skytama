@@ -1243,3 +1243,30 @@ Uji lama `uji_jadwal2` 51/51 OK, setelah data pengajuan_izin lokal dibersihkan d
 5. Periksa penanda "Masuk garansi perbaikan" di menu Jenis Pekerjaan.
 6. Buka Pengaturan KPI, periksa angka garansi dan disiplin, lalu simpan sekali.
 7. Hitung ulang KPI periode draf bila perlu.
+
+## 17. Booking manual oleh admin & tim tambahan Work Order (8 Des 2026, Beta-Version-1.9.9.5)
+
+### 17.1 Booking dicatat admin (mitra minta lewat telepon)
+- Admin (izin `work_order`) → Booking Mitra → **Catat booking (via telepon)** (`GET /booking-admin/buat`, `POST /booking-admin`).
+  Pilih mitra aktif → pelanggan milik mitra itu (Gudang `/api/get-customer`, dikelompokkan per `mitra_id`) → isian sama dengan portal mitra.
+- Validasi sama dengan portal mitra (dipakai bersama: `aturanBooking()`), ditambah: pelanggan harus milik mitra yang dipilih; akun bukan mitra ditolak.
+- Tersimpan berstatus `menunggu` atas nama mitra; admin diarahkan ke halaman proses untuk menetapkan jadwal & menerima (alur lama). Mitra dikabari via Telegram, booking tampil di portal mitra dengan label "dicatat admin" dan tetap bisa dibatalkan selama menunggu.
+- DB aditif: `booking_mitra.dibuat_oleh` (nullable) lewat `2026_12_27_110000_add_dibuat_oleh_to_booking_mitra_table.php`. Sebelum migrate, booking manual tetap tersimpan, hanya tanpa penanda (`BookingMitra::adaKolomDibuatOleh()`).
+
+### 17.2 Tim tambahan di WO yang sedang berjalan
+- **Perintah admin**: halaman WO → kartu Teknisi → **Tambah tim (perintah gabung)** (`POST /work-order/{wo}/tambah-tim`), saat status ditugaskan / dikerjakan / tertunda dan sudah ada tim.
+  `AlurWorkOrder::tambahTim()` menambah pendamping tanpa mengganti tim lama (beda dengan "Tugaskan langsung" yang mengganti tim dan hanya sebelum dikerjakan). Status WO tidak berubah; log `tambah_tim`; hanya teknisi baru yang dikabari.
+- **Permintaan teknisi**: anggota tim melihat kartu **Butuh tim tambahan?** di detail tugas (`POST /tugas/{wo}/minta-bantuan`, `throttle:10,1`).
+  Isi kendala (wajib) dan opsional pilih teknisi tertentu; kosong = semua teknisi & helper aktif di luar tim. Admin selalu dikabari. Log `minta_bantuan`; jeda 10 menit per teknisi per WO.
+  Ini hanya permintaan: teknisi lain bergabung sendiri lewat tombol **Gabung membantu** (alur lama), atau admin memakai perintah gabung.
+- Tampilan: WO yang sedang minta bantuan (24 jam terakhir) tampil paling atas di "Sedang dikerjakan teknisi lain" dengan tanda merah; detail tugas & detail admin menampilkan kendalanya.
+- Tidak ada perubahan tabel untuk fitur ini (memakai `work_order_teknisi` dan `work_order_log`). Pendamping tambahan ikut perhitungan porsi KPI seperti pendamping biasa.
+
+### 17.3 Uji
+- `uji_tim_manual.php` 39 lulus (akses, kepemilikan pelanggan, label, notifikasi tepat sasaran, tidak dobel, jeda, alur Gabung lama).
+- Tetap lulus: `uji_booking` 43, `uji_ketersediaan` 17, `uji_notif_mitra` 12, `uji_jenis_mitra` 50; `php artisan test` AlurWorkOrder, LaporanDariWorkOrder, NotifikasiTugasWo, PengingatWorkOrder, TiketCekWo: 27 lulus.
+
+### 17.4 Deploy
+1. `git pull`
+2. `php artisan migrate` (menambah kolom `booking_mitra.dibuat_oleh`; aman bila tabel booking belum ada — dilewati)
+3. `php artisan route:clear` dan `php artisan view:clear`

@@ -34,8 +34,13 @@ class TugasTeknisiController extends Controller
             ->whereDoesntHave('penugasan', fn ($q) => $q->where('user_id', $userId)))->get();
         $selesai = $dasar()->untukTeknisi($userId)->whereIn('status', ['selesai', 'dibatalkan'])->orderByDesc('updated_at')->limit(20)->get();
         $nama = User::whereIn('id', $lain->flatMap(fn ($w) => $w->penugasan->pluck('user_id'))->unique())->pluck('name', 'id');
+        // WO teknisi lain yang sedang minta bantuan (24 jam terakhir) tampil paling atas
+        $butuhBantuan = $lain->isEmpty() ? collect() : \App\Models\WorkOrderLog::whereIn('work_order_id', $lain->pluck('id'))
+            ->where('aksi', 'minta_bantuan')->where('created_at', '>=', now()->subDay())
+            ->orderBy('id')->get()->keyBy('work_order_id');
+        $lain = $lain->sortBy(fn ($w) => $butuhBantuan->has($w->id) ? 0 : 1)->values();
 
-        return view('teknisi.tugas_index', compact('tersedia', 'saya', 'lain', 'selesai', 'nama'));
+        return view('teknisi.tugas_index', compact('tersedia', 'saya', 'lain', 'selesai', 'nama', 'butuhBantuan'));
     }
 
     public function show(WorkOrder $workOrder)
@@ -63,7 +68,14 @@ class TugasTeknisiController extends Controller
             $garansiDari = $workOrder->garansi_dari_id ? WorkOrder::with('penugasan.user', 'jenis')->find($workOrder->garansi_dari_id) : null;
         }
 
-        return view('teknisi.tugas_show', ['wo' => $workOrder, 'nama' => $nama, 'ikut' => $ikut, 'catatan' => $catatan, 'garansiDari' => $garansiDari]);
+        $mintaBantuan = AlurWorkOrder::permintaanBantuan($workOrder);
+        // calon teknisi yang bisa diminta membantu (di luar tim); daftar ringan dari cermin user
+        $calonBantuan = $ikut && in_array($workOrder->status, AlurWorkOrder::BERJALAN, true)
+            ? User::aktif()->whereIn('role', ['staff', 'magang'])->whereNotIn('id', $workOrder->penugasan->pluck('user_id'))->orderBy('name')->pluck('name', 'id')
+            : collect();
+
+        return view('teknisi.tugas_show', ['wo' => $workOrder, 'nama' => $nama, 'ikut' => $ikut, 'catatan' => $catatan, 'garansiDari' => $garansiDari,
+            'mintaBantuan' => $mintaBantuan, 'calonBantuan' => $calonBantuan]);
     }
 
     public function ambil(WorkOrder $workOrder)
@@ -75,6 +87,23 @@ class TugasTeknisiController extends Controller
         }
 
         return redirect()->route('tugas.show', $workOrder->id)->with('success', 'Work order ' . $workOrder->nomor . ' Anda ambil. Tekan "Mulai kerjakan" saat tiba di lokasi.');
+    }
+
+    /** Tim WO meminta teknisi lain bergabung membantu (kabari teknisi terpilih / semua + admin). */
+    public function mintaBantuan(Request $request, WorkOrder $workOrder)
+    {
+        $data = $request->validate([
+            'kendala' => 'required|string|min:5|max:500',
+            'diminta' => 'nullable|array',
+            'diminta.*' => 'integer',
+        ], ['kendala.required' => 'Tulis kendalanya, mis. tiang perlu dipanjat 2 orang.', 'kendala.min' => 'Tulis kendalanya lebih jelas.']);
+        try {
+            $jumlah = AlurWorkOrder::mintaBantuan($workOrder, (int) session('user_id'), $data['diminta'] ?? [], trim($data['kendala']));
+        } catch (InvalidArgumentException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Permintaan bantuan terkirim ke ' . ($jumlah ? $jumlah . ' teknisi' : 'admin') . ($jumlah ? ' dan admin' : '') . '. Teknisi yang bisa akan bergabung lewat tombol Gabung.');
     }
 
     public function gabung(WorkOrder $workOrder)

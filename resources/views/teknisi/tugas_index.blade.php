@@ -34,6 +34,10 @@
 @if ($lain->isNotEmpty())
     <h6 class="text-muted mt-4">Sedang dikerjakan teknisi lain <span class="small fw-normal">(bisa ikut membantu)</span></h6>
     @foreach ($lain as $w)
+        @php $bantu = ($butuhBantuan ?? collect())->get($w->id); @endphp
+        @if ($bantu)
+            <div class="alert alert-danger small py-2 mb-1"><i class="bx bx-error-alt"></i> <strong>{{ $bantu->user_nama }} butuh bantuan</strong> ({{ $bantu->created_at?->format('H:i') }}): {{ \Illuminate\Support\Str::limit(strtok((string) $bantu->catatan, "\n"), 120) }}</div>
+        @endif
         <div class="position-relative">
             {!! $kartu($w, 'gabung') !!}
         </div>

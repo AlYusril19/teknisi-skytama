@@ -87,6 +87,7 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::post('/tugas/{workOrder}/aksi', [TugasTeknisiController::class, 'aksi'])->name('tugas.aksi');
     Route::post('/tugas/{workOrder}/ambil', [TugasTeknisiController::class, 'ambil'])->name('tugas.ambil');
     Route::post('/tugas/{workOrder}/gabung', [TugasTeknisiController::class, 'gabung'])->name('tugas.gabung');
+    Route::post('/tugas/{workOrder}/minta-bantuan', [TugasTeknisiController::class, 'mintaBantuan'])->name('tugas.minta-bantuan')->middleware('throttle:10,1');
     Route::post('/tugas-catatan/{catatan}/ajukan', [TugasTeknisiController::class, 'ajukanCatatan'])->name('tugas.catatan.ajukan');
     Route::post('/tugas/{workOrder}/jadwal-ulang', [TugasTeknisiController::class, 'jadwalUlang'])->name('tugas.jadwal-ulang');
     Route::get('/kpi-saya', [KpiSayaController::class, 'index'])->name('kpi-saya.index');
@@ -184,6 +185,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::middleware('izin:work_order')->group(function () {
         Route::resource('/work-order', WorkOrderController::class)->only(['index', 'create', 'store', 'show', 'update'])->parameters(['work-order' => 'workOrder']);
         Route::post('/work-order/{workOrder}/tugaskan', [WorkOrderController::class, 'tugaskan'])->name('work-order.tugaskan');
+        Route::post('/work-order/{workOrder}/tambah-tim', [WorkOrderController::class, 'tambahTim'])->name('work-order.tambah-tim');
         Route::post('/work-order/{workOrder}/batalkan', [WorkOrderController::class, 'batalkan'])->name('work-order.batalkan');
         Route::post('/work-order/{workOrder}/jeda-pengingat', [WorkOrderController::class, 'jedaPengingat'])->name('work-order.jeda-pengingat');
         Route::post('/work-order/{workOrder}/lanjutkan-pengingat', [WorkOrderController::class, 'lanjutkanPengingat'])->name('work-order.lanjutkan-pengingat');
@@ -193,6 +195,8 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::get('/work-order-desa', [WorkOrderController::class, 'desa'])->name('work-order.desa');
         // booking order jasa dari mitra
         Route::get('/booking-admin', [\App\Http\Controllers\BookingMitraController::class, 'index'])->name('booking-admin.index');
+        Route::get('/booking-admin/buat', [\App\Http\Controllers\BookingMitraController::class, 'create'])->name('booking-admin.create');
+        Route::post('/booking-admin', [\App\Http\Controllers\BookingMitraController::class, 'store'])->name('booking-admin.store');
         Route::get('/booking-admin/{booking}', [\App\Http\Controllers\BookingMitraController::class, 'show'])->whereNumber('booking')->name('booking-admin.show');
         Route::post('/booking-admin/{booking}/terima', [\App\Http\Controllers\BookingMitraController::class, 'terima'])->whereNumber('booking')->name('booking-admin.terima');
         Route::post('/booking-admin/{booking}/tolak', [\App\Http\Controllers\BookingMitraController::class, 'tolak'])->whereNumber('booking')->name('booking-admin.tolak');

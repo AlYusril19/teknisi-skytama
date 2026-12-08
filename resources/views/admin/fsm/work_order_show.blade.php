@@ -262,6 +262,32 @@
                     <div class="text-muted">Belum ada teknisi yang mengambil. Work order sudah diumumkan ke semua teknisi.</div>
                 @endforelse
 
+                @if ($mintaBantuan ?? null)
+                    <div class="alert alert-danger small py-2 mt-3 mb-0"><i class="bx bx-error-alt"></i> <strong>{{ $mintaBantuan->user_nama }} minta tim tambahan</strong> ({{ $mintaBantuan->created_at?->format('d-m H:i') }})
+                        <div style="white-space: pre-line">{{ $mintaBantuan->catatan }}</div></div>
+                @endif
+                @if (in_array($wo->status, \App\Services\AlurWorkOrder::BERJALAN, true) && $wo->penugasan->isNotEmpty())
+                    <details class="border-top mt-3 pt-2" @if ($mintaBantuan ?? null) open @endif>
+                        <summary class="small text-primary" style="cursor: pointer">Tambah tim (perintah gabung)</summary>
+                        <form method="POST" action="{{ route('work-order.tambah-tim', $wo->id) }}" class="mt-2">
+                            @csrf
+                            <div class="small text-muted mb-1">Teknisi yang diperintahkan bergabung (tim yang ada tetap)</div>
+                            <div class="border rounded p-2 mb-2" style="max-height: 160px; overflow-y: auto">
+                                @forelse (collect($teknisi)->reject(fn ($t) => in_array($t['id'], $dipilih)) as $t)
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="tambahan[]" value="{{ $t['id'] }}" id="tt{{ $t['id'] }}">
+                                        <label class="form-check-label" for="tt{{ $t['id'] }}">{{ $t['nama'] }} <span class="small text-muted">({{ $t['peran'] }})</span></label>
+                                    </div>
+                                @empty
+                                    <div class="small text-muted">Semua teknisi sudah ada di tim.</div>
+                                @endforelse
+                            </div>
+                            <input type="text" class="form-control mb-2" name="catatan" maxlength="255" placeholder="pesan untuk teknisi (opsional), mis. bawa tangga">
+                            <button class="btn btn-outline-primary w-100"><i class="bx bx-user-plus me-1"></i> Perintahkan gabung & kabari via Telegram</button>
+                        </form>
+                    </details>
+                @endif
+
                 @if ($bisaTugaskan)
                     <details class="border-top mt-3 pt-2">
                         <summary class="small text-primary" style="cursor: pointer">Tugaskan langsung (jika tidak ada yang mengambil)</summary>

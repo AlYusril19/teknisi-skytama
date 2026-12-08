@@ -70,6 +70,27 @@ class BookingMitra extends Model
         return $ada;
     }
 
+    /** Kolom dibuat_oleh (booking dicatat admin) sudah dimigrasi. */
+    public static function adaKolomDibuatOleh(): bool
+    {
+        static $ada = null;
+        if ($ada === null) {
+            try {
+                $ada = self::tersedia() && Schema::hasColumn('booking_mitra', 'dibuat_oleh');
+            } catch (\Throwable $e) {
+                $ada = false;
+            }
+        }
+
+        return $ada;
+    }
+
+    /** Dicatat admin atas permintaan mitra (telepon), bukan dari portal mitra. */
+    public function dicatatAdmin(): bool
+    {
+        return ! empty($this->attributes['dibuat_oleh'] ?? null);
+    }
+
     /** Booking yang menjadi asal sebuah Work Order (null bila WO biasa / tabel belum ada). */
     public static function untukWorkOrder(?int $workOrderId): ?self
     {

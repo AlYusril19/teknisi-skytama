@@ -21,6 +21,10 @@
         <div class="mt-2" style="white-space: pre-line">{{ $wo->deskripsi }}</div>
         <div class="small text-muted mt-2">Tim: {{ $wo->penugasan->isEmpty() ? 'belum ada' : $wo->penugasan->map(fn ($t) => ($nama[$t->user_id] ?? '#' . $t->user_id) . ($t->utama ? ' (utama)' : ''))->implode(', ') }}</div>
 
+        @if ($mintaBantuan ?? null)
+            <div class="alert alert-danger small py-2 mt-3 mb-0"><i class="bx bx-error-alt"></i> <strong>{{ $mintaBantuan->user_nama }} minta tim tambahan</strong> ({{ $mintaBantuan->created_at?->format('d-m H:i') }})
+                <div style="white-space: pre-line">{{ $mintaBantuan->catatan }}</div></div>
+        @endif
         @if (! $ikut)
             <div class="mt-3">
                 @if ($wo->status === 'baru' && $wo->penugasan->isEmpty())
@@ -155,6 +159,33 @@
                     @endforeach
                 </div>
                 <div class="small text-muted mt-2" id="infoLokasi"><i class="bx bx-current-location"></i> Tombol Mulai & Selesai mencatat lokasi GPS Anda. Tekan saat berada di lokasi pekerjaan.</div>
+            </form>
+        </div>
+    </div>
+@endif
+
+@if ($ikut && in_array($wo->status, \App\Services\AlurWorkOrder::BERJALAN, true))
+    <div class="card mb-3">
+        <div class="card-body">
+            <h6 class="mb-1"><i class="bx bx-group"></i> Butuh tim tambahan?</h6>
+            <p class="small text-muted mb-2">Kendala di lapangan dan perlu bantuan? Kirim permintaan: teknisi yang dipilih (atau semua teknisi bila tidak dipilih) dan admin dikabari via Telegram. Teknisi yang bisa akan bergabung lewat tombol Gabung; admin juga bisa langsung menambahkan.</p>
+            <form method="POST" action="{{ route('tugas.minta-bantuan', $wo->id) }}">
+                @csrf
+                <textarea class="form-control form-control-sm mb-2" name="kendala" rows="2" minlength="5" maxlength="500" required placeholder="Kendala, mis. kabel feeder putus 300 m, perlu 2 orang lagi untuk tarik kabel">{{ old('kendala') }}</textarea>
+                @if (($calonBantuan ?? collect())->isNotEmpty())
+                    <details class="mb-2">
+                        <summary class="small text-primary" style="cursor: pointer">Pilih teknisi tertentu (opsional)</summary>
+                        <div class="border rounded p-2 mt-1" style="max-height: 160px; overflow-y: auto">
+                            @foreach ($calonBantuan as $id => $n)
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="diminta[]" value="{{ $id }}" id="mb{{ $id }}" @checked(in_array($id, (array) old('diminta', [])))>
+                                    <label class="form-check-label small" for="mb{{ $id }}">{{ $n }}</label>
+                                </div>
+                            @endforeach
+                        </div>
+                    </details>
+                @endif
+                <button class="btn btn-outline-danger btn-sm" onclick="return confirm('Kirim permintaan bantuan?')"><i class="bx bx-error-alt me-1"></i> Minta bantuan</button>
             </form>
         </div>
     </div>

@@ -3,7 +3,10 @@
 @section('title', 'Booking Mitra')
 
 @section('content')
-<h4 class="fw-bold mb-1">Booking Order Jasa Mitra</h4>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+    <h4 class="fw-bold mb-0">Booking Order Jasa Mitra</h4>
+    <a href="{{ route('booking-admin.create') }}" class="btn btn-primary btn-sm"><i class="bx bx-phone-call me-1"></i> Catat booking (via telepon)</a>
+</div>
 <p class="text-muted mb-4">Pesanan pekerjaan dari portal mitra. Jam dari mitra hanya permintaan: tetapkan jadwal saat menerima, lalu booking otomatis menjadi Work Order dan diumumkan ke teknisi.</p>
 
 <ul class="nav nav-pills mb-3 flex-wrap">
@@ -21,7 +24,7 @@
                     @php [$labelStatus, $warnaStatus] = $b->statusTampil(); @endphp
                     <tr>
                         <td class="small" data-label="Nomor">{{ $b->nomor }}<div class="text-muted">{{ $b->created_at->format('d-m-Y H:i') }}</div></td>
-                        <td data-label="Mitra">{{ $b->mitra_nama }}<div class="small text-muted">{{ $pelanggan[(int) $b->customer_id] ?? '-' }}</div></td>
+                        <td data-label="Mitra">{{ $b->mitra_nama }} @if ($b->dicatatAdmin())<span class="badge bg-label-secondary" title="Dicatat admin atas permintaan mitra"><i class="bx bx-phone"></i> via admin</span>@endif<div class="small text-muted">{{ $pelanggan[(int) $b->customer_id] ?? '-' }}</div></td>
                         <td data-label="Jenis"><span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaJenisMitra($b->jenis_pekerjaan) }}">{{ $b->labelJenis() }}</span></td>
                         <td class="small text-nowrap" data-label="Jadwal">
                             @if ($b->jadwal_setuju)

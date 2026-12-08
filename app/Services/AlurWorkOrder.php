@@ -120,6 +120,111 @@ class AlurWorkOrder
         $wo->unsetRelation('penugasan');
     }
 
+    /** Status WO yang masih bisa menerima tambahan tim. */
+    public const BERJALAN = ['ditugaskan', 'dikerjakan', 'tertunda'];
+
+    /** Jeda minimal antar permintaan bantuan dari teknisi yang sama di WO yang sama (menit). */
+    public const JEDA_MINTA_BANTUAN = 10;
+
+    /**
+     * Admin memerintahkan teknisi lain bergabung ke WO yang sedang berjalan (tim tambahan).
+     * Tim yang sudah ada tidak diubah; teknisi baru menjadi pendamping dan dikabari via Telegram.
+     *
+     * @param  int[]  $userIds
+     * @return int[] id teknisi yang benar-benar baru ditambahkan
+     */
+    public static function tambahTim(WorkOrder $wo, array $userIds, ?string $catatan = null): array
+    {
+        if (! in_array($wo->status, self::BERJALAN, true)) {
+            throw new InvalidArgumentException($wo->status === 'baru'
+                ? 'Work order belum diambil teknisi. Gunakan "Tugaskan langsung".'
+                : 'Tim hanya bisa ditambah saat work order sedang berjalan.');
+        }
+        $userIds = array_values(array_unique(array_filter(array_map('intval', $userIds))));
+        if (! $userIds) {
+            throw new InvalidArgumentException('Pilih minimal satu teknisi.');
+        }
+
+        $baru = DB::transaction(function () use ($wo, $userIds, $catatan) {
+            $segar = WorkOrder::whereKey($wo->id)->lockForUpdate()->first();
+            $sudah = WorkOrderTeknisi::where('work_order_id', $wo->id)->pluck('user_id')->map(fn ($v) => (int) $v)->all();
+            $baru = array_values(array_diff($userIds, $sudah));
+            foreach ($baru as $uid) {
+                WorkOrderTeknisi::create(['work_order_id' => $wo->id, 'user_id' => $uid, 'utama' => false,
+                    'ditugaskan_oleh' => session('user_id')] + self::dataKpi($segar));
+            }
+            if ($baru) {
+                $nama = User::whereIn('id', $baru)->pluck('name', 'id');
+                self::catat($segar, 'tambah_tim', $segar->status, $segar->status,
+                    'Tim tambahan: ' . collect($baru)->map(fn ($id) => $nama[$id] ?? "#$id")->implode(', ') . ($catatan ? '. ' . $catatan : ''));
+            }
+
+            return $baru;
+        });
+        $wo->unsetRelation('penugasan');
+        if ($baru) {
+            self::kabari($wo, $baru, 'Anda diminta bergabung membantu (tim tambahan)' . ($catatan ? ': ' . Str::limit($catatan, 150) : ''));
+        }
+
+        return $baru;
+    }
+
+    /**
+     * Teknisi yang sedang mengerjakan WO meminta tim tambahan. Hanya permintaan: teknisi yang dikabari
+     * bergabung sendiri lewat tombol Gabung, atau admin memerintahkan lewat tambahTim().
+     *
+     * @param  int[]  $userIds  teknisi yang diminta; kosong = semua teknisi & helper aktif di luar tim
+     * @return int jumlah teknisi yang dikabari
+     */
+    public static function mintaBantuan(WorkOrder $wo, int $peminta, array $userIds, string $kendala): int
+    {
+        if (! $wo->ditugaskanKe($peminta)) {
+            throw new InvalidArgumentException('Hanya tim di work order ini yang bisa meminta bantuan.');
+        }
+        if (! in_array($wo->status, self::BERJALAN, true)) {
+            throw new InvalidArgumentException('Work order sudah tidak berjalan.');
+        }
+        $baruSaja = WorkOrderLog::where('work_order_id', $wo->id)->where('aksi', 'minta_bantuan')->where('user_id', $peminta)
+            ->where('created_at', '>=', now()->subMinutes(self::JEDA_MINTA_BANTUAN))->exists();
+        if ($baruSaja) {
+            throw new InvalidArgumentException('Permintaan bantuan baru saja dikirim. Tunggu ' . self::JEDA_MINTA_BANTUAN . ' menit sebelum meminta lagi, atau hubungi admin.');
+        }
+
+        $tim = $wo->penugasan()->pluck('user_id')->map(fn ($v) => (int) $v)->all();
+        $calon = User::aktif()->whereIn('role', ['staff', 'magang'])->pluck('id')->map(fn ($v) => (int) $v);
+        $dipilih = array_values(array_unique(array_filter(array_map('intval', $userIds))));
+        $tujuan = ($dipilih ? $calon->intersect($dipilih) : $calon)->diff($tim)->values()->all();
+
+        $nama = User::whereIn('id', $dipilih)->pluck('name', 'id');
+        self::catat($wo, 'minta_bantuan', $wo->status, $wo->status, $kendala
+            . ($dipilih ? "\nDiminta: " . collect($dipilih)->map(fn ($id) => $nama[$id] ?? "#$id")->implode(', ') : "\nDiminta: semua teknisi"));
+
+        $peminta = session('user_name') ?: 'Teknisi';
+        if ($tujuan) {
+            self::kabari($wo, $tujuan, "🆘 {$peminta} butuh bantuan tim: " . Str::limit($kendala, 150) . '. Buka lalu tekan "Gabung membantu"');
+        }
+        try {
+            PrioritasWorkOrder::kirimKeAdmin("🆘 {$peminta} minta tim tambahan di {$wo->nomor} (" . (WorkOrder::STATUS[$wo->status] ?? $wo->status) . ")\n"
+                . 'Kendala: ' . Str::limit($kendala, 300) . "\n" . route('work-order.show', $wo->id));
+        } catch (\Throwable $e) {
+            Log::info('Notifikasi minta bantuan ke admin gagal: ' . $e->getMessage());
+        }
+
+        return count($tujuan);
+    }
+
+    /** Permintaan bantuan terakhir (24 jam) bila WO masih berjalan; null bila tidak ada. */
+    public static function permintaanBantuan(WorkOrder $wo): ?WorkOrderLog
+    {
+        if (! in_array($wo->status, self::BERJALAN, true)) {
+            return null;
+        }
+        $log = $wo->relationLoaded('log') ? $wo->log : WorkOrderLog::where('work_order_id', $wo->id)->get();
+
+        return $log->where('aksi', 'minta_bantuan')->filter(fn ($l) => $l->created_at && $l->created_at->gte(now()->subDay()))
+            ->sortByDesc('id')->first();
+    }
+
     /**
      * Admin menetapkan teknisi (cadangan bila belum ada yang mengambil). Menggantikan penugasan sebelumnya.
      *

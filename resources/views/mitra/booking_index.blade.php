@@ -123,6 +123,7 @@
                             <div>
                                 <strong>{{ $b->nomor }}</strong>
                                 <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaJenisMitra($b->jenis_pekerjaan) }} ms-1">{{ $b->labelJenis() }}</span>
+                                @if ($b->dicatatAdmin())<span class="badge bg-label-secondary ms-1"><i class="bx bx-phone"></i> dicatat admin</span>@endif
                             </div>
                             <span class="badge bg-label-{{ $warnaStatus }}">{{ $labelStatus }}</span>
                         </div>
