@@ -46,6 +46,11 @@ class PengaturanTagihanController extends Controller
             'libur_tingkat' => 'required|array|min:1',
             'libur_tingkat.*.mulai_jam' => 'required|integer|min:1|max:24',
             'libur_tingkat.*.pengali' => 'required|numeric|min:0.1|max:10',
+            'mitra_luar_markup_persen' => 'nullable|numeric|min:0|max:1000',
+            'mitra_luar_transport' => 'nullable|numeric|min:0',
+            'invoice_nama_usaha' => 'nullable|string|max:100',
+            'invoice_kontak' => 'nullable|string|max:150',
+            'invoice_logo_file' => 'nullable|image|mimes:png,jpg,jpeg,webp|max:1024',
         ], [
             'jam_normal_selesai.after' => 'Jam normal selesai harus setelah jam mulai.',
         ], [
@@ -64,6 +69,26 @@ class PengaturanTagihanController extends Controller
         if ($request->has('laporan_draf_otomatis_wo')) { // C4; form lama tanpa kotak ini tidak mengubah saklar
             $data['laporan_draf_otomatis_wo'] = $request->boolean('laporan_draf_otomatis_wo') ? '1' : '0';
         }
+        // mitra tidak terdaftar; form lama tanpa kotak ini tidak mengubah nilainya
+        if ($request->has('mitra_luar_markup_persen')) {
+            $data['mitra_luar_markup_persen'] = $request->filled('mitra_luar_markup_persen') ? $request->input('mitra_luar_markup_persen') : null;
+        }
+        if ($request->has('mitra_luar_transport')) {
+            $data['mitra_luar_transport'] = $request->filled('mitra_luar_transport') ? $request->input('mitra_luar_transport') : '0';
+        }
+        if ($request->has('invoice_nama_usaha')) {
+            $data['invoice_nama_usaha'] = trim((string) $request->input('invoice_nama_usaha')) ?: 'Skytama';
+        }
+        if ($request->has('invoice_kontak')) {
+            $data['invoice_kontak'] = trim((string) $request->input('invoice_kontak')) ?: null;
+        }
+        // logo invoice: unggah baru menggantikan yang lama; "pakai logo bawaan" menghapus unggahan
+        $logoLama = PengaturanTagihan::get('invoice_logo');
+        if ($request->hasFile('invoice_logo_file')) {
+            $data['invoice_logo'] = $request->file('invoice_logo_file')->store('logo', 'public');
+        } elseif ($request->boolean('invoice_logo_hapus')) {
+            $data['invoice_logo'] = null;
+        }
         $data['jam_normal_mulai'] = $request->input('jam_normal_mulai');
         $data['jam_normal_selesai'] = $request->input('jam_normal_selesai');
         $data['lembur_tingkat'] = $this->rapikanTingkat($request->input('lembur_tingkat'));
@@ -78,6 +103,9 @@ class PengaturanTagihanController extends Controller
 
         try {
             PengaturanTagihan::simpan($data, session('user_id'));
+            if (array_key_exists('invoice_logo', $data) && $logoLama && $logoLama !== $data['invoice_logo']) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($logoLama);
+            }
         } catch (\Throwable $e) {
             Log::error('Gagal menyimpan pengaturan tagihan: ' . $e->getMessage());
 

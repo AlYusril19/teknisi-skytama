@@ -170,13 +170,13 @@
             <li class="menu-header small text-uppercase">
               <span class="menu-header-text">Transaction</span>
             </li>
-            <li class="menu-item {{ \Route::is('penagihan-mitra.*') ? 'active open' : '' }}">
+            <li class="menu-item {{ \Route::is('penagihan-mitra.*', 'pembayaran-mitra.*', 'coming-soon.*', 'show-barang') ? 'active open' : '' }}">
               <a href="javascript:void(0);" class="menu-link menu-toggle">
                 <i class="menu-icon tf-icons bx bx-dock-top"></i>
                 <div data-i18n="Account Settings">Transaksi</div>
               </a>
               <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('penagihan-mitra.index') ? 'active' : '' }}">
+                <li class="menu-item {{ \Route::is('penagihan-mitra.*', 'pembayaran-mitra.*', 'coming-soon.*', 'show-barang') ? 'active' : '' }}">
                   <a href="{{ route('penagihan-mitra.index') }}" class="menu-link">
                     <div data-i18n="Account">Daftar Tagihan</div>
                   </a>

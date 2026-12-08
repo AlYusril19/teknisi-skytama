@@ -135,6 +135,7 @@ class DisiplinWorkOrder
                 AlurWorkOrder::catat($lama, 'garansi', $lama->status, $lama->status, 'Pelanggan mengeluh lagi dalam masa garansi: ' . $baru->nomor . '.');
             });
             Audit::catat('work_order.garansi', $baru, null, $baru->nomor . ' dalam masa garansi ' . $lama->nomor);
+            self::kabariGaransiMagang($baru, $lama);
 
             return $lama;
         } catch (\Throwable $e) {
@@ -162,7 +163,29 @@ class DisiplinWorkOrder
         }
         if ($penyebab !== 'kelalaian' && $daftar->isNotEmpty()) {
             self::kabariAdmin('🛡 Pengecualian garansi diajukan: ' . $baru->nomor . ' (' . WorkOrderCatatan::PENYEBAB[$penyebab] . ")\nAlasan: " . $alasan,
-                route('kpi.catatan', ['status' => 'diajukan']));
+                route('kpi.catatan', ['status' => 'diajukan']), null, $daftar->pluck('user_id')->all());
+        }
+    }
+
+    /** Keluhan berulang yang melibatkan anak magang: info ke admin Skytama (evaluasi divisi) dan admin magang. */
+    private static function kabariGaransiMagang(WorkOrder $baru, WorkOrder $lama): void
+    {
+        try {
+            if (! DivisiMagang::siap()) {
+                return;
+            }
+            $magang = DivisiMagang::saring($lama->penugasan->pluck('user_id'), 'magang');
+            if (! $magang) {
+                return;
+            }
+            $nama = User::whereIn('id', $magang)->pluck('name')->implode(', ');
+            $hari = (int) $lama->selesai_at->copy()->startOfDay()->diffInDays($baru->created_at->copy()->startOfDay());
+            $pesan = '🎓 Garansi divisi magang: pelanggan ' . $baru->sasaran() . ' mengeluh lagi H+' . $hari . ' (' . $baru->nomor . ').'
+                . "\nPekerjaan sebelumnya: " . $lama->nomor . ' oleh ' . $nama . ' (magang).';
+            DivisiMagang::kabariEvaluator($pesan . "\nUntuk evaluasi divisi magang.", route('divisi-magang.evaluasi'));
+            DivisiMagang::kabariPengelola($pesan, route('magang-kpi.catatan', ['jenis' => 'garansi']));
+        } catch (\Throwable $e) {
+            Log::info('Kabar garansi magang gagal: ' . $e->getMessage());
         }
     }
 
@@ -206,7 +229,7 @@ class DisiplinWorkOrder
             + ['status' => 'diajukan', 'diajukan_oleh' => session('user_id'), 'diajukan_at' => now()]);
         $c->loadMissing('workOrder');
         Audit::catat('kpi.catatan_ajukan', $c, null, 'Pengecualian ' . $c->label() . ' ' . ($c->workOrder->nomor ?? '') . ' diajukan');
-        self::kabariAdmin('🙋 Pengecualian diajukan: ' . $c->label() . ' · ' . ($c->workOrder->nomor ?? '') . "\nAlasan: " . $alasan, route('kpi.catatan', ['status' => 'diajukan']));
+        self::kabariAdmin('🙋 Pengecualian diajukan: ' . $c->label() . ' · ' . ($c->workOrder->nomor ?? '') . "\nAlasan: " . $alasan, route('kpi.catatan', ['status' => 'diajukan']), null, [(int) $c->user_id]);
     }
 
     /** Admin: kecualikan (setuju) atau tetapkan mengurangi KPI (tolak). */
@@ -395,7 +418,7 @@ class DisiplinWorkOrder
                         if (self::catat($wo, (int) $u, $jenis, WorkOrderCatatan::JENIS[$jenis] . ': ' . PengingatWorkOrder::durasi($menit) . ' jam kerja sejak '
                             . $dari->format('d-m H:i') . ' (batas ' . PengingatWorkOrder::durasi($batas) . ' + toleransi).')) {
                             $hasil['catat']++;
-                            $pesanAdmin[] = '• ' . $wo->nomor . ' · ' . (User::whereKey($u)->value('name') ?? '#' . $u) . ': ' . WorkOrderCatatan::JENIS[$jenis];
+                            $pesanAdmin[DivisiMagang::adalahAnggota($u) ? 'magang' : 'skytama'][] = '• ' . $wo->nomor . ' · ' . (User::whereKey($u)->value('name') ?? '#' . $u) . ': ' . WorkOrderCatatan::JENIS[$jenis];
                         }
                     }
                 }
@@ -444,7 +467,7 @@ class DisiplinWorkOrder
                             if (self::catat($wo, (int) $u, 'laporan', 'Laporan belum dikirim ' . PengingatWorkOrder::durasi($wo->selesai_at->diffInMinutes($waktu))
                                 . ' setelah WO selesai ' . $wo->selesai_at->format('d-m H:i') . ' (batas ' . ($bLap / 60) . ' jam + toleransi).')) {
                                 $hasil['catat']++;
-                                $pesanAdmin[] = '• ' . $wo->nomor . ' · ' . (User::whereKey($u)->value('name') ?? '#' . $u) . ': laporan terlambat';
+                                $pesanAdmin[DivisiMagang::adalahAnggota($u) ? 'magang' : 'skytama'][] = '• ' . $wo->nomor . ' · ' . (User::whereKey($u)->value('name') ?? '#' . $u) . ': laporan terlambat';
                             }
                         }
                     }
@@ -459,8 +482,11 @@ class DisiplinWorkOrder
                         . "\n\nBila tidak diperbarui, tercatat mengurangi KPI.", 'chat_id' => $chat], $token, false);
                 }
             }
-            if ($pesanAdmin) {
-                self::kabariAdmin('📋 Catatan disiplin WO baru (mengurangi KPI):' . "\n" . implode("\n", array_slice($pesanAdmin, 0, 15)), route('kpi.catatan'), $token);
+            if (! empty($pesanAdmin['skytama'])) {
+                self::kabariAdmin('📋 Catatan disiplin WO baru (mengurangi KPI):' . "\n" . implode("\n", array_slice($pesanAdmin['skytama'], 0, 15)), route('kpi.catatan'), $token);
+            }
+            if (! empty($pesanAdmin['magang'])) { // anak magang: ke admin magang, bukan admin Skytama
+                DivisiMagang::kabariPengelola('📋 Catatan disiplin magang (mengurangi KPI magang):' . "\n" . implode("\n", array_slice($pesanAdmin['magang'], 0, 15)), route('magang-kpi.catatan'), $token);
             }
         } catch (\Throwable $e) {
             Log::warning('Disiplin WO gagal: ' . $e->getMessage());
@@ -469,8 +495,19 @@ class DisiplinWorkOrder
         return $hasil;
     }
 
-    private static function kabariAdmin(string $pesan, string $url, ?string $token = null): void
+    /**
+     * Kabari admin tentang catatan. $uids = teknisi yang terkena: anggota magang dikabarkan ke admin magang,
+     * selebihnya ke admin Skytama (pemegang izin work_order).
+     */
+    private static function kabariAdmin(string $pesan, string $url, ?string $token = null, array $uids = []): void
     {
+        $magang = $uids ? DivisiMagang::saring($uids, 'magang') : [];
+        if ($magang) {
+            DivisiMagang::kabariPengelola($pesan, route('magang-kpi.catatan', str_contains($url, 'diajukan') ? ['status' => 'diajukan'] : []), $token);
+            if (count($magang) === count($uids)) {
+                return;
+            }
+        }
         try {
             $penerima = PengingatWorkOrder::penerima();
             PusatNotifikasi::catat($penerima->pluck('id'), 'wo', strtok($pesan, "\n"), $pesan, $url);

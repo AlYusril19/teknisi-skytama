@@ -23,7 +23,17 @@
         'mitra' => 'Mitra',
     ];
     $nilaiJenis = old('jenis_kegiatan', $laporan->jenis_kegiatan ?? 'pemasangan');
-    $nilaiCustomer = old('customer_id', $laporan->customer_id ?? '');
+    // "luar" = mitra tidak terdaftar (tanpa akun Billing): nama/HP diketik, tagihannya terbit per laporan
+    $mitraLuarLaporan = ($laporan && $laporan->isMitraLuar()) ? $laporan->mitraLuar : null;
+    $nilaiCustomer = old('customer_id', $mitraLuarLaporan ? 'luar' : ($laporan->customer_id ?? ''));
+    $saranMitraLuar = collect();
+    if (\App\Models\LaporanKerja::adaKolomMitraLuar()) {
+        try {
+            $saranMitraLuar = \App\Models\MitraLuar::orderByDesc('updated_at')->limit(200)->get(['nama', 'telepon']);
+        } catch (\Throwable $e) {
+            $saranMitraLuar = collect();
+        }
+    }
     $pemilikLaporan = ! $isEdit || (string) $laporan->user_id === (string) session('user_id');
     $bolehTagTeknisi = session('user_role') !== 'magang';
     $jamAwal = fn ($j) => $j ? substr($j, 0, 5) : '';
@@ -59,13 +69,18 @@
     }
 </style>
 
-<div class="card">
-    <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
-        <h5 class="mb-0">{{ $isEdit ? 'Edit Laporan' : 'Input Laporan' }}</h5>
+<div class="mb-4">
+    <a href="{{ route('laporan.index') }}" class="text-muted small"><i class="bx bx-chevron-left"></i> Laporan Kegiatan</a>
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+        <h4 class="fw-bold mb-0">{{ $isEdit ? 'Edit Laporan' : 'Input Laporan' }}</h4>
         @if ($isEdit)
-            <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($laporan->status) }} badge-status">{{ $laporan->status }}</span>
+            <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($laporan->status) }} badge-status text-capitalize">{{ $laporan->status }}</span>
         @endif
     </div>
+    <p class="text-muted mb-0 mt-1">Isi kegiatan, waktu, barang, tim, dan foto. <strong>Post</strong> mengirim ke admin untuk diperiksa; <strong>Draft</strong> menyimpan tanpa mengirim.</p>
+</div>
+
+<div class="card">
     <div class="card-body">
         <form method="POST" action="{{ $isEdit ? route('laporan.update', $laporan->id) : route('laporan.store') }}" enctype="multipart/form-data" id="form-laporan">
             @csrf
@@ -125,7 +140,35 @@
                         @foreach ($customers ?? [] as $cust)
                             <option value="{{ $cust['id'] }}" @selected((string) $nilaiCustomer === (string) $cust['id'])>{{ $cust['nama'] }}</option>
                         @endforeach
+                        @if (\App\Models\LaporanKerja::adaKolomMitraLuar())
+                            <option value="luar" @selected((string) $nilaiCustomer === 'luar')>➕ Mitra tidak terdaftar…</option>
+                        @endif
                     </select>
+                </div>
+            </div>
+
+            {{-- mitra tidak terdaftar: nama & HP diketik teknisi (nama lama muncul sebagai saran) --}}
+            <div class="row mb-3" id="mitra_luar_input" style="display: none;">
+                <label class="col-sm-2 col-form-label" for="mitra_luar_nama">Mitra</label>
+                <div class="col-sm-10">
+                    <div class="row g-2">
+                        <div class="col-sm-7">
+                            <input type="text" class="form-control @error('mitra_luar_nama') is-invalid @enderror" id="mitra_luar_nama" name="mitra_luar_nama" maxlength="100"
+                                   list="daftar-mitra-luar" autocomplete="off" placeholder="Nama mitra / pemilik pekerjaan"
+                                   value="{{ old('mitra_luar_nama', $mitraLuarLaporan->nama ?? '') }}">
+                            @error('mitra_luar_nama')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                        </div>
+                        <div class="col-sm-5">
+                            <input type="tel" class="form-control" id="mitra_luar_telepon" name="mitra_luar_telepon" maxlength="30" inputmode="tel"
+                                   placeholder="No. WhatsApp mitra (untuk kirim invoice)" aria-label="No. WhatsApp mitra" value="{{ old('mitra_luar_telepon', $mitraLuarLaporan->telepon ?? '') }}">
+                        </div>
+                    </div>
+                    <datalist id="daftar-mitra-luar">
+                        @foreach ($saranMitraLuar as $m)
+                            <option value="{{ $m->nama }}">{{ $m->telepon }}</option>
+                        @endforeach
+                    </datalist>
+                    <div class="form-text">Mitra yang tidak punya akun. Tagihannya terbit saat laporan disetujui admin, lalu invoice dikirim ke No. WhatsApp ini.</div>
                 </div>
             </div>
 
@@ -355,6 +398,7 @@
     function sinkronJenis() {
         const mitra = $('#jenis_kegiatan').val() === 'mitra';
         $('#customer_input').toggle(mitra);
+        $('#mitra_luar_input').toggle(mitra && $('#customer_id').val() === 'luar');
         $('#jenis_mitra_input').toggle(mitra);
         $('#barang_kembali').toggle(!mitra);
     }
@@ -386,6 +430,7 @@
         });
 
         $('#jenis_kegiatan').on('change', sinkronJenis);
+        $('#customer_id').on('change', sinkronJenis);
         sinkronJenis();
 
         // cegah kirim dua kali (sinyal lemah di lapangan)

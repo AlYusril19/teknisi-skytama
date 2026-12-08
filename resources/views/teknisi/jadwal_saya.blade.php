@@ -8,8 +8,11 @@
     $nav = fn ($b) => route($r . '.index', ['bulan' => $b->format('Y-m')]);
 @endphp
 <h4 class="fw-bold mb-1">Jadwal Saya</h4>
+@if (($adminMagang ?? null) !== null)
+    <p class="small mb-2"><span class="badge bg-label-info">Divisi Magang</span> Jadwal & pengajuan cuti diatur admin magang{{ $adminMagang !== '' ? ': ' . $adminMagang : '' }}.</p>
+@endif
 @if (! $terdaftar)
-    <div class="alert alert-info">Anda belum terdaftar di Jadwal Kerja. Hubungi admin untuk diatur jadwalnya.</div>
+    <div class="alert alert-info">Anda belum terdaftar di Jadwal Kerja. Hubungi {{ ($adminMagang ?? null) !== null ? 'admin magang' : 'admin' }} untuk diatur jadwalnya.</div>
 @else
 <p class="text-muted mb-3">Jadwal tetap: <strong>{{ $label }}</strong>. Pengingat jadwal esok hari dikirim ke Telegram. Ajukan cuti / izin / sakit di bawah (izin & sakit wajib bukti).</p>
 
@@ -60,6 +63,13 @@
     </div></div>
 </div>
 
+@php $perluBukti = \App\Models\PengajuanIzin::adaKolomMenyusul() ? $pengajuan->filter->bolehUnggahBukti() : collect(); @endphp
+@foreach ($perluBukti as $pb)
+    <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+        <i class="bx bx-file"></i>
+        <span class="me-auto">Bukti {{ strtolower(\App\Models\PengajuanIzin::JENIS[$pb->jenis] ?? $pb->jenis) }} {{ $pb->mulai->format('d-m-Y') }} belum dikirim. Unggah surat dokter paling lambat <strong>{{ $pb->bukti_tenggat->translatedFormat('l, d M Y') }}</strong> di daftar "Pengajuan saya".</span>
+    </div>
+@endforeach
 <div class="row g-4">
     <div class="col-lg-5">
         <div class="card">
@@ -80,8 +90,15 @@
                     <div class="mb-2"><label class="form-label small mb-1">Alasan</label><textarea name="alasan" class="form-control form-control-sm" rows="2" maxlength="500" required>{{ old('alasan') }}</textarea></div>
                     <div class="mb-3">
                         <label class="form-label small mb-1">Bukti <span id="pjWajib" class="text-danger">(wajib untuk izin & sakit)</span></label>
-                        <input type="file" name="bukti" class="form-control form-control-sm" accept="image/*,application/pdf">
+                        <input type="file" name="bukti" id="pjBukti" class="form-control form-control-sm" accept="image/*,application/pdf">
                         <div class="form-text">Foto / PDF surat dokter atau keterangan, maks 5 MB.</div>
+                        @if (\App\Models\PengajuanIzin::adaKolomMenyusul())
+                            <div class="form-check mt-2 d-none" id="pjMenyusulKotak">
+                                <input class="form-check-input" type="checkbox" name="bukti_menyusul" value="1" id="pjMenyusul" @checked(old('bukti_menyusul'))>
+                                <label class="form-check-label small" for="pjMenyusul">Bukti menyusul (belum periksa ke dokter)</label>
+                                <div class="form-text mt-0">Pengajuan tetap bisa langsung disetujui admin. Unggah surat dokter paling lambat <strong>{{ \App\Models\PengajuanIzin::batasHariMenyusul() }} hari</strong> sejak tanggal mulai sakit lewat daftar "Pengajuan saya".</div>
+                            </div>
+                        @endif
                     </div>
                     @if ($errors->any())<div class="small text-danger mb-2">{{ $errors->first() }}</div>@endif
                     <button class="btn btn-primary btn-sm">Kirim pengajuan</button>
@@ -100,7 +117,16 @@
                         <tr>
                             <td class="small">{{ \App\Models\PengajuanIzin::JENIS[$p->jenis] ?? $p->jenis }}<div class="text-muted">{{ \Illuminate\Support\Str::limit($p->alasan, 60) }}</div></td>
                             <td class="small">{{ $p->mulai->format('d-m-Y') }}@if ($p->jumlahHari() > 1) s/d {{ $p->selesai->format('d-m-Y') }}@endif</td>
-                            <td>{!! $p->badge() !!}@if ($p->catatan_admin)<div class="small text-muted">{{ $p->catatan_admin }}</div>@endif</td>
+                            <td>{!! $p->badge() !!}@if (\App\Models\PengajuanIzin::adaKolomMenyusul() && ($b = $p->badgeBukti())) {!! $b !!}@endif
+                                @if ($p->catatan_admin)<div class="small text-muted">{{ $p->catatan_admin }}</div>@endif
+                                @if (\App\Models\PengajuanIzin::adaKolomMenyusul() && $p->bolehUnggahBukti())
+                                    <form method="POST" action="{{ route($r . '.bukti', $p->id) }}" enctype="multipart/form-data" class="d-flex gap-1 mt-1" style="max-width: 18rem">
+                                        @csrf
+                                        <input type="file" name="bukti" class="form-control form-control-sm" accept="image/*,application/pdf" required aria-label="Bukti surat">
+                                        <button class="btn btn-sm btn-primary text-nowrap">Kirim bukti</button>
+                                    </form>
+                                @endif
+                            </td>
                             <td class="small text-nowrap">
                                 @if ($p->bukti)<a href="{{ route('pengajuan-izin.bukti', $p->id) }}" target="_blank">bukti</a>@endif
                                 @if ($p->status === 'menunggu')
@@ -140,8 +166,15 @@
         modal.show();
     }));
     const j = document.getElementById('pjJenis'), w = document.getElementById('pjWajib');
-    const cek = () => w.style.display = ['izin', 'sakit'].includes(j.value) ? '' : 'none';
-    j.addEventListener('change', cek); cek();
+    const kotak = document.getElementById('pjMenyusulKotak'), menyusul = document.getElementById('pjMenyusul'), bukti = document.getElementById('pjBukti');
+    const cek = () => {
+        const bolehMenyusul = kotak && j.value === 'sakit';
+        if (kotak) { kotak.classList.toggle('d-none', !bolehMenyusul); if (!bolehMenyusul) menyusul.checked = false; }
+        const tunda = bolehMenyusul && menyusul.checked;
+        w.style.display = ['izin', 'sakit'].includes(j.value) && !tunda ? '' : 'none';
+        if (bukti) bukti.disabled = tunda;
+    };
+    j.addEventListener('change', cek); if (menyusul) menyusul.addEventListener('change', cek); cek();
 })();
 </script>
 @endif

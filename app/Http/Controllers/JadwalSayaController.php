@@ -27,7 +27,9 @@ class JadwalSayaController extends Controller
         $terdaftar = JadwalKerja::punyaJadwal($uid);
         $b = (string) $request->query('bulan');
         $bulan = preg_match('/^\d{4}-\d{2}$/', $b) ? Carbon::createFromFormat('Y-m-d', $b . '-01')->startOfDay() : now()->startOfMonth();
-        $anggota = User::aktif()->whereIn('id', JadwalKerja::anggota())->orderBy('name')->get(['id', 'name']);
+        // rekan sekalender: satu divisi saja (anak magang dengan sesama magang, staf Skytama dengan sesama staf)
+        $magang = \App\Services\DivisiMagang::adalahAnggota($uid);
+        $anggota = User::aktif()->whereIn('id', \App\Services\DivisiMagang::saring(JadwalKerja::anggota(), $magang ? 'magang' : 'skytama'))->orderBy('name')->get(['id', 'name']);
 
         return view('teknisi.jadwal_saya', [
             'admin' => $admin,
@@ -39,6 +41,7 @@ class JadwalSayaController extends Controller
             'kalender' => $terdaftar ? $this->samarkan(RosterJadwal::kalender($bulan, $anggota->pluck('id')->all()), $uid) : [],
             'pengajuan' => PengajuanIzin::where('user_id', $uid)->orderByDesc('id')->limit(30)->get(),
             'label' => $terdaftar ? JadwalKerja::label($uid) : '',
+            'adminMagang' => $magang ? \App\Services\DivisiMagang::pengelolaAktif()->pluck('name')->implode(', ') : null,
         ]);
     }
 
@@ -66,13 +69,16 @@ class JadwalSayaController extends Controller
         if (! JadwalKerja::punyaJadwal($uid)) {
             return back()->with('error', 'Anda belum terdaftar di Jadwal Kerja. Hubungi admin.');
         }
+        // sakit boleh "bukti menyusul": diajukan dulu, surat dokter diunggah sebelum tenggat
+        $menyusul = PengajuanIzin::adaKolomMenyusul() && $request->boolean('bukti_menyusul')
+            && in_array($request->input('jenis'), PengajuanIzin::BOLEH_MENYUSUL, true) && ! $request->hasFile('bukti');
         $data = $request->validate([
             'jenis' => ['required', Rule::in(array_keys(PengajuanIzin::JENIS))],
             'mulai' => 'required|date|after_or_equal:' . today()->subDays(7)->toDateString(),
             'selesai' => 'required|date|after_or_equal:mulai|before_or_equal:' . today()->addYear()->toDateString(),
             'alasan' => 'required|string|max:500',
-            'bukti' => [Rule::requiredIf(in_array($request->input('jenis'), PengajuanIzin::WAJIB_BUKTI, true)), 'nullable', 'file', 'max:5120', 'mimes:jpg,jpeg,png,webp,pdf'],
-        ], ['bukti.required' => 'Izin dan sakit wajib melampirkan bukti (foto / PDF surat).'], ['mulai' => 'tanggal mulai', 'selesai' => 'tanggal selesai']);
+            'bukti' => [Rule::requiredIf(! $menyusul && in_array($request->input('jenis'), PengajuanIzin::WAJIB_BUKTI, true)), 'nullable', 'file', 'max:5120', 'mimes:jpg,jpeg,png,webp,pdf'],
+        ], ['bukti.required' => 'Izin dan sakit wajib melampirkan bukti (foto / PDF surat). Untuk sakit, centang "Bukti menyusul" bila surat dokter belum ada.'], ['mulai' => 'tanggal mulai', 'selesai' => 'tanggal selesai']);
         if (Carbon::parse($data['mulai'])->diffInDays(Carbon::parse($data['selesai'])) > 30) {
             return back()->withInput()->with('error', 'Satu pengajuan paling lama 31 hari.');
         }
@@ -86,7 +92,7 @@ class JadwalSayaController extends Controller
             $p = PengajuanIzin::create([
                 'user_id' => $uid, 'user_nama' => (string) session('user_name'), 'jenis' => $data['jenis'],
                 'mulai' => $data['mulai'], 'selesai' => $data['selesai'], 'alasan' => $data['alasan'], 'bukti' => $path, 'status' => 'menunggu',
-            ]);
+            ] + ($menyusul ? ['bukti_tenggat' => PengajuanIzin::tenggatBaru($data['mulai'])->toDateString()] : []));
         } catch (\Throwable $e) {
             if ($path) {
                 Storage::disk('local')->delete($path);
@@ -94,16 +100,50 @@ class JadwalSayaController extends Controller
             throw $e;
         }
         Audit::catat('jadwal_kerja.pengajuan', $p, null, PengajuanIzin::JENIS[$p->jenis] . ' ' . $p->user_nama . ' ' . $p->mulai->format('d-m') . ' s/d ' . $p->selesai->format('d-m-Y'));
+        $magang = \App\Services\DivisiMagang::adalahAnggota($uid);
         try {
-            PrioritasWorkOrder::kirimKeAdmin('📝 Pengajuan ' . strtoupper(PengajuanIzin::JENIS[$p->jenis]) . ' dari ' . $p->user_nama . "\n"
+            // anggota magang: dikabarkan ke admin magang (Divisi Magang), bukan admin Skytama
+            $kirim = $magang
+                ? fn ($pesan) => \App\Services\DivisiMagang::kabariPengelola($pesan, route('magang-jadwal.index', ['tab' => 'pengajuan']))
+                : fn ($pesan) => PrioritasWorkOrder::kirimKeAdmin($pesan . "\nSetujui / tolak: " . route('jadwal-kerja.index', ['tab' => 'pengajuan']));
+            $kirim('📝 Pengajuan ' . strtoupper(PengajuanIzin::JENIS[$p->jenis]) . ' dari ' . $p->user_nama . ($magang ? ' (magang)' : '') . "\n"
                 . $p->mulai->translatedFormat('D d-m-Y') . ($p->jumlahHari() > 1 ? ' s/d ' . $p->selesai->translatedFormat('D d-m-Y') . ' (' . $p->jumlahHari() . ' hari)' : '')
                 . "\nAlasan: " . $p->alasan . ($p->bukti ? "\nBukti terlampir." : '')
-                . "\nSetujui / tolak: " . route('jadwal-kerja.index', ['tab' => 'pengajuan']));
+                . ($p->bukti_tenggat ? "\nBukti menyusul, paling lambat " . $p->bukti_tenggat->translatedFormat('D d-m-Y') . '.' : ''));
         } catch (\Throwable $e) {
             Log::info('Notifikasi pengajuan izin gagal: ' . $e->getMessage());
         }
 
-        return back()->with('success', 'Pengajuan ' . PengajuanIzin::JENIS[$p->jenis] . ' terkirim; menunggu persetujuan admin.');
+        return back()->with('success', 'Pengajuan ' . PengajuanIzin::JENIS[$p->jenis] . ' terkirim; menunggu persetujuan ' . ($magang ? 'admin magang.' : 'admin.')
+            . ($p->bukti_tenggat ? ' Unggah bukti paling lambat ' . $p->bukti_tenggat->translatedFormat('l, d M Y') . '.' : ''));
+    }
+
+    /** Unggah bukti yang dijanjikan menyusul (pemilik pengajuan, paling lambat hari tenggat). */
+    public function unggahBukti(Request $request, PengajuanIzin $pengajuan)
+    {
+        abort_unless((int) $pengajuan->user_id === (int) session('user_id'), 403);
+        if (! $pengajuan->bolehUnggahBukti()) {
+            return back()->with('error', $pengajuan->buktiLewatBatas()
+                ? 'Batas unggah bukti (' . $pengajuan->bukti_tenggat->translatedFormat('d M Y') . ') sudah lewat. Hubungi admin.'
+                : 'Pengajuan ini tidak menunggu bukti.');
+        }
+        $request->validate(['bukti' => 'required|file|max:5120|mimes:jpg,jpeg,png,webp,pdf'], ['bukti.required' => 'Pilih foto / PDF surat terlebih dahulu.']);
+        $path = $request->file('bukti')->store('pengajuan_izin', 'local');
+        $pengajuan->update(['bukti' => $path, 'bukti_diunggah_at' => now()]);
+        Audit::catat('jadwal_kerja.pengajuan_bukti', $pengajuan, null, 'Bukti menyusul ' . PengajuanIzin::JENIS[$pengajuan->jenis] . ' ' . $pengajuan->user_nama . ' diunggah');
+        try {
+            $pesan = '📎 Bukti ' . strtoupper(PengajuanIzin::JENIS[$pengajuan->jenis]) . ' dari ' . $pengajuan->user_nama . ' sudah diunggah ('
+                . $pengajuan->mulai->translatedFormat('d-m-Y') . ').';
+            if (\App\Services\DivisiMagang::adalahAnggota($pengajuan->user_id)) {
+                \App\Services\DivisiMagang::kabariPengelola($pesan, route('magang-jadwal.index', ['tab' => 'pengajuan']));
+            } else {
+                PrioritasWorkOrder::kirimKeAdmin($pesan . "\nLihat: " . route('jadwal-kerja.index', ['tab' => 'pengajuan']));
+            }
+        } catch (\Throwable $e) {
+            Log::info('Notifikasi bukti pengajuan gagal: ' . $e->getMessage());
+        }
+
+        return back()->with('success', 'Bukti terkirim. Terima kasih.');
     }
 
     public function batal(PengajuanIzin $pengajuan)
@@ -120,7 +160,9 @@ class JadwalSayaController extends Controller
 
     public function bukti(PengajuanIzin $pengajuan)
     {
-        abort_unless((int) $pengajuan->user_id === (int) session('user_id') || punyaIzin('shift'), 403);
+        $magang = \App\Services\DivisiMagang::adalahAnggota($pengajuan->user_id);
+        abort_unless((int) $pengajuan->user_id === (int) session('user_id')
+            || ($magang ? \App\Services\DivisiMagang::bolehKelola() : punyaIzin('shift')), 403);
         abort_unless($pengajuan->bukti && Storage::disk('local')->exists($pengajuan->bukti), 404);
 
         return Storage::disk('local')->response($pengajuan->bukti);

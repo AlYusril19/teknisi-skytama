@@ -153,9 +153,8 @@ class PenagihanController extends Controller
         $customers = ApiResponse::get('/api/get-customer')->json();
 
         $customerId = collect($customers)->firstWhere('id', $id);
-            if ($customerId) {
-                $customer = $customerId;
-            }
+        abort_unless($customerId, 404); // dulu: error 500 (variabel $customer kosong) bila customer tidak ditemukan di Billing
+        $customer = $customerId;
         
         // Jika ada filter bulan dan tahun dari request, gunakan itu
         $bulanDipilih = $request->input('bulan', $now->month); // Default bulan sekarang
@@ -200,12 +199,12 @@ class PenagihanController extends Controller
             })->sum('jumlah_dibayar');
         }
 
-        $pembayaranTahunan = Pembayaran::whereYear('tanggal_bayar', $tahunDipilih)
+        $pembayaranTahunan = Pembayaran::with('rekening')->whereYear('tanggal_bayar', $tahunDipilih)
             ->where('customer_id', $id)
             ->where('status', '<>', 'cancel')
             ->get();
             
-        $pembayaran = Pembayaran::whereYear('tanggal_bayar', $tahunDipilih)
+        $pembayaran = Pembayaran::with('rekening')->whereYear('tanggal_bayar', $tahunDipilih)
             ->whereMonth('tanggal_bayar', $bulanDipilih)
             ->where('customer_id', $id)
             ->where('status', '<>', 'cancel')
@@ -213,7 +212,10 @@ class PenagihanController extends Controller
             ->orderBy('tanggal_bayar', 'desc')
             ->get();
 
+        $rekeningBank = \App\Models\RekeningBank::aktif()->urut()->get();
+
         return view('admin.admin_penagihan_show', compact([
+            'rekeningBank',
             'customer',
             'tagihans',
             'tagihansBarang',

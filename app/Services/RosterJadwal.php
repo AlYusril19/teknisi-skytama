@@ -233,7 +233,7 @@ class RosterJadwal
      *
      * @return array{ubah: int, kunci: int, galat: string[]}
      */
-    public static function imporCsv(UploadedFile $file, Carbon $bulan): array
+    public static function imporCsv(UploadedFile $file, Carbon $bulan, ?array $hanya = null): array
     {
         $teks = (string) file_get_contents($file->getRealPath());
         $teks = preg_replace('/^\xEF\xBB\xBF/', '', $teks);
@@ -242,7 +242,7 @@ class RosterJadwal
         $kepala = null;
         $hasil = ['ubah' => 0, 'kunci' => 0, 'galat' => []];
         $awal = $bulan->copy()->startOfMonth();
-        $semuaUser = User::aktif()->where('role', '!=', 'mitra')->get(['id', 'name']); // akun nonaktif tidak bisa diisi jadwal
+        $semuaUser = User::aktif()->where('role', '!=', 'mitra')->when($hanya !== null, fn ($q) => $q->whereIn('id', $hanya))->get(['id', 'name']); // akun nonaktif / di luar lingkup tidak bisa diisi jadwal
 
         DB::transaction(function () use ($barisTeks, &$pisah, &$kepala, &$hasil, $awal, $semuaUser) {
             foreach ($barisTeks as $no => $t) {

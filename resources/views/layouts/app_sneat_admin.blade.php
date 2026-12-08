@@ -149,7 +149,7 @@
                  Judul kelompok hanya tampil bila ada menu di dalamnya. --}}
             @php
               $lihatOperasional = punyaIzin('work_order', 'tiket', 'laporan.approve', 'laporan.lihat', 'pelanggan.lihat');
-              $lihatKeuangan = punyaIzin('penagihan', 'pembayaran', 'reimburse');
+              $lihatKeuangan = punyaIzin('penagihan', 'pembayaran', 'reimburse', 'rekening_bank');
               $lihatSdm = punyaIzin('gaji', 'shift', 'hari_libur');
               $superadmin = session('user_role') === 'superadmin';
               $lihatPengaturan = punyaIzin('biaya', 'kendaraan', 'jenis_pekerjaan', 'pengaturan_tagihan', 'audit.lihat', 'sistem.status') || $superadmin;
@@ -265,12 +265,28 @@
                 <div>Penagihan</div>
               </a>
             </li>
+            @if (\App\Models\LaporanKerja::adaKolomMitraLuar())
+            <li class="menu-item {{ \Route::is('mitra-luar.*') ? 'active' : '' }}">
+              <a href="{{ route('mitra-luar.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-user-pin"></i>
+                <div>Mitra Tidak Terdaftar</div>
+              </a>
+            </li>
+            @endif
             @endif
             @if (punyaIzin('pembayaran'))
             <li class="menu-item {{ \Route::is('pembayaran-admin.*') ? 'active' : '' }}">
               <a href="{{ route('pembayaran-admin.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-wallet"></i>
                 <div>Pembayaran</div>
+              </a>
+            </li>
+            @endif
+            @if (punyaIzin('rekening_bank'))
+            <li class="menu-item {{ \Route::is('rekening-bank.*') ? 'active' : '' }}">
+              <a href="{{ route('rekening-bank.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-credit-card-front"></i>
+                <div>Rekening Bank</div>
               </a>
             </li>
             @endif
@@ -326,7 +342,7 @@
                 <li class="menu-item {{ \Route::is('kpi.pengaturan*') ? 'active' : '' }}">
                   <a href="{{ route('kpi.pengaturan') }}" class="menu-link"><div>Pengaturan KPI</div></a>
                 </li>
-                @php $jmlAjuan = \App\Services\DisiplinWorkOrder::siap() ? \App\Models\WorkOrderCatatan::where('status', 'diajukan')->count() : 0; @endphp
+                @php $jmlAjuan = \App\Services\DisiplinWorkOrder::siap() ? \App\Models\WorkOrderCatatan::where('status', 'diajukan')->whereNotIn('user_id', \App\Services\DivisiMagang::siap() ? \App\Services\DivisiMagang::anggota() : [])->count() : 0; @endphp
                 <li class="menu-item {{ \Route::is('kpi.catatan*') ? 'active' : '' }}">
                   <a href="{{ route('kpi.catatan') }}" class="menu-link"><div>Catatan disiplin</div>@if ($jmlAjuan)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlAjuan }}</span>@endif</a>
                 </li>
@@ -354,6 +370,50 @@
                 </li>
                 @endif
               </ul>
+            </li>
+            @endif
+            @endif
+
+            {{-- ============ DIVISI MAGANG: dikelola admin magang, terpisah dari manajemen Skytama ============ --}}
+            @php
+              $lihatMagang = false; $kelolaMagang = false; $setujuiMagang = false; $jmlMagang = 0;
+              try {
+                  if (\App\Services\DivisiMagang::siap()) {
+                      $superMagang = $superadmin || in_array('*', \App\Services\HakAkses::peran(session('user_role'))['izin'] ?? [], true);
+                      // role berizin penuh (superadmin / owner) hanya melihat menu persetujuan, kecuali ia memang admin magang
+                      $lihatMagang = punyaIzin('magang.divisi') && (! $superMagang || \App\Services\DivisiMagang::adalahAnggota(session('user_id')));
+                      $kelolaMagang = $lihatMagang && \App\Services\DivisiMagang::bolehKelola();
+                      $setujuiMagang = punyaIzin('magang.setujui') && ! \App\Services\DivisiMagang::adalahAnggota(session('user_id'));
+                      if ($setujuiMagang) {
+                          $jmlMagang = \App\Models\MagangPengelola::where('status', 'menunggu')->count();
+                      }
+                  }
+              } catch (\Throwable $e) {
+                  $lihatMagang = $kelolaMagang = $setujuiMagang = false;
+              }
+            @endphp
+            @if ($lihatMagang || $setujuiMagang)
+            <li class="menu-header small text-uppercase"><span class="menu-header-text">Divisi Magang</span></li>
+            @if ($lihatMagang)
+            <li class="menu-item {{ \Route::is('divisi-magang.index') ? 'active' : '' }}">
+              <a href="{{ route('divisi-magang.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-group"></i><div>Ringkasan Magang</div></a>
+            </li>
+            @endif
+            @if ($kelolaMagang)
+            <li class="menu-item {{ \Route::is('magang-jadwal.*') ? 'active' : '' }}">
+              <a href="{{ route('magang-jadwal.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-calendar-edit"></i><div>Jadwal & Cuti Magang</div></a>
+            </li>
+            <li class="menu-item {{ \Route::is('magang-kpi.*') && ! \Route::is('magang-kpi.catatan*') ? 'active' : '' }}">
+              <a href="{{ route('magang-kpi.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-bar-chart-alt-2"></i><div>KPI Magang</div></a>
+            </li>
+            <li class="menu-item {{ \Route::is('magang-kpi.catatan*') ? 'active' : '' }}">
+              <a href="{{ route('magang-kpi.catatan') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-error-circle"></i><div>Catatan Disiplin Magang</div></a>
+            </li>
+            @endif
+            @if ($setujuiMagang)
+            <li class="menu-item {{ \Route::is('divisi-magang.evaluasi') ? 'active' : '' }}">
+              <a href="{{ route('divisi-magang.evaluasi') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-check-shield"></i><div>Persetujuan & Evaluasi</div>
+                @if ($jmlMagang)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlMagang }}</span>@endif</a>
             </li>
             @endif
             @endif

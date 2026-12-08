@@ -16,7 +16,7 @@ class PembayaranController extends Controller
      */
     public function index()
     {
-        $pembayarans = Pembayaran::orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
+        $pembayarans = Pembayaran::with(array_merge(['rekening'], \App\Models\LaporanKerja::adaKolomMitraLuar() ? ['penagihan.mitraLuar'] : ['penagihan']))->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
             ->orderBy('tanggal_bayar', 'desc')
             ->get();
 
@@ -56,12 +56,14 @@ class PembayaranController extends Controller
     {
         $userName = session('user_name');
         $request->validate([
-            'bank_id' => 'nullable',
+            'metode' => 'nullable|in:' . implode(',', array_keys(Pembayaran::METODE)),
+            'bank_id' => ['nullable', \Illuminate\Validation\Rule::exists('rekening_bank', 'id')],
             'penagihan_id' => 'required',
             'tanggal_bayar' => 'required|date',
             'jumlah_dibayar' => 'required|numeric',
             'bukti_bayar' => 'nullable'
         ]);
+        $metode = $request->input('metode') ?: null;
         $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')->findOrFail($request->penagihan_id);
         $pembayaran = Pembayaran::where('penagihan_id', $request->penagihan_id)
             ->where('status', '<>', 'cancel')
@@ -95,7 +97,9 @@ class PembayaranController extends Controller
             'tanggal_bayar' => $request->tanggal_bayar,
             'tanggal_konfirmasi' => now(),
             'jumlah_dibayar' => $request->jumlah_dibayar,
-            'status' => 'manual'
+            'status' => 'manual',
+            'metode' => $metode,
+            'bank_id' => $metode === 'transfer' ? ($request->input('bank_id') ?: null) : null,
         ];
         Pembayaran::create($pembayaran);
         if ($status === 'lunas') {

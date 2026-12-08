@@ -25,7 +25,7 @@
     </div>
 @endif
 
-<form method="POST" action="{{ route('pengaturan-tagihan.update') }}">
+<form method="POST" action="{{ route('pengaturan-tagihan.update') }}" enctype="multipart/form-data">
     @csrf
     @method('PUT')
 
@@ -81,6 +81,58 @@
             <div class="form-text">
                 Draf berisi jam, keterangan, alamat, dan rekan dari work order, dan tetap berstatus <strong>draft</strong> sampai teknisi memeriksa lalu mengirimnya.
                 Tidak memengaruhi tagihan atau stok Gudang. Dimatikan = teknisi memakai tombol "Buat laporan kerja" seperti dulu; draf yang sudah ada tetap ada.
+            </div>
+        </div>
+    </div>
+
+    {{-- Mitra tidak terdaftar --}}
+    <div class="card mb-4" id="mitra-luar">
+        <h5 class="card-header">Mitra tidak terdaftar &amp; invoice</h5>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="mitra_luar_markup_persen">Markup default</label>
+                    <div class="input-group">
+                        <input type="number" class="form-control" id="mitra_luar_markup_persen" name="mitra_luar_markup_persen" step="0.01" min="0" max="1000" value="{{ $v('mitra_luar_markup_persen') }}" placeholder="{{ $v('markup_persen') }}">
+                        <span class="input-group-text">%</span>
+                    </div>
+                    <div class="form-text">Kosong = ikut markup global. Admin masih bisa mengubahnya per laporan saat Setujui.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="mitra_luar_transport">Transport cadangan</label>
+                    <div class="input-group">
+                        <span class="input-group-text">Rp</span>
+                        <input type="number" class="form-control" id="mitra_luar_transport" name="mitra_luar_transport" step="1" min="0" value="{{ $v('mitra_luar_transport') }}">
+                    </div>
+                    <div class="form-text">Pengganti transport dari menu Biaya (mitra tidak terdaftar tidak punya baris Biaya).</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="invoice_nama_usaha">Nama usaha di invoice</label>
+                    <input type="text" class="form-control" id="invoice_nama_usaha" name="invoice_nama_usaha" maxlength="100" value="{{ $v('invoice_nama_usaha') }}" placeholder="Skytama">
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label" for="invoice_kontak">Kontak di invoice <span class="text-muted">(opsional)</span></label>
+                    <input type="text" class="form-control" id="invoice_kontak" name="invoice_kontak" maxlength="150" value="{{ $v('invoice_kontak') }}" placeholder="mis. WA 0812-xxxx · alamat kantor">
+                    <div class="form-text">Tampil di kop invoice yang dikirim ke mitra tidak terdaftar.</div>
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="invoice_logo_file">Logo perusahaan</label>
+                    <div class="d-flex flex-wrap align-items-center gap-3">
+                        <span class="border rounded p-2 bg-white d-inline-flex align-items-center justify-content-center" style="width: 72px; height: 72px">
+                            <img src="{{ \App\Services\PengaturanTagihan::logoUrl() }}" alt="Logo perusahaan" style="max-width: 100%; max-height: 100%; object-fit: contain" data-pratinjau-logo>
+                        </span>
+                        <div class="flex-grow-1" style="min-width: 14rem">
+                            <input type="file" class="form-control" id="invoice_logo_file" name="invoice_logo_file" accept="image/png,image/jpeg,image/webp">
+                            <div class="form-text">PNG, JPG, atau WEBP, maks. 1 MB. Dipakai di kop invoice. Tanpa unggahan, invoice memakai logo bawaan (sama dengan logo E-Gudang).</div>
+                            @if ($v('invoice_logo'))
+                                <div class="form-check mt-1">
+                                    <input class="form-check-input" type="checkbox" id="invoice_logo_hapus" name="invoice_logo_hapus" value="1">
+                                    <label class="form-check-label" for="invoice_logo_hapus">Hapus logo unggahan, kembali ke logo bawaan</label>
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

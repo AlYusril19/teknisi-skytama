@@ -52,8 +52,15 @@ class LaporanKerjaController extends Controller
             });
         }
 
+        // ringkasan per status (sebelum saring status) untuk kartu di atas daftar
+        $jumlahStatus = (clone $laporanQuery)->reorder()->toBase()->selectRaw('status, COUNT(*) as jumlah')->groupBy('status')->pluck('jumlah', 'status');
+        // saring status (tambahan; tanpa parameter = semua seperti dulu)
+        if (in_array($request->status, ['reject', 'draft', 'pending', 'selesai'], true)) {
+            $laporanQuery->where('status', $request->status);
+        }
+
         // Ambil data laporan
-        $laporan = $laporanQuery->paginate($perPage);;
+        $laporan = $laporanQuery->paginate($perPage);
 
         // jumlah komentar belum dibaca per laporan (per user), satu query untuk semua laporan
         $unreadChat = NotifikasiService::unreadPerLaporan()->pluck('jumlah', 'laporan_id');
@@ -71,6 +78,7 @@ class LaporanKerjaController extends Controller
         return view('teknisi.laporan_kerja_index', [
             'laporan' => $laporan,
             'woAsal' => $woAsal,
+            'jumlahStatus' => $jumlahStatus,
         ]);
     }
 
@@ -208,10 +216,7 @@ class LaporanKerjaController extends Controller
             $pesanWhatsApp .= ' - ';
         }
 
-        $customerId = null;
-        if ($request->jenis_kegiatan === 'mitra') {
-            $customerId = $request->customer_id;
-        }
+        [$customerId, $mitraLuarId] = $this->pelangganMitra($request);
         $laporan = [ 'user_id' => $userId,
                     'jenis_kegiatan' => $request->jenis_kegiatan,
                     'keterangan_kegiatan' => $request->keterangan_kegiatan,
@@ -229,6 +234,9 @@ class LaporanKerjaController extends Controller
                 ];
 
         // Simpan laporan kerja di database web baru
+        if (LaporanKerja::adaKolomMitraLuar()) {
+            $laporan['mitra_luar_id'] = $mitraLuarId;
+        }
         if (! LaporanKerja::adaKolomJenisMitra()) {
             unset($laporan['jenis_pekerjaan_mitra']); // sebelum migrate: abaikan, alur lama tetap jalan
         }
@@ -315,6 +323,9 @@ class LaporanKerjaController extends Controller
         $customers = ApiResponse::get('/api/get-customer')->json();
         $mitra = collect($customers)->firstWhere('id', $laporan->customer_id);
         $laporan->mitra = $mitra['nama'] ?? null;
+        if (! $laporan->mitra && $laporan->isMitraLuar()) { // mitra tidak terdaftar: nama dari tabel mitra_luar
+            $laporan->mitra = $laporan->mitraLuar->nama ?? null;
+        }
 
         $barangKeluarView = BarangHelper::processBarang(
             json_decode($laporan->barang, true)
@@ -456,10 +467,7 @@ class LaporanKerjaController extends Controller
             }
             $message .= 'beserta foto ';
         }
-        $customerId = null;
-        if ($request->jenis_kegiatan === 'mitra') {
-            $customerId = $request->customer_id;
-        }
+        [$customerId, $mitraLuarId] = $this->pelangganMitra($request);
         $data = ['jenis_kegiatan' => $request->jenis_kegiatan,
                     'keterangan_kegiatan' => $request->keterangan_kegiatan,
                     'alamat_kegiatan' => $request->alamat_kegiatan,
@@ -474,7 +482,9 @@ class LaporanKerjaController extends Controller
                     'status' => $request->status,
                     'kendaraan_id' => $request->kendaraan_id,
                 ];
-        // 
+        if (LaporanKerja::adaKolomMitraLuar()) {
+            $data['mitra_luar_id'] = $mitraLuarId;
+        }
 
         $laporan->teknisi()->delete();
 
@@ -599,6 +609,27 @@ class LaporanKerjaController extends Controller
         return $peringatan ? ' ' . implode(' ', array_unique($peringatan)) : '';
     }
 
+    /**
+     * [customer_id, mitra_luar_id] dari form. Pilihan customer "luar" = mitra tidak terdaftar:
+     * nama/HP yang diketik teknisi dicocokkan ke daftar mitra tidak terdaftar (dibuat bila belum ada).
+     */
+    private function pelangganMitra(Request $request): array
+    {
+        if ($request->jenis_kegiatan !== 'mitra') {
+            return [null, null];
+        }
+        if ((string) $request->customer_id !== 'luar') {
+            return [$request->customer_id, null];
+        }
+        $nama = trim((string) $request->input('mitra_luar_nama'));
+        if ($nama === '' || ! LaporanKerja::adaKolomMitraLuar()) {
+            return [null, null];
+        }
+        $mitra = \App\Models\MitraLuar::cariAtauBuat($nama, $request->input('mitra_luar_telepon'), $request->alamat_kegiatan, session('user_id'));
+
+        return [null, $mitra->id];
+    }
+
     /** Tanggal selesai yang disimpan; kosong = aturan lama (jam selesai <= jam mulai berarti besok). */
     /** Jenis pekerjaan mitra hanya disimpan untuk laporan mitra; selain itu null. */
     private function jenisPekerjaanMitra(Request $request): ?string
@@ -697,6 +728,12 @@ class LaporanKerjaController extends Controller
             'alamat_kegiatan' => 'required|string',
             'status' => 'required|in:draft,pending',
             'customer_id' => 'nullable',
+            // mitra tidak terdaftar (customer "luar"): nama wajib saat laporan dikirim
+            'mitra_luar_nama' => [
+                'nullable', 'string', 'max:100',
+                \Illuminate\Validation\Rule::requiredIf(fn () => $request->jenis_kegiatan === 'mitra' && (string) $request->customer_id === 'luar' && $request->status === 'pending'),
+            ],
+            'mitra_luar_telepon' => 'nullable|string|max:30',
             // jenis pekerjaan laporan mitra: wajib saat dikirim (pending), draft boleh kosong
             'jenis_pekerjaan_mitra' => [
                 'nullable',
@@ -709,6 +746,7 @@ class LaporanKerjaController extends Controller
             'tanggal_selesai.after_or_equal' => 'Tanggal selesai tidak boleh sebelum tanggal kegiatan.',
             'jenis_pekerjaan_mitra.required' => 'Pilih jenis pekerjaan (perbaikan / pemasangan / migrasi / pemutusan) untuk laporan mitra.',
             'jenis_pekerjaan_mitra.in' => 'Jenis pekerjaan mitra tidak dikenal.',
+            'mitra_luar_nama.required' => 'Tulis nama mitra tidak terdaftar.',
         ] + KendaraanLaporan::pesanValidasi());
     }
 }

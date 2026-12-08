@@ -2,194 +2,164 @@
 
 @section('title', 'Laporan Kegiatan')
 
+{{-- Laporan saya (dibuat sendiri / di-tag). Alur tidak berubah: Edit & Hapus hanya untuk draft/reject, Hapus hanya pembuat laporan. --}}
+@php
+    $jumlahStatus = collect($jumlahStatus ?? []);
+    $statusAktif = request('status');
+    $kartuStatus = [
+        'reject' => ['Perlu diperbaiki', 'bx-error-circle', 'danger'],
+        'draft' => ['Draft', 'bx-edit', 'secondary'],
+        'pending' => ['Menunggu admin', 'bx-time-five', 'warning'],
+        'selesai' => ['Selesai', 'bx-check-circle', 'success'],
+    ];
+    $ikonJenis = ['pemasangan' => 'bx-plug', 'perbaikan' => 'bx-wrench', 'pemutusan' => 'bx-unlink', 'migrasi' => 'bx-transfer-alt', 'project' => 'bx-building-house', 'mitra' => 'bx-briefcase'];
+    $tautanStatus = fn ($s) => route('laporan.index', array_filter(['search' => request('search'), 'filter' => request('filter'), 'status' => $s]));
+@endphp
+
 @section('content')
-<div class="card">
-    <div class="card-header card-header-toolbar">
-        <div class="d-flex gap-2">
-            <a href="{{ route('laporan.create') }}" class="btn btn-primary flex-grow-1"><i class="bx bx-plus me-1"></i> Buat Laporan</a>
-            <a href="{{ route('laporan-gabung.index') }}" class="btn btn-outline-primary flex-grow-1" title="Tim susulan / pengganti: ikut laporan yang sudah dibuat PIC pertama"><i class="bx bx-group me-1"></i> Gabung</a>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div>
+        <h4 class="fw-bold mb-1">Laporan Kegiatan</h4>
+        <p class="text-muted mb-0">Laporan yang Anda buat atau yang menandai Anda. Laporan dikirim (Post) akan diperiksa admin.</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ route('laporan-gabung.index') }}" class="btn btn-outline-primary" title="Tim susulan / pengganti: ikut laporan yang sudah dibuat PIC pertama"><i class="bx bx-group me-1"></i> Gabung</a>
+        <a href="{{ route('laporan.create') }}" class="btn btn-primary"><i class="bx bx-plus me-1"></i> Buat Laporan</a>
+    </div>
+</div>
+
+@include('teknisi.partials.gaya_daftar_laporan')
+
+<div class="row g-2 g-md-3 mb-3 lk-ringkas">
+    @foreach ($kartuStatus as $kode => [$label, $ikon, $warna])
+        @php $n = (int) ($jumlahStatus[$kode] ?? 0); $aktif = $statusAktif === $kode; @endphp
+        <div class="col-6 col-md-3">
+            <a href="{{ $tautanStatus($aktif ? null : $kode) }}" class="card h-100 text-body {{ $aktif ? 'border border-' . $warna : '' }}" aria-pressed="{{ $aktif ? 'true' : 'false' }}" title="{{ $aktif ? 'Tampilkan semua' : 'Saring: ' . $label }}">
+                <div class="card-body d-flex align-items-center gap-2">
+                    <span class="avatar avatar-sm flex-shrink-0"><span class="avatar-initial rounded bg-label-{{ $warna }}"><i class="bx {{ $ikon }}"></i></span></span>
+                    <small class="text-muted text-truncate flex-grow-1">{{ $label }}</small>
+                    <span class="fw-bold fs-5">{{ $n }}</span>
+                </div>
+            </a>
         </div>
-        <form action="{{ route('laporan.index') }}" method="GET" class="d-flex flex-wrap gap-2">
-            <div class="input-group flex-grow-1" style="min-width: 12rem;">
-                <input type="search" name="search" class="form-control" placeholder="Cari jenis / kegiatan" value="{{ request('search') }}">
-                <button type="submit" class="btn btn-primary" title="Cari"><i class="bx bx-search"></i></button>
+    @endforeach
+</div>
+
+<div class="card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2 py-3">
+        <h5 class="mb-0">
+            Daftar laporan
+            @if ($statusAktif && isset($kartuStatus[$statusAktif]))
+                <span class="badge bg-label-{{ $kartuStatus[$statusAktif][2] }} ms-1">{{ $kartuStatus[$statusAktif][0] }}</span>
+                <a href="{{ $tautanStatus(null) }}" class="small fw-normal ms-1">Tampilkan semua</a>
+            @endif
+        </h5>
+        <form action="{{ route('laporan.index') }}" method="GET" class="d-flex flex-wrap flex-md-nowrap gap-2">
+            @if ($statusAktif)<input type="hidden" name="status" value="{{ $statusAktif }}">@endif
+            <div class="input-group input-group-sm" style="min-width: 12rem; max-width: 18rem;">
+                <input type="search" name="search" class="form-control" placeholder="Cari jenis / kegiatan" aria-label="Cari laporan" value="{{ request('search') }}">
+                <button type="submit" class="btn btn-primary" title="Cari" aria-label="Cari"><i class="bx bx-search"></i></button>
             </div>
-            <select name="filter" class="form-select w-auto flex-grow-1" onchange="this.form.submit()">
-                <option value="">Semua Laporan</option>
-                <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan Lembur</option>
+            <select name="filter" class="form-select form-select-sm w-auto" aria-label="Saring laporan" onchange="this.form.submit()">
+                <option value="">Semua laporan</option>
+                <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan lembur</option>
             </select>
         </form>
     </div>
-    <div class="table-responsive">
-        <table class="table table-stack align-middle">
-            <thead>
-                <tr>
-                    <th class="text-center">Tanggal</th>
-                    <th>Jenis</th>
-                    <th>Kegiatan</th>
-                    <th class="text-center">Status</th>
-                    <th class="text-center">Aksi</th>
-                </tr>
-            </thead>
-            <tbody class="table-border-bottom-0">
-                @forelse($laporan as $data)
-                    <tr>
-                        <td class="text-center text-nowrap" data-label="Tanggal">{{ $data->tanggal_kegiatan }}</td>
-                        <td data-label="Jenis"><span class="text-capitalize">{{ $data->jenis_kegiatan }}</span> {{ $data->mitra['nama'] ?? ''}}</td>
-                        <td class="ts-full">
-                            <div>{!! nl2br(e($data->keterangan_kegiatan)) !!}</div>
-                            @foreach ($data->support as $item)
-                              <span class="d-inline-block me-2 text-primary small">&commat;{{ $item['name'] }}</span>
-                            @endforeach
-                            @foreach ($data->supportHelper as $helper)
-                              <span class="d-inline-block me-2 text-primary small">&commat;{{ $helper['name'] }} <span class="text-muted">~ Helper</span></span>
-                            @endforeach
-                            @if ($data->kendaraan)
-                                <div class="small text-muted mt-1">
-                                    {{ $data->kendaraan->jenis === 'Mobil' ? '🚗' : ($data->kendaraan->jenis === 'Motor' ? '🛵' : '🚲') }}
-                                    {{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}
-                                </div>
-                            @endif
-                        </td>
-                        <td class="text-center" data-label="Status">
-                          <div class="d-flex flex-wrap flex-md-column align-items-center gap-1">
-                            <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($data->status) }} badge-status">
-                              {{ $data->status ?? 'null' }}
-                            </span>
-                            @if ($wo = ($woAsal ?? [])[$data->id] ?? null)
-                              <span class="badge bg-label-info" title="Laporan dari work order">Dari {{ $wo->nomor }}</span>
-                              @if ($wo->jumlah_mulai > 1 && in_array($data->status, ['draft', 'reject'], true))
-                                <span class="badge bg-label-warning" title="Work order sempat ditunda: jam laporan perlu diperiksa">Periksa jam</span>
-                              @endif
-                            @endif
 
-                            @if ($data->status === 'reject' || $data->status === 'pending')
-                              <button type="button" class="btn badge bg-label-primary px-2 py-1" data-chat-laporan="{{ $data->id }}">
-                                <span class="d-flex align-items-center" data-laporan-id="{{ $data->id }}">
-                                  <i class="bx bx-comment-detail me-1"></i>
-                                  <span>Komentar</span>
-                                  <span class="notif-chat badge rounded-pill bg-danger ms-1"
-                                        style="{{ $data->chatCount > 0 ? '' : 'display:none' }}">
-                                    {{ $data->chatCount ?: '' }}
-                                  </span>
-                                </span>
-                              </button>
+    <div class="list-group list-group-flush border-top">
+        @forelse ($laporan as $data)
+            @php
+                $bisaUbah = $data->status != 'selesai' && $data->status != 'pending';
+                $pemilik = (string) $data->user_id === (string) session('user_id');
+                $warnaStatus = \App\Models\LaporanKerja::warnaStatus($data->status);
+                $namaMitra = $data->mitra['nama'] ?? (($data->mitra_luar_id ?? null) ? ($data->mitraLuar->nama ?? null) : null);
+                $wo = ($woAsal ?? [])[$data->id] ?? null;
+                $tanggal = \Carbon\Carbon::parse($data->tanggal_kegiatan);
+                $jam = formatTime($data->jam_mulai) . '–' . formatTime($data->jam_selesai) . $data->labelLewatHari();
+                $ikonKendaraan = $data->kendaraan ? ($data->kendaraan->jenis === 'Mobil' ? '🚗' : ($data->kendaraan->jenis === 'Motor' ? '🛵' : '🚲')) : null;
+            @endphp
+            <div class="list-group-item lk-item">
+                <div class="d-flex flex-wrap flex-md-nowrap gap-2 gap-md-3 align-items-start align-items-md-center">
+                    <span class="avatar avatar-sm flex-shrink-0 d-none d-md-inline-flex">
+                        <span class="avatar-initial rounded bg-label-{{ $warnaStatus }}"><i class="bx {{ $ikonJenis[$data->jenis_kegiatan] ?? 'bx-file' }}"></i></span>
+                    </span>
+                    <div class="lk-waktu flex-shrink-0 d-none d-md-block small lh-sm">
+                        <div class="fw-semibold">{{ $tanggal->translatedFormat('d M Y') }}</div>
+                        <div class="text-muted">{{ $jam }}</div>
+                    </div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="d-flex flex-wrap align-items-center gap-1">
+                            <h6 class="mb-0 me-1"><span class="text-capitalize">{{ $data->jenis_kegiatan }}</span>@if ($namaMitra) · {{ $namaMitra }}@endif</h6>
+                            <span class="badge bg-label-{{ $warnaStatus }} badge-status text-capitalize">{{ $data->status ?? 'null' }}</span>
+                            @if ($wo)
+                                <span class="badge bg-label-info" title="Laporan dari work order">Dari {{ $wo->nomor }}</span>
+                                @if ($wo->jumlah_mulai > 1 && in_array($data->status, ['draft', 'reject'], true))
+                                    <span class="badge bg-label-warning" title="Work order sempat ditunda: jam laporan perlu diperiksa">Periksa jam</span>
+                                @endif
                             @endif
-                          </div>
-                        </td>
-
-                        <td class="text-center ts-aksi">
-                            <button type="button" class="btn btn-sm btn-outline-primary d-md-none" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}"><i class="bx bx-show-alt me-1"></i> Detail</button>
-                            @if ($data->status != 'selesai' && $data->status != 'pending')
-                                <a class="btn btn-sm btn-outline-secondary d-md-none" href="{{ route('laporan.edit', $data->id) }}"><i class="bx bx-edit-alt me-1"></i> Edit</a>
-                            @endif
-                            <div class="dropdown {{ $data->status != 'selesai' && $data->status != 'pending' && (string) $data->user_id === (string) session('user_id') ? '' : 'd-none d-md-block' }}">
-                                <button type="button" class="btn p-0 dropdown-toggle hide-arrow" data-bs-toggle="dropdown">
-                                    <i class="bx bx-dots-vertical-rounded"></i>
-                                </button>
-                                <div class="dropdown-menu">
-                                    {{-- <a class="dropdown-item" href="{{ route('laporan.show', $data->id) }}"><i class="bx bx-show-alt me-2"></i> Show</a> --}}
-                                    <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}">
-                                        <i class="bx bx-show-alt me-2"></i> Show
-                                    </button>
-                                    @if ($data->status != 'selesai' && $data->status != 'pending')
-                                        <a class="dropdown-item" href="{{ route('laporan.edit', $data->id) }}"><i class="bx bx-edit-alt me-2"></i> Edit</a>
-                                    @endif
-                                    @if ($data->status != 'selesai' && $data->status != 'pending')
-                                        @if ((string) $data->user_id === (string) session('user_id'))
-                                            <form action="{{ route('laporan.destroy', $data->id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus data ini?');">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="dropdown-item"><i class="bx bx-trash me-1"></i> Delete</button>
-                                            </form>
-                                        @endif
-                                    @endif
-                                </div>
+                        </div>
+                        <small class="text-muted d-block d-md-none mt-1">
+                            <i class="bx bx-calendar"></i> {{ $tanggal->translatedFormat('d M Y') }} · <i class="bx bx-time-five"></i> {{ $jam }}
+                            @if ($ikonKendaraan) · {{ $ikonKendaraan }} {{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}@endif
+                        </small>
+                        <div class="lk-ket mt-1" title="{{ $data->keterangan_kegiatan }}">{{ $data->keterangan_kegiatan }}</div>
+                        @if (count($data->support) || count($data->supportHelper) || $ikonKendaraan)
+                            <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                                @if ($ikonKendaraan)
+                                    <small class="text-muted d-none d-md-inline me-1">{{ $ikonKendaraan }} {{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}</small>
+                                @endif
+                                @foreach ($data->support as $item)
+                                    <span class="badge bg-label-primary">&commat;{{ $item['name'] }}</span>
+                                @endforeach
+                                @foreach ($data->supportHelper as $helper)
+                                    <span class="badge bg-label-secondary">&commat;{{ $helper['name'] }} · Helper</span>
+                                @endforeach
                             </div>
-                        </td>
-                    </tr>
-                @empty
-                    <tr><td colspan="5" class="text-center text-muted py-4 ts-full">Belum ada laporan.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
+                        @endif
+                    </div>
+
+                    <div class="lk-aksi d-flex flex-wrap align-items-center gap-1 flex-shrink-0 mt-1 mt-md-0">
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}" title="Detail laporan" aria-label="Detail laporan"><i class="bx bx-show-alt"></i><span class="lk-teks ms-1">Detail</span></button>
+                        @if ($data->status === 'reject' || $data->status === 'pending')
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-chat-laporan="{{ $data->id }}" title="Komentar" aria-label="Komentar">
+                                <span class="d-flex align-items-center" data-laporan-id="{{ $data->id }}">
+                                    <i class="bx bx-comment-detail"></i>
+                                    <span class="lk-teks ms-1">Komentar</span>
+                                    <span class="notif-chat badge rounded-pill bg-danger ms-1" style="{{ $data->chatCount > 0 ? '' : 'display:none' }}">{{ $data->chatCount ?: '' }}</span>
+                                </span>
+                            </button>
+                        @endif
+                        @if ($bisaUbah)
+                            <a class="btn btn-sm btn-primary" href="{{ route('laporan.edit', $data->id) }}"><i class="bx bx-edit-alt me-1"></i>{{ $data->status === 'reject' ? 'Perbaiki' : 'Edit' }}</a>
+                            @if ($pemilik)
+                                <form action="{{ route('laporan.destroy', $data->id) }}" method="POST" class="ms-auto ms-md-0" onsubmit="return confirm('Hapus laporan ini? Laporan yang dihapus tidak bisa dikembalikan.');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus laporan" aria-label="Hapus laporan"><i class="bx bx-trash"></i></button>
+                                </form>
+                            @endif
+                        @endif
+                    </div>
+                </div>
+            </div>
+        @empty
+            <div class="list-group-item text-center text-muted py-5">
+                <i class="bx bx-file bx-md d-block mb-2"></i>
+                @if (request('search') || request('filter') || $statusAktif)
+                    Tidak ada laporan yang cocok. <a href="{{ route('laporan.index') }}">Tampilkan semua</a>
+                @else
+                    Belum ada laporan. <a href="{{ route('laporan.create') }}">Buat laporan pertama</a>
+                @endif
+            </div>
+        @endforelse
     </div>
 </div>
 <div class="mt-4">
     {{ $laporan->withQueryString()->links('pagination::bootstrap-5') }}
 </div>
 
-<!-- Modal -->
-<div class="modal fade" id="laporanModal" tabindex="-1" aria-labelledby="laporanModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="laporanModalLabel">Detail Laporan Kerja</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body">
-        <!-- Data Laporan -->
-        <p><strong>Teknisi:</strong> <span id="laporanUser"></span></p>
-        <p id="titleTeknisi" style="display: none;" class="mb-0"><strong>Team Support:</strong> <ul id="laporanTeknisi"></ul></p>
-        <p><strong>Tanggal:</strong> <span id="laporanTanggal"></span></p>
-        <p><strong>Jenis Kegiatan:</strong> <span id="laporanJenis"></span> <span id="laporanMitra"></span></p>
-        <p><strong>Keterangan Kegiatan:</strong> <span id="laporanKeterangan"></span></p>
-        <p><strong>Jam Mulai:</strong> <span id="laporanJamMulai"></span></p>
-        <p><strong>Jam Selesai:</strong> <span id="laporanJamSelesai"></span></p>
-        <p><strong>Alamat:</strong> <span id="laporanAlamat"></span></p>
-
-        <!-- Daftar Barang -->
-        <div class="col-md-6">
-            <div class="card h-100 mb-0" id="titleBarang" style="display: none;">
-                <h6 class="card-header mb-0">Daftar Barang Keluar</h6>
-                <div class="card-body">
-                    <ul id="laporanBarang"></ul>
-                </div>
-            </div>
-        </div>
-
-        <!-- Daftar Barang Kembali -->
-        <div class="col-md-6">
-            <div class="card border-warning mt-1" id="titleBarangKembali" style="display: none;">
-                <h6 class="card-header mb-0">Daftar Barang Kembali</h6>
-                <div class="card-body">
-                    <ul id="laporanBarangKembali"></ul>
-                </div>
-            </div>
-        </div>
-
-        <!-- Galeri Foto -->
-        <h6 class="mt-3">Galeri Foto</h6>
-        <ul id="laporanGaleri" class="list-unstyled d-flex align-items-center avatar-group mb-0 z-2"></ul>
-      </div>
-      
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-primary me-auto" id="laporanKomentar" data-chat-laporan=""><i class="bx bx-comment-detail me-1"></i> Komentar</button>
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
-      </div>
-    </div>
-  </div>
-</div>
-{{-- end Modal --}}
-
-{{-- modal image --}}
-<!-- Modal untuk gambar besar -->
-<div class="modal fade" id="imageModal" tabindex="-1" aria-labelledby="imageModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="imageModalLabel">Dokumentasi</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body">
-        <img id="popupImage" src="" alt="Dokumentasi" class="img-fluid">
-      </div>
-    </div>
-  </div>
-</div>
-
-{{-- end modal image --}}
-
+@include('teknisi.partials.modal_detail_laporan', ['komentar' => true])
 @endsection
 
 @section('js')
@@ -199,133 +169,5 @@
         window.open(@json(session('whatsappLink')), '_blank');
     </script>
 @endif
-
-{{-- menampilkan show button --}}
-<script>
-    function timeFormat(timeString) {
-        // Asumsikan timeString dalam format "HH:MM:SS"
-        var timeParts = timeString.split(':');
-        var hour = timeParts[0];
-        var minute = timeParts[1];
-        return `${hour}:${minute}`;  // format 24 jam, hanya jam dan menit
-    }
-    document.addEventListener('DOMContentLoaded', function () {
-        var laporanModal = document.getElementById('laporanModal');
-        var imageModal = new bootstrap.Modal(document.getElementById('imageModal'));
-        var popupImage = document.getElementById('popupImage');
-        
-        laporanModal.addEventListener('show.bs.modal', function (event) {
-            // Ambil tombol yang memicu modal
-            var button = event.relatedTarget;
-            var laporanId = button.getAttribute('data-id');
-            document.getElementById('laporanKomentar').setAttribute('data-chat-laporan', laporanId);
-            
-            // Lakukan ajax untuk mengambil data laporan
-            fetch(@json(url('/laporan')) + '/' + laporanId, { headers: { 'Accept': 'application/json' } })
-                .then(response => response.json())
-                .then(data => {
-                    // Isi data laporan
-                    document.getElementById('laporanUser').textContent = data.laporan.user.name;
-                    document.getElementById('laporanTanggal').textContent = data.laporan.tanggal_kegiatan;
-                    document.getElementById('laporanJenis').textContent = data.laporan.jenis_kegiatan;
-                    document.getElementById('laporanMitra').textContent = data.laporan.mitra;
-                    document.getElementById('laporanKeterangan').textContent = data.laporan.keterangan_kegiatan;
-                    document.getElementById('laporanJamMulai').textContent = timeFormat(data.laporan.jam_mulai);
-                    document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai) + ((data.laporan.tanggal_selesai && String(data.laporan.tanggal_selesai).slice(0, 10) !== String(data.laporan.tanggal_kegiatan).slice(0, 10)) ? ' (selesai ' + String(data.laporan.tanggal_selesai).slice(0, 10) + ')' : '');
-                    document.getElementById('laporanAlamat').textContent = data.laporan.alamat_kegiatan;
-
-                    // Isi daftar barang keluar
-                    var teknisiList = document.getElementById('laporanTeknisi');
-                    var titleTeknisi = document.getElementById('titleTeknisi');
-
-                    // Kosongkan list barang
-                    teknisiList.innerHTML = '';
-
-                    if (data.teknisi.length > 0) {
-                        // Jika ada data barang kembali, tampilkan judul dan list barang
-                        titleTeknisi.style.display = 'block';
-
-                        data.teknisi.forEach(function(teknisi) {
-                            var li = document.createElement('li');
-                            li.textContent = `${teknisi.name}`;
-                            teknisiList.appendChild(li);
-                        });
-                    } else {
-                        // Jika tidak ada data barang, sembunyikan judul
-                        titleTeknisi.style.display = 'none';
-                    }
-
-                    // Isi daftar barang keluar
-                    var barangList = document.getElementById('laporanBarang');
-                    var titleBarang = document.getElementById('titleBarang');
-
-                    // Kosongkan list barang
-                    barangList.innerHTML = '';
-
-                    if (data.barangKeluarView.length > 0) {
-                        // Jika ada data barang kembali, tampilkan judul dan list barang
-                        titleBarang.style.display = 'block';
-
-                        data.barangKeluarView.forEach(function(barang) {
-                            var li = document.createElement('li');
-                            li.textContent = `${barang.nama} | x${barang.jumlah} ${barang.satuan}`;
-                            barangList.appendChild(li);
-                        });
-                    } else {
-                        // Jika tidak ada data barang, sembunyikan judul
-                        titleBarang.style.display = 'none';
-                    }
-
-                    // Isi daftar barang kembali
-                    var barangList = document.getElementById('laporanBarangKembali');
-                    var titleBarangKembali = document.getElementById('titleBarangKembali');
-
-                    // Kosongkan list barang
-                    barangList.innerHTML = '';
-
-                    if (data.barangKembaliView.length > 0) {
-                        // Jika ada data barang kembali, tampilkan judul dan list barang
-                        titleBarangKembali.style.display = 'block';
-
-                        data.barangKembaliView.forEach(function(barang) {
-                            var li = document.createElement('li');
-                            li.textContent = `${barang.nama} | x${barang.jumlah} ${barang.satuan}`;
-                            barangList.appendChild(li);
-                        });
-                    } else {
-                        // Jika tidak ada data barang, sembunyikan judul
-                        titleBarangKembali.style.display = 'none';
-                    }
-
-
-                    // Isi galeri foto
-                    var galeriList = document.getElementById('laporanGaleri');
-                    galeriList.innerHTML = '';
-                    data.galeri.forEach(function(foto) {
-                        var li = document.createElement('li');
-                        li.setAttribute('data-bs-toggle', 'tooltip');
-                        li.setAttribute('data-popup', 'tooltip-custom');
-                        li.setAttribute('data-bs-placement', 'top');
-                        li.setAttribute('aria-label', 'Dokumentasi');
-                        li.setAttribute('data-bs-original-title', 'Dokumentasi');
-                        li.classList.add('avatar', 'avatar-sm', 'pull-up');
-
-                        var img = document.createElement('img');
-                        img.src = @json(asset('storage')) + '/' + foto.file_path;
-                        img.alt = 'Dokumentasi';
-                        img.style.cursor = 'pointer';
-                        img.onclick = function() {
-                            popupImage.src = img.src;  // Set gambar di modal
-                            imageModal.show();  // Tampilkan modal
-                        };
-
-                        li.appendChild(img);
-                        galeriList.appendChild(li);
-                    });
-                });
-        });
-    });
-</script>
-
 {{-- komentar laporan: modal live chat & badge di-handle global oleh layouts/partials/chat_laporan --}}
 @endsection

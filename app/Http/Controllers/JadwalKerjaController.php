@@ -8,6 +8,7 @@ use App\Models\PengajuanIzin;
 use App\Models\ShiftKerja;
 use App\Models\User;
 use App\Services\Audit;
+use App\Services\DivisiMagang;
 use App\Services\JadwalKerja;
 use App\Services\PantauJaringan;
 use App\Services\RosterJadwal;
@@ -21,45 +22,52 @@ use InvalidArgumentException;
  * Jadwal kerja per pengguna (izin shift): jadwal tetap mingguan + tukar shift / libur / cuti per tanggal.
  * Dipakai KPI operator (telat & terlewat dihitung di jam kerja masing-masing) dan notifikasi gangguan.
  * Nanti web absensi bisa mengisi jam hadir per tanggal (sumber = absensi) lewat JadwalKerja::catatHadir.
+ *
+ * Dua lingkup dengan controller & tampilan yang sama: Skytama (rute jadwal-kerja.*, tanpa anggota magang)
+ * dan Divisi Magang (rute magang-jadwal.*, hanya anggota magang, dikelola admin magang).
  */
 class JadwalKerjaController extends Controller
 {
     public function index(Request $request)
     {
         JadwalKerja::reset();
-        $piket = PantauJaringan::operatorPiket();
+        $lingkup = $this->lingkup($request);
+        $dalam = fn ($ids) => DivisiMagang::saring($ids, $lingkup);
+        $piket = $lingkup === 'magang' ? [] : $dalam(PantauJaringan::operatorPiket());
         $punya = JadwalKerjaPola::distinct()->pluck('user_id')->merge(JadwalKerjaTanggal::distinct()->pluck('user_id'))->map(fn ($x) => (int) $x)->unique()->all();
         $semua = $request->boolean('semua');
-        $pengguna = User::aktif()->where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role'])
-            ->filter(fn ($u) => $semua || in_array($u->id, $piket, true) || in_array($u->id, $punya, true))
+        $pengguna = User::aktif()->whereIn('id', $dalam(User::where('role', '!=', 'mitra')->pluck('id')))->orderBy('name')->get(['id', 'name', 'role'])
+            ->filter(fn ($u) => $semua || $lingkup === 'magang' || in_array($u->id, $piket, true) || in_array($u->id, $punya, true))
             ->sortBy(fn ($u) => (in_array($u->id, $piket, true) ? 0 : 1) . $u->name)->values();
         $dari = now()->subDays(7)->startOfDay();
         $bulan = $this->bulan($request);
-        $anggota = User::aktif()->whereIn('id', JadwalKerja::anggota())->orderBy('name')->get(['id', 'name']);
+        $anggota = User::aktif()->whereIn('id', $dalam(JadwalKerja::anggota()))->orderBy('name')->get(['id', 'name']);
         RosterJadwal::resetShift();
 
         return view('admin.admin_jadwal_kerja', [
             'pengguna' => $pengguna,
-            'semuaPengguna' => User::aktif()->where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role']),
+            'semuaPengguna' => User::aktif()->whereIn('id', $dalam(User::where('role', '!=', 'mitra')->pluck('id')))->orderBy('name')->get(['id', 'name', 'role']),
             'semua' => $semua,
             'piket' => $piket,
             'pola' => JadwalKerjaPola::get()->groupBy('user_id')->map(fn ($x) => $x->keyBy('hari')),
             'shift' => ShiftKerja::orderByDesc('aktif')->orderBy('urutan')->orderBy('jam_mulai')->get(),
-            'tanggal' => JadwalKerjaTanggal::with('shift')->where('tanggal', '>=', $dari->toDateString())->orderBy('tanggal')->orderBy('user_id')->limit(300)->get(),
+            'tanggal' => JadwalKerjaTanggal::with('shift')->whereIn('user_id', $dalam(User::pluck('id')))->where('tanggal', '>=', $dari->toDateString())->orderBy('tanggal')->orderBy('user_id')->limit(300)->get(),
             'bertugas' => JadwalKerja::bertugas($pengguna->pluck('id')->all()),
             'nama' => User::pluck('name', 'id'),
             'tab' => in_array($request->query('tab'), ['kalender', 'tetap', 'batch', 'pengajuan', 'tanggal'], true) ? $request->query('tab') : 'kalender',
             'bulan' => $bulan,
             'anggota' => $anggota,
             'kalender' => RosterJadwal::kalender($bulan, $anggota->pluck('id')->all()),
-            'pengajuan' => PengajuanIzin::orderByRaw("status = 'menunggu' desc")->orderByDesc('id')->limit(100)->get(),
+            'pengajuan' => PengajuanIzin::whereIn('user_id', $dalam(PengajuanIzin::distinct()->pluck('user_id')))->orderByRaw("status = 'menunggu' desc")->orderByDesc('id')->limit(100)->get(),
+            'rp' => $this->rp($request),
+            'magang' => $lingkup === 'magang',
         ]);
     }
 
     /** Simpan jadwal tetap mingguan satu pengguna. Semua kosong = kembali ke jam kantor bawaan. */
     public function pola(Request $request, User $user)
     {
-        abort_if($user->role === 'mitra', 404);
+        abort_if($user->role === 'mitra' || ! DivisiMagang::dalamLingkup($user->id, $this->lingkup($request)), 404);
         if (! $user->isAktif()) {
             return back()->with('error', 'Akun ' . $user->name . ' nonaktif, jadwalnya tidak bisa diubah.');
         }
@@ -94,6 +102,7 @@ class JadwalKerjaController extends Controller
             'jam_selesai' => 'nullable|date_format:H:i|required_with:jam_mulai',
             'catatan' => 'nullable|string|max:255',
         ], [], ['user_id' => 'pengguna', 'shift_kerja_id' => 'shift']);
+        abort_unless(DivisiMagang::dalamLingkup($data['user_id'], $this->lingkup($request)), 403);
         $tgl = Carbon::parse($data['tanggal'])->startOfDay();
         $ada = JadwalKerjaTanggal::where('user_id', $data['user_id'])->whereDate('tanggal', $tgl->toDateString())->first();
         if ($ada && $ada->sumber === 'absensi') {
@@ -122,8 +131,9 @@ class JadwalKerjaController extends Controller
         return back()->with('success', 'Jadwal ' . $nama . ' tanggal ' . $tgl->format('d-m-Y') . ' disimpan.');
     }
 
-    public function hapusTanggal(JadwalKerjaTanggal $jadwalTanggal)
+    public function hapusTanggal(Request $request, JadwalKerjaTanggal $jadwalTanggal)
     {
+        abort_unless(DivisiMagang::dalamLingkup($jadwalTanggal->user_id, $this->lingkup($request)), 403);
         if ($jadwalTanggal->sumber === 'absensi') {
             return back()->with('error', 'Jam hadir dari absensi tidak bisa dihapus di sini.');
         }
@@ -139,7 +149,7 @@ class JadwalKerjaController extends Controller
         $data = $request->validate(['tanggal' => 'required|date', 'nilai' => 'required|array', 'nilai.*' => 'nullable|string|max:20', 'catatan' => 'nullable|string|max:255', 'kabari' => 'nullable|boolean']);
         $tgl = Carbon::parse($data['tanggal'])->startOfDay();
         $ubah = $kunci = 0;
-        $aktif = User::aktif()->whereIn('id', array_keys($data['nilai']))->pluck('id')->map(fn ($x) => (int) $x)->all(); // akun nonaktif dilewati
+        $aktif = DivisiMagang::saring(User::aktif()->whereIn('id', array_keys($data['nilai']))->pluck('id'), $this->lingkup($request)); // akun nonaktif & di luar lingkup dilewati
         try {
             DB::transaction(function () use ($data, $tgl, $aktif, &$ubah, &$kunci) {
                 foreach ($data['nilai'] as $uid => $nilai) {
@@ -156,7 +166,7 @@ class JadwalKerjaController extends Controller
         $info = $this->kabari($request->boolean('kabari'));
         Audit::catat('jadwal_kerja.hari', 'JadwalKerjaTanggal', null, 'Kalender ' . $tgl->format('d-m-Y') . ': ' . $ubah . ' orang diubah');
 
-        return redirect()->route('jadwal-kerja.index', ['bulan' => $tgl->format('Y-m')])
+        return redirect()->route($this->rp($request) . '.index', ['bulan' => $tgl->format('Y-m')])
             ->with('success', 'Jadwal ' . $tgl->translatedFormat('l, d-m-Y') . ' disimpan: ' . $ubah . ' perubahan' . ($kunci ? ', ' . $kunci . ' terkunci (absensi / pengajuan) dilewati' : '') . '. ' . $info);
     }
 
@@ -168,6 +178,7 @@ class JadwalKerjaController extends Controller
             'tanggal' => 'required|array|min:1|max:93', 'tanggal.*' => 'date_format:Y-m-d',
             'nilai' => 'required|string|max:20', 'catatan' => 'nullable|string|max:255', 'kabari' => 'nullable|boolean',
         ], ['tanggal.required' => 'Klik dulu tanggal-tanggal di kalender.', 'user_id.required' => 'Pilih minimal satu staf.'], ['user_id' => 'staf', 'nilai' => 'jadwal']);
+        abort_unless($this->semuaDalam($request, $data['user_id']), 403);
         try {
             $h = RosterJadwal::isiTanggal($data['user_id'], $data['tanggal'], $data['nilai'], $data['catatan'] ?? null);
         } catch (InvalidArgumentException $e) {
@@ -178,7 +189,7 @@ class JadwalKerjaController extends Controller
         Audit::catat('jadwal_kerja.isi_cepat', 'JadwalKerjaTanggal', null, 'Isi cepat ' . count($data['tanggal']) . ' tanggal (' . $data['tanggal'][0] . ' …) × ' . count($data['user_id'])
             . ' orang → ' . RosterJadwal::label(RosterJadwal::normal($data['nilai'])) . ': ' . $h['ubah'] . ' perubahan');
 
-        return redirect()->route('jadwal-kerja.index', ['bulan' => substr($data['tanggal'][0], 0, 7)])
+        return redirect()->route($this->rp($request) . '.index', ['bulan' => substr($data['tanggal'][0], 0, 7)])
             ->with('success', 'Disimpan: ' . count($data['user_id']) . ' staf × ' . count($data['tanggal']) . ' tanggal → ' . RosterJadwal::label(RosterJadwal::normal($data['nilai']))
                 . ' (' . $h['ubah'] . ' perubahan' . ($h['kunci'] ? ', ' . $h['kunci'] . ' terkunci dilewati' : '') . '). ' . $info);
     }
@@ -192,6 +203,7 @@ class JadwalKerjaController extends Controller
             'hari' => 'nullable|array', 'hari.*' => 'integer|between:1,7',
             'nilai' => 'required|string|max:20', 'catatan' => 'nullable|string|max:255',
         ], [], ['user_id' => 'staf', 'dari' => 'tanggal mulai', 'sampai' => 'tanggal selesai', 'nilai' => 'jadwal']);
+        abort_unless($this->semuaDalam($request, $data['user_id']), 403);
         try {
             $h = RosterJadwal::batch($data['user_id'], Carbon::parse($data['dari']), Carbon::parse($data['sampai']), $data['hari'] ?? [], $data['nilai'], $data['catatan'] ?? null);
         } catch (InvalidArgumentException $e) {
@@ -201,7 +213,7 @@ class JadwalKerjaController extends Controller
         Audit::catat('jadwal_kerja.batch', 'JadwalKerjaTanggal', null, 'Batch ' . $data['dari'] . ' s/d ' . $data['sampai'] . ' → ' . RosterJadwal::label(RosterJadwal::normal($data['nilai']))
             . ' untuk ' . count($data['user_id']) . ' orang: ' . $h['ubah'] . ' perubahan');
 
-        return redirect()->route('jadwal-kerja.index', ['tab' => 'batch', 'bulan' => Carbon::parse($data['dari'])->format('Y-m')])
+        return redirect()->route($this->rp($request) . '.index', ['tab' => 'batch', 'bulan' => Carbon::parse($data['dari'])->format('Y-m')])
             ->with('success', 'Batch disimpan: ' . $h['ubah'] . ' tanggal diubah' . ($h['kunci'] ? ', ' . $h['kunci'] . ' terkunci (absensi / pengajuan) dilewati' : '') . '. ' . $info);
     }
 
@@ -212,11 +224,11 @@ class JadwalKerjaController extends Controller
         $uids = $request->boolean('semua')
             ? User::aktif()->where('role', '!=', 'mitra')->pluck('id')->all()
             : User::aktif()->whereIn('id', array_unique(array_merge(JadwalKerja::anggota(), PantauJaringan::operatorPiket())))->pluck('id')->all();
-        $isi = RosterJadwal::eksporCsv($bulan, $uids);
+        $isi = RosterJadwal::eksporCsv($bulan, DivisiMagang::saring($uids, $this->lingkup($request)));
 
         return response($isi, 200, [
             'Content-Type' => 'text/csv; charset=UTF-8',
-            'Content-Disposition' => 'attachment; filename="jadwal-kerja-' . $bulan->format('Y-m') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="jadwal-' . ($this->lingkup($request) === 'magang' ? 'magang' : 'kerja') . '-' . $bulan->format('Y-m') . '.csv"',
         ]);
     }
 
@@ -225,7 +237,7 @@ class JadwalKerjaController extends Controller
         $request->validate(['berkas' => 'required|file|max:2048|mimes:csv,txt', 'bulan' => 'required|date_format:Y-m'], [], ['berkas' => 'berkas CSV']);
         $bulan = Carbon::createFromFormat('Y-m-d', $request->input('bulan') . '-01')->startOfDay();
         try {
-            $h = RosterJadwal::imporCsv($request->file('berkas'), $bulan);
+            $h = RosterJadwal::imporCsv($request->file('berkas'), $bulan, DivisiMagang::saring(User::pluck('id'), $this->lingkup($request)));
         } catch (InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -233,12 +245,13 @@ class JadwalKerjaController extends Controller
         Audit::catat('jadwal_kerja.impor', 'JadwalKerjaTanggal', null, 'Impor CSV jadwal ' . $bulan->format('m-Y') . ': ' . $h['ubah'] . ' perubahan, ' . count($h['galat']) . ' galat');
         $pesan = 'Impor ' . $bulan->translatedFormat('F Y') . ': ' . $h['ubah'] . ' tanggal diubah' . ($h['kunci'] ? ', ' . $h['kunci'] . ' terkunci dilewati' : '') . '.';
 
-        return redirect()->route('jadwal-kerja.index', ['bulan' => $bulan->format('Y-m')])
+        return redirect()->route($this->rp($request) . '.index', ['bulan' => $bulan->format('Y-m')])
             ->with($h['galat'] ? 'error' : 'success', $pesan . ' ' . $info . ($h['galat'] ? ' Galat: ' . implode(' | ', array_slice($h['galat'], 0, 8)) : ''));
     }
 
     public function setujuiPengajuan(Request $request, PengajuanIzin $pengajuan)
     {
+        abort_unless(DivisiMagang::dalamLingkup($pengajuan->user_id, $this->lingkup($request)), 403);
         $data = $request->validate(['catatan' => 'nullable|string|max:500']);
         try {
             $n = RosterJadwal::setujui($pengajuan, $data['catatan'] ?? null, $request->boolean('kabari'));
@@ -249,8 +262,20 @@ class JadwalKerjaController extends Controller
         return back()->with('success', 'Pengajuan ' . $pengajuan->user_nama . ' disetujui; ' . $n . ' hari tercatat di jadwal.' . ($request->boolean('kabari') ? ' Staf dikabari lewat Telegram.' : ' Tanpa notifikasi Telegram.'));
     }
 
+    /** Batas hari unggah bukti menyusul (pengajuan sakit). Berlaku untuk pengajuan baru; tenggat yang sudah tercatat tidak berubah. */
+    public function batasBukti(Request $request)
+    {
+        $data = $request->validate(['hari' => 'required|integer|min:1|max:30'], [], ['hari' => 'batas hari']);
+        $lama = PengajuanIzin::batasHariMenyusul();
+        \App\Models\Pengaturan::updateOrCreate(['kunci' => PengajuanIzin::KUNCI_BATAS_MENYUSUL], ['nilai' => (string) $data['hari'], 'diubah_oleh' => session('user_id')]);
+        \App\Services\Audit::catat('jadwal_kerja.batas_bukti', null, null, 'Batas bukti menyusul ' . $lama . ' → ' . $data['hari'] . ' hari');
+
+        return redirect()->route('jadwal-kerja.index', ['tab' => 'pengajuan'])->with('success', 'Batas unggah bukti menyusul: ' . $data['hari'] . ' hari (berlaku untuk pengajuan baru).');
+    }
+
     public function tolakPengajuan(Request $request, PengajuanIzin $pengajuan)
     {
+        abort_unless(DivisiMagang::dalamLingkup($pengajuan->user_id, $this->lingkup($request)), 403);
         $data = $request->validate(['catatan' => 'required|string|max:500'], [], ['catatan' => 'alasan penolakan']);
         try {
             RosterJadwal::tolak($pengajuan, $data['catatan'], $request->boolean('kabari'));
@@ -259,6 +284,22 @@ class JadwalKerjaController extends Controller
         }
 
         return back()->with('success', 'Pengajuan ' . $pengajuan->user_nama . ' ditolak.' . ($request->boolean('kabari') ? ' Staf dikabari lewat Telegram.' : ' Tanpa notifikasi Telegram.'));
+    }
+
+    /** 'magang' bila dibuka dari menu Divisi Magang, selain itu 'skytama'. */
+    private function lingkup(Request $request): string
+    {
+        return $request->routeIs('magang-jadwal.*') ? 'magang' : 'skytama';
+    }
+
+    private function rp(Request $request): string
+    {
+        return $this->lingkup($request) === 'magang' ? 'magang-jadwal' : 'jadwal-kerja';
+    }
+
+    private function semuaDalam(Request $request, array $ids): bool
+    {
+        return count(DivisiMagang::saring($ids, $this->lingkup($request))) === count($ids);
     }
 
     private function bulan(Request $request): Carbon

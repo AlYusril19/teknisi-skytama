@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Galeri;
 use App\Models\Pembayaran;
 use App\Models\Penagihan;
+use App\Models\RekeningBank;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Storage;
 
 class PembayaranMitraController extends Controller
@@ -32,25 +34,44 @@ class PembayaranMitraController extends Controller
     public function store(Request $request)
     {
         $userName = session('user_name');
+        $adaRekening = RekeningBank::aktif()->exists();
         $request->validate([
-            'bank_id' => 'nullable',
             'penagihan_id' => 'required',
             'jumlah_dibayar' => 'required|numeric',
-            'catatan'
+            'tanggal_bayar' => 'required|date',
+            // bila admin sudah mengisi rekening perusahaan, mitra wajib memilih metode & rekening tujuan transfer
+            'metode' => ($adaRekening ? 'required' : 'nullable') . '|in:' . implode(',', array_keys(Pembayaran::METODE)),
+            'bank_id' => [
+                Rule::requiredIf(fn () => $adaRekening && $request->input('metode') === 'transfer'),
+                'nullable',
+                Rule::exists('rekening_bank', 'id')->where('aktif', true),
+            ],
+            'nama_pengirim' => 'nullable|string|max:100',
+            'catatan' => 'nullable|string|max:255',
+            'foto' => 'required|file|mimes:jpg,jpeg,png,webp,gif,heic,heif|max:5120',
+        ], [
+            'metode.required' => 'Pilih cara pembayaran.',
+            'bank_id.required' => 'Pilih rekening tujuan transfer.',
+            'bank_id.exists' => 'Rekening tujuan tidak tersedia, pilih rekening lain.',
+            'foto.required' => 'Unggah bukti pembayaran.',
+            'foto.max' => 'Ukuran bukti pembayaran maksimal 5 MB.',
+            'foto.mimes' => 'Bukti pembayaran harus berupa gambar (jpg, png, webp, heic).',
         ]);
 
         if ($request->jumlah_dibayar <= 0) {
-            return redirect()->back()->with('error', 'pembayaran tidak boleh <= 0');
+            return redirect()->back()->withInput()->with('error', 'pembayaran tidak boleh <= 0');
         }
 
-        // PR validasi customer_id
-        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')->findOrFail($request->penagihan_id);
+        // hanya tagihan milik pelanggan mitra ini
+        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')
+            ->whereIn('customer_id', getCustomerId(session('user_id')))
+            ->findOrFail($request->penagihan_id);
         $tagihanBarang = $penagihan->laporan_kerja->flatMap->tagihan->sum('total_biaya');
         $tagihanTeknisi = $penagihan->penjualan->sum('total_biaya');
         $totalTagihan = $tagihanBarang + $tagihanTeknisi;
 
         // jika ada angsuran tagihan dikurangi angsuran
-        $pembayaran = Pembayaran::where('penagihan_id', $request->penagihan_id)
+        $pembayaran = Pembayaran::where('penagihan_id', $penagihan->id)
             ->where('status', '<>', 'cancel')
             ->get();
         if ($pembayaran->count() > 0) {
@@ -58,9 +79,12 @@ class PembayaranMitraController extends Controller
         }
 
         if ($request->jumlah_dibayar > $totalTagihan) { // pembayaran melebihi tagihan
-            return redirect()->back()->with('error', 'pembayaran melebihi tagihan');
+            return redirect()->back()->withInput()->with('error', 'pembayaran melebihi tagihan');
         }
-        
+
+        $metode = $request->input('metode') ?: null;
+        $rekening = $metode === 'transfer' && $request->filled('bank_id') ? RekeningBank::find($request->bank_id) : null;
+
         $path = $request->file('foto')->store('bukti_bayar', 'public');
 
         $pembayaran = [
@@ -69,11 +93,17 @@ class PembayaranMitraController extends Controller
             'tanggal_bayar' => $request->tanggal_bayar,
             'jumlah_dibayar' => $request->jumlah_dibayar,
             'status' => 'pending',
+            'metode' => $metode,
+            'bank_id' => $rekening?->id,
+            'nama_pengirim' => $metode === 'transfer' ? ($request->input('nama_pengirim') ?: null) : null,
             'bukti_bayar' => $path,
             'catatan' => $request->catatan
         ];
         Pembayaran::create($pembayaran);
-        $message = "Mitra <b>" . $userName . "</b> Telah melakukan pembayaran dengan nominal: " . formatRupiah($request->jumlah_dibayar);
+        $message = "Mitra <b>" . e($userName) . "</b> Telah melakukan pembayaran dengan nominal: " . formatRupiah($request->jumlah_dibayar)
+            . ($metode === 'tunai' ? "\nMetode: Tunai" : '')
+            . ($rekening ? "\nTransfer ke: " . e($rekening->label()) : '')
+            . ($pembayaran['nama_pengirim'] ? "\nPengirim: " . e($pembayaran['nama_pengirim']) : '');
         sendMessageAdmin($message);
         $photoUrl = storage_path("app/public/{$path}");
         sendPhotoAdmin($photoUrl, "bukti bayar");
@@ -85,7 +115,10 @@ class PembayaranMitraController extends Controller
      */
     public function show(string $id)
     {
-        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')->findOrFail($id);
+        // hanya tagihan milik pelanggan mitra ini (dulu tanpa cek: mitra lain bisa menebak id)
+        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')
+            ->whereIn('customer_id', getCustomerId(session('user_id')))
+            ->findOrFail($id);
         $tagihan = $penagihan->laporan_kerja->flatMap->tagihan->sum('total_biaya');
         $tagihanBarang = $penagihan->penjualan->sum('total_biaya');
         $totalTagihan = $tagihan + $tagihanBarang;
@@ -95,14 +128,17 @@ class PembayaranMitraController extends Controller
             ->get();
         $totalBayar = $pembayaran->sum('jumlah_dibayar');
 
-        $listPembayaran = Pembayaran::where('penagihan_id', $id)->get();
+        $listPembayaran = Pembayaran::with('rekening')->where('penagihan_id', $id)->orderByDesc('id')->get();
+        $rekening = RekeningBank::aktif()->urut()->get();
 
         return view('mitra.mitra_form_pembayaran', compact([
             'id',
+            'penagihan',
             'totalTagihan',
             'pembayaran',
             'totalBayar',
             'listPembayaran',
+            'rekening',
         ]));
     }
 
@@ -129,10 +165,9 @@ class PembayaranMitraController extends Controller
     {
         $userId = session('user_id');
         $userName = session('user_name');
-        $customerId = getCustomerId($userId)->first();
         $pembayaran = Pembayaran::findOrFail($id);
 
-        if ($pembayaran->customer_id != $customerId) {
+        if (! getCustomerId($userId)->contains($pembayaran->customer_id)) {
             return redirect()->back()->with('error', 'Anda tidak diizinkan');
         }
         if ($pembayaran->tanggal_konfirmasi != null) {

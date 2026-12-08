@@ -37,7 +37,14 @@
                     @foreach($pembayarans as $data)
                         <tr>
                             <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                            <td align="center">{{ $data->customerName['nama'] }}</td>
+                            @php $mitraLuar = ! $data->customer_id ? $data->penagihan?->mitraLuar : null; @endphp
+                            <td align="center">
+                                @if ($mitraLuar)
+                                    {{ $mitraLuar->nama }} <span class="badge bg-label-warning">tidak terdaftar</span>
+                                @else
+                                    {{ $data->customerName['nama'] ?? '-' }}
+                                @endif
+                            </td>
                             <td align="center">
                                 @if ($data->status === 'pending')
                                     <span class="badge bg-warning rounded-pill">Pending</span>
@@ -47,7 +54,10 @@
                                     ✅ {{ $data->status }} {{ $data->tanggal_konfirmasi }}
                                 @endif
                             </td>
-                            <td align="right">{{ formatRupiah($data->jumlah_dibayar) }}</td>
+                            <td align="right">
+                                {{ formatRupiah($data->jumlah_dibayar) }}
+                                @if ($data->caraBayar())<div class="small text-muted">{{ $data->caraBayar() }}@if ($data->nama_pengirim) · dari {{ $data->nama_pengirim }}@endif</div>@endif
+                            </td>
                             <td align="center">
                                 <div class="dropdown">
                                     <button type="button" class="btn p-0 dropdown-toggle hide-arrow" data-bs-toggle="dropdown">
@@ -58,7 +68,11 @@
                                         <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalTagihan" onclick="loadTagihan({{ $data->penagihan->id }})">
                                             <i class="bx bx-show-alt me-2"></i> Show
                                         </button>
-                                        <a class="dropdown-item" href="{{ route('penagihan-admin.show', $data->customer_id.'#pembayaran') }}"><i class="bx bx-show-alt me-2"></i> Detail</a>
+                                        @if ($mitraLuar)
+                                            <a class="dropdown-item" href="{{ route('mitra-luar.show', $data->penagihan_id) }}"><i class="bx bx-show-alt me-2"></i> Detail</a>
+                                        @else
+                                            <a class="dropdown-item" href="{{ route('penagihan-admin.show', $data->customer_id.'#pembayaran') }}"><i class="bx bx-show-alt me-2"></i> Detail</a>
+                                        @endif
                                     </div>
                                 </div>
                             </td>

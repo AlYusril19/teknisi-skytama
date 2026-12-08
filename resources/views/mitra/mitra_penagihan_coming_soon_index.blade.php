@@ -1,110 +1,102 @@
 @extends('layouts.app_sneat_mitra')
 
-@section('content')
+@section('title', 'Tagihan Mendatang')
 
-<div class="row">
-    @include('mitra.navbar_penagihan')
-    @if ($tagihan->isNotEmpty() || $tagihanBarang)
-        <div class="col-md-12">
-            {{-- tagihan teknisi dan barang --}}
-            @if ($tagihan->isNotEmpty())
-                <div class="card mb-2">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0">Daftar Tagihan Teknisi dan Barang</h5>
-                    </div>
-                    <div class="table-responsive me-2 ms-2">
-                        <table class="table">
-                            <caption class="ms-4">
-                                Data Tagihan
-                            </caption>
-                            <thead>
-                                <tr align="center">
-                                    <th width="5%">No</th>
-                                    <th>Tanggal Kegiatan</th>
-                                    <th>Keterangan</th>
-                                    <th>Nominal</th>
-                                </tr>
-                            </thead>
-                            <tbody class="table-border-bottom-0">
-                                @foreach($tagihan as $data)
-                                    <tr>
-                                        <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                        <td align="center">
-                                            {{ $data->tanggal_kegiatan }}
-                                            <p class="mb-0 text-primary">&commat;{{ $data->user['name'] }}</p>
-                                        </td>
-                                        <td>
-                                            {{ $data->keterangan_kegiatan }}
-                                            @foreach ($data->support as $item)
-                                                <p class="mb-0 text-primary">&commat;{{ $item['name'] }}</p>
-                                            @endforeach
-                                            @if ($data->diskon != null)
-                                                <div class="badge bg-danger rounded-pill ms-auto">{{ $data->diskon }}% Off</div>
-                                            @endif
-                                        </td>
-                                        <td align="right">
-                                            {{ 
-                                                formatRupiah($data->tagihan->sum('total_biaya')) ?? ''
-                                            }}
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
+@section('content')
+{{-- Tagihan mendatang: laporan selesai & pembelian barang yang belum dimasukkan ke tagihan (perkiraan, bisa berubah) --}}
+@php
+    $totalJasa = $tagihan->sum(fn ($d) => $d->tagihan->sum('total_biaya'));
+    $totalBarang = collect($tagihanBarang)->sum('total_harga');
+@endphp
+
+@include('mitra.navbar_penagihan')
+
+<div class="alert alert-info d-flex gap-2 align-items-start mb-4" role="note">
+    <i class="bx bx-info-circle fs-4"></i>
+    <div>Pekerjaan dan pembelian di bawah ini <strong>belum ditagihkan</strong>. Admin akan memasukkannya ke tagihan berikutnya; nominal masih bisa berubah sampai tagihan terbit.</div>
+</div>
+
+<div class="row g-3 mb-4">
+    @foreach ([
+        ['Jasa teknisi', $totalJasa, 'bx-wrench', 'info', $tagihan->count() . ' pekerjaan'],
+        ['Pembelian barang', $totalBarang, 'bx-package', 'secondary', count($tagihanBarang) . ' pembelian'],
+        ['Perkiraan total', $totalJasa + $totalBarang, 'bx-calculator', 'primary', 'tahun ' . $tahunDipilih],
+    ] as [$label, $nilai, $ikon, $warna, $ket])
+        <div class="col-sm-4">
+            <div class="card h-100">
+                <div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="avatar flex-shrink-0"><span class="avatar-initial rounded bg-label-{{ $warna }}"><i class="bx {{ $ikon }}"></i></span></span>
+                    <div class="min-w-0">
+                        <small class="text-muted d-block">{{ $label }}</small>
+                        <div class="fw-bold text-truncate">{{ formatRupiah($nilai) }}</div>
+                        <small class="text-muted">{{ $ket }}</small>
                     </div>
                 </div>
-            @endif
+            </div>
+        </div>
+    @endforeach
+</div>
 
-            {{-- tagihan barang --}}
-            @if ($tagihanBarang)
-                <div class="card">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0">Daftar Tagihan Barang</h5>
-                    </div>
-                    <div class="table-responsive me-2 ms-2">
-                        <table class="table">
-                            <caption class="ms-4">
-                                Data Tagihan
-                            </caption>
-                            <thead>
-                                <tr align="center">
-                                    <th width="5%">No</th>
-                                    <th>Tanggal Pembelian</th>
-                                    <th>Barang</th>
-                                    <th>Nominal</th>
-                                </tr>
-                            </thead>
-                            <tbody class="table-border-bottom-0">
-                                @foreach($tagihanBarang as $data)
-                                    <tr>
-                                        <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                        <td align="center">{{ $data['tanggal_penjualan'] }}</td>
-                                        <td>
-                                            @foreach ($data['penjualan_barang'] as $barang)
-                                                <ul>
-                                                    <li>{{ $barang['barang']['nama_barang'] }} x{{ $barang['jumlah'] }} = {{ formatRupiah($barang['harga_jual']) }}</li>
-                                                </ul>
-                                            @endforeach
-                                        </td>
-                                        <td align="right">
-                                            {{ 
-                                                formatRupiah($data['total_harga']) ?? ''
-                                            }}
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
+<div class="row g-4">
+    <div class="col-xl-7">
+        <div class="card h-100">
+            <h5 class="card-header">Jasa teknisi</h5>
+            @if ($tagihan->isEmpty())
+                <div class="card-body text-center text-muted py-5">
+                    <i class="bx bx-wrench bx-md d-block mb-2"></i>
+                    Tidak ada pekerjaan yang belum ditagihkan.
+                </div>
+            @else
+                <div class="list-group list-group-flush">
+                    @foreach ($tagihan as $data)
+                        <div class="list-group-item d-flex gap-3 align-items-start py-3">
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                    <h6 class="mb-0">{{ \Carbon\Carbon::parse($data->tanggal_kegiatan)->translatedFormat('d M Y') }}</h6>
+                                    @if ($data->jenis_kegiatan === 'mitra' && $data->jenis_pekerjaan_mitra)
+                                        <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaJenisMitra($data->jenis_pekerjaan_mitra) }}">{{ \App\Models\LaporanKerja::labelJenisMitra($data->jenis_pekerjaan_mitra) }}</span>
+                                    @endif
+                                    @if ($data->diskon != null)<span class="badge bg-label-danger">{{ $data->diskon }}% off</span>@endif
+                                </div>
+                                <div class="small">{{ $data->keterangan_kegiatan }}</div>
+                                <small class="text-primary">
+                                    &commat;{{ $data->user['name'] ?? '-' }}@foreach ($data->support as $item), &commat;{{ $item['name'] }}@endforeach
+                                </small>
+                            </div>
+                            <div class="fw-bold text-nowrap">{{ formatRupiah($data->tagihan->sum('total_biaya')) }}</div>
+                        </div>
+                    @endforeach
                 </div>
             @endif
         </div>
-    @else
-        <div class="d-flex flex-column align-items-center justify-content-center mt-5">  
-            <h5 class="mb-3 mt-3">Tidak ada tagihan</h5>  
-            <img src="{{ asset('sneat/assets/img/icons/customs/empty-cart.png') }}" width="80px" height="80px" alt="Tagihan belum tersedia">  
-        </div> 
-    @endif
-</div>
+    </div>
 
+    <div class="col-xl-5">
+        <div class="card h-100">
+            <h5 class="card-header">Pembelian barang</h5>
+            @if (! $tagihanBarang)
+                <div class="card-body text-center text-muted py-5">
+                    <i class="bx bx-package bx-md d-block mb-2"></i>
+                    Tidak ada pembelian barang yang belum ditagihkan.
+                </div>
+            @else
+                <div class="list-group list-group-flush">
+                    @foreach ($tagihanBarang as $data)
+                        <div class="list-group-item py-3">
+                            <div class="d-flex justify-content-between gap-2 mb-1">
+                                <h6 class="mb-0">{{ \Carbon\Carbon::parse($data['tanggal_penjualan'])->translatedFormat('d M Y') }}</h6>
+                                <span class="fw-bold text-nowrap">{{ formatRupiah($data['total_harga']) }}</span>
+                            </div>
+                            <ul class="small text-muted mb-0 ps-3">
+                                @foreach ($data['penjualan_barang'] as $barang)
+                                    <li>{{ $barang['barang']['nama_barang'] }} × {{ $barang['jumlah'] }} = {{ formatRupiah($barang['harga_jual']) }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+        </div>
+    </div>
+</div>
 @endsection

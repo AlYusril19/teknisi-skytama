@@ -11,13 +11,21 @@ use App\Services\Kpi\PengaturanKpi;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 
-/** KPI (admin, izin gaji): pengaturan bawaan, hitung draf per bulan, koreksi, kunci, porsi kerja tim. Skema: KpiSkemaController. */
+/**
+ * KPI (admin, izin gaji): pengaturan bawaan, hitung draf per bulan, koreksi, kunci, porsi kerja tim. Skema: KpiSkemaController.
+ * Rute magang-kpi.* (Divisi Magang, admin magang): hanya periode KPI magang (nilai saja, tanpa rupiah).
+ */
 class KpiController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $divisi = $this->divisi($request);
+
         return view('admin.kpi.index', [
-            'periode' => KpiPeriode::withCount('nilai')->withSum('nilai', 'insentif')->orderByDesc('periode')->paginate(24),
+            'periode' => KpiPeriode::withCount('nilai')->withSum('nilai', 'insentif')
+                ->when(\App\Services\DivisiMagang::siap(), fn ($q) => $q->where('divisi', $divisi))->orderByDesc('periode')->paginate(24),
+            'rp' => $this->rp($request),
+            'magang' => $divisi === 'magang',
             'usulan' => now()->day <= 10 ? now()->subMonthNoOverflow()->format('Y-m') : now()->format('Y-m'),
             'rupiah' => (int) PengaturanKpi::get('kpi_rupiah_per_poin'),
             'mulai' => PengaturanKpi::get('kpi_mulai_periode'),
@@ -28,35 +36,38 @@ class KpiController extends Controller
     {
         $data = $request->validate(['periode' => 'required|string|size:7']);
         try {
-            $kp = HitungKpi::hitung($data['periode'], session('user_id'));
+            $kp = HitungKpi::hitung($data['periode'], session('user_id'), $this->divisi($request));
         } catch (InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
         }
-        Audit::catat('kpi.hitung', $kp, null, $kp->periode . ' dihitung: ' . $kp->nilai()->count() . ' pengguna dinilai');
+        Audit::catat('kpi.hitung', $kp, null, ($this->divisi($request) === 'magang' ? '[Magang] ' : '') . $kp->periode . ' dihitung: ' . $kp->nilai()->count() . ' pengguna dinilai');
 
-        return redirect()->route('kpi.show', $kp->id)->with('success', 'KPI ' . $kp->label() . ' dihitung. Periksa, koreksi bila perlu, lalu kunci.');
+        return redirect()->route($this->rp($request) . '.show', $kp->id)->with('success', 'KPI ' . $kp->label() . ' dihitung. Periksa, koreksi bila perlu, lalu kunci.');
     }
 
-    public function show(KpiPeriode $kpi)
+    public function show(Request $request, KpiPeriode $kpi)
     {
+        $this->cocok($request, $kpi);
         $kpi->load('nilai');
 
-        return view('admin.kpi.show', ['kp' => $kpi]);
+        return view('admin.kpi.show', ['kp' => $kpi, 'rp' => $this->rp($request), 'magang' => $this->divisi($request) === 'magang']);
     }
 
-    public function kunci(KpiPeriode $kpi)
+    public function kunci(Request $request, KpiPeriode $kpi)
     {
+        $this->cocok($request, $kpi);
         try {
             HitungKpi::kunci($kpi, session('user_id'));
         } catch (InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
         }
 
-        return back()->with('success', 'Periode ' . $kpi->label() . ' dikunci. Insentif KPI final.');
+        return back()->with('success', 'Periode ' . $kpi->label() . ' dikunci. ' . ($this->divisi($request) === 'magang' ? 'Nilai KPI magang final.' : 'Insentif KPI final.'));
     }
 
     public function koreksi(Request $request, KpiNilai $nilai)
     {
+        $this->cocok($request, $nilai->periode);
         $data = $request->validate([
             'koreksi' => 'nullable|numeric|min:0|max:1000',
             'koreksi_alasan' => 'nullable|string|max:500',
@@ -83,6 +94,22 @@ class KpiController extends Controller
         }
 
         return back()->with('success', 'Porsi KPI diperbarui. Berlaku saat KPI periode itu dihitung (ulang).');
+    }
+
+    private function divisi(Request $request): string
+    {
+        return $request->routeIs('magang-kpi.*') ? 'magang' : 'skytama';
+    }
+
+    private function rp(Request $request): string
+    {
+        return $this->divisi($request) === 'magang' ? 'magang-kpi' : 'kpi';
+    }
+
+    /** Periode harus milik divisi halaman ini (admin magang tidak membuka KPI Skytama, dan sebaliknya). */
+    private function cocok(Request $request, ?KpiPeriode $kp): void
+    {
+        abort_unless($kp && ($kp->divisi ?? 'skytama') === $this->divisi($request), 404);
     }
 
     public function pengaturan()

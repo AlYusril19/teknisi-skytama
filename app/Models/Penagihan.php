@@ -11,6 +11,7 @@ class Penagihan extends Model
     protected $table = 'penagihan';
     protected $fillable = [
         'customer_id',
+        'mitra_luar_id',
         'user_id',
         'tanggal_tagihan',
         'tanggal_jatuh_tempo',
@@ -30,8 +31,52 @@ class Penagihan extends Model
         return $this->hasMany(Pembayaran::class, 'penagihan_id');
     }
 
+    /** Penagihan mitra tidak terdaftar (customer_id kosong). */
+    public function mitraLuar()
+    {
+        return $this->belongsTo(MitraLuar::class, 'mitra_luar_id');
+    }
+
     public function penjualan()
     {
         return $this->hasMany(Penjualan::class, 'penagihan_id');
+    }
+
+    /** Total tagihan = tagihan laporan kerja + penjualan barang (rumus sama dengan controller pembayaran). */
+    public function totalNominal(): float
+    {
+        return (float) $this->laporan_kerja->flatMap->tagihan->sum('total_biaya') + (float) $this->penjualan->sum('total_biaya');
+    }
+
+    /** Pembayaran yang belum dibatalkan (dikonfirmasi + menunggu konfirmasi): dasar hitung sisa tagihan. */
+    public function totalDibayar(): float
+    {
+        return (float) $this->pembayaran->where('status', '!=', 'cancel')->sum('jumlah_dibayar');
+    }
+
+    /** Pembayaran mitra yang masih menunggu konfirmasi admin. */
+    public function totalMenunggu(): float
+    {
+        return (float) $this->pembayaran->where('status', 'pending')->sum('jumlah_dibayar');
+    }
+
+    /** Nomor invoice, sama persis dengan helper getInv() tanpa query ulang. */
+    public function nomorInvoice(): string
+    {
+        if (! $this->customer_id && $this->mitra_luar_id) { // mitra tidak terdaftar: awalan ML
+            return 'ML' . $this->mitra_luar_id . $this->user_id . \Carbon\Carbon::parse($this->tanggal_tagihan)->format('ym') . $this->id;
+        }
+
+        return $this->customer_id . $this->user_id . \Carbon\Carbon::parse($this->tanggal_tagihan)->format('ym') . $this->id;
+    }
+
+    /** [label, warna] status tagihan untuk badge. */
+    public function statusTampil(): array
+    {
+        return match ($this->status) {
+            'lunas' => ['Lunas', 'success'],
+            'angsur' => ['Diangsur', 'warning'],
+            default => ['Belum dibayar', 'danger'],
+        };
     }
 }

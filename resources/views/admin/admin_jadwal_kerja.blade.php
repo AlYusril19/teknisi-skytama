@@ -2,29 +2,35 @@
 
 @section('content')
 @php
+    $rp = $rp ?? 'jadwal-kerja'; // magang-jadwal = Divisi Magang
+    $magang = $magang ?? false;
     $hariNama = [1 => 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
     $menunggu = $pengajuan->where('status', 'menunggu')->count();
+    $menyusul = \App\Models\PengajuanIzin::adaKolomMenyusul() ? $pengajuan->filter->buktiMenyusul() : collect();
+    $lewatBatas = $menyusul->filter->buktiLewatBatas();
     $opsi = collect($shift)->map(fn ($s) => ['v' => 'shift:' . $s->id, 't' => $s->nama . ' ' . substr($s->jam_mulai, 0, 5) . '–' . substr($s->jam_selesai, 0, 5) . ($s->aktif ? '' : ' (nonaktif)')])
         ->merge([['v' => 'libur', 't' => 'Libur'], ['v' => 'cuti', 't' => 'Cuti'], ['v' => 'izin', 't' => 'Izin'], ['v' => 'sakit', 't' => 'Sakit']])->values();
     $cekKabari = fn ($id, $teks = 'Kirim notifikasi Telegram ke staf yang jadwalnya berubah') => new \Illuminate\Support\HtmlString(
         '<div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="kabari" value="1" id="' . $id . '"><label class="form-check-label small" for="' . $id . '">📨 ' . e($teks) . '</label>'
         . '<div class="form-text mt-0">Tidak dicentang = tidak ada pesan. Bila dicentang, hanya <strong>perubahan</strong> jadwal yang sudah ada (tukar shift, jadi libur, dll.) yang dikabari; isian baru pada tanggal yang sebelumnya kosong tidak dikabari.</div></div>');
-    $q = fn ($t, $extra = []) => route('jadwal-kerja.index', array_merge(['tab' => $t, 'bulan' => $bulan->format('Y-m')], $semua ? ['semua' => 1] : [], $extra));
+    $q = fn ($t, $extra = []) => route($rp . '.index', array_merge(['tab' => $t, 'bulan' => $bulan->format('Y-m')], $semua ? ['semua' => 1] : [], $extra));
 @endphp
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <div>
-        <h4 class="fw-bold mb-1">Jadwal Kerja</h4>
-        <p class="text-muted mb-0">Isi jadwal lewat <strong>kalender</strong> (klik tanggal), <strong>batch</strong> rentang tanggal, atau <strong>Excel (CSV)</strong>. Dasarnya jadwal tetap mingguan dari daftar <a href="{{ route('shift-kerja.index') }}">Shift Kerja</a>.
+        <h4 class="fw-bold mb-1">{{ $magang ? 'Jadwal Divisi Magang' : 'Jadwal Kerja' }}</h4>
+        @if ($magang)<p class="mb-1"><span class="badge bg-label-info">Divisi Magang</span> <span class="text-muted small">Hanya anggota magang; terpisah dari jadwal kerja Skytama.</span></p>@endif
+        <p class="text-muted mb-0">Isi jadwal lewat <strong>kalender</strong> (klik tanggal), <strong>batch</strong> rentang tanggal, atau <strong>Excel (CSV)</strong>. Dasarnya jadwal tetap mingguan dari daftar @if ($magang)<strong>Shift Kerja</strong> (diatur admin Skytama)@else<a href="{{ route('shift-kerja.index') }}">Shift Kerja</a>@endif.
             Staf yang terdaftar melihat jadwalnya di menu <em>Jadwal Saya</em>, menerima pengingat H-1 di Telegram, dan bisa mengajukan cuti / izin / sakit.
-            Orang tanpa jadwal mengikuti jam kantor bawaan di <a href="{{ route('kpi.pengaturan') }}">Pengaturan KPI</a>.</p>
+            Orang tanpa jadwal mengikuti jam kantor bawaan @if ($magang)perusahaan@else di <a href="{{ route('kpi.pengaturan') }}">Pengaturan KPI</a>@endif.</p>
     </div>
-    <a href="{{ route('jadwal-kerja.index', array_merge(['tab' => $tab], $semua ? [] : ['semua' => 1])) }}" class="btn btn-outline-secondary btn-sm">{{ $semua ? 'Hanya operator & yang berjadwal' : 'Tampilkan semua pengguna' }}</a>
+    @unless ($magang)<a href="{{ route($rp . '.index', array_merge(['tab' => $tab], $semua ? [] : ['semua' => 1])) }}" class="btn btn-outline-secondary btn-sm">{{ $semua ? 'Hanya operator & yang berjadwal' : 'Tampilkan semua pengguna' }}</a>@endunless
 </div>
 
 <ul class="nav nav-pills mb-3 flex-wrap gap-1">
     @foreach (['kalender' => 'Kalender', 'tetap' => 'Jadwal tetap', 'batch' => 'Batch & Excel', 'pengajuan' => 'Pengajuan cuti/izin', 'tanggal' => 'Per tanggal'] as $k => $v)
         <li class="nav-item"><a class="nav-link {{ $tab === $k ? 'active' : '' }}" href="{{ $q($k) }}">{{ $v }}
-            @if ($k === 'pengajuan' && $menunggu)<span class="badge rounded-pill bg-danger ms-1">{{ $menunggu }}</span>@endif</a></li>
+            @if ($k === 'pengajuan' && $menunggu)<span class="badge rounded-pill bg-danger ms-1">{{ $menunggu }}</span>@endif
+            @if ($k === 'pengajuan' && $lewatBatas->isNotEmpty())<span class="badge rounded-pill bg-warning ms-1" title="Bukti menyusul lewat batas">{{ $lewatBatas->count() }}</span>@endif</a></li>
     @endforeach
 </ul>
 
@@ -39,7 +45,7 @@
         <small class="text-muted d-block fw-normal mt-1">① Centang staf → ② pilih shift / status → ③ klik tanggal-tanggal di kalender (atau klik nama hari untuk memilih satu kolom) → ④ Simpan. Tidak perlu diisi satu per satu.</small>
     </h5>
     <div class="card-body">
-        <form method="POST" action="{{ route('jadwal-kerja.pilih') }}" id="formCepat" class="row g-3">
+        <form method="POST" action="{{ route($rp . '.pilih') }}" id="formCepat" class="row g-3">
             @csrf
             <div class="col-lg-5">
                 <div class="d-flex gap-2 mb-1 align-items-center">
@@ -159,7 +165,7 @@
 
 <div class="modal fade" id="modalHari" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
-        <form method="POST" action="{{ route('jadwal-kerja.hari') }}" class="modal-content">
+        <form method="POST" action="{{ route($rp . '.hari') }}" class="modal-content">
             @csrf
             <input type="hidden" name="tanggal" id="jkTanggal">
             <div class="modal-header"><h5 class="modal-title" id="jkJudul">Jadwal</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
@@ -198,7 +204,7 @@
                             @if (in_array($u->id, $bertugas, true))<span class="badge bg-label-success">sedang bekerja</span>@endif
                             @if ($pu->isEmpty())<div class="small text-muted">jam kantor bawaan</div>@endif
                         </td>
-                        <form method="POST" action="{{ route('jadwal-kerja.pola', $u->id) }}">
+                        <form method="POST" action="{{ route($rp . '.pola', $u->id) }}">
                             @csrf
                             @foreach ($hariNama as $no => $h)
                                 <td>
@@ -231,7 +237,7 @@
                 <small class="text-muted d-block fw-normal mt-1">Contoh: Ani & Budi masuk Shift 2 tiap Sen–Jum selama 1–15 Januari. Tanggal yang terkunci (absensi / pengajuan disetujui) dilewati. Pilih <em>Ikut jadwal tetap</em> untuk menghapus isian per tanggal.</small>
             </h5>
             <div class="card-body">
-                <form method="POST" action="{{ route('jadwal-kerja.batch') }}">
+                <form method="POST" action="{{ route($rp . '.batch') }}">
                     @csrf
                     <label class="form-label small mb-1">Staf <a href="#" class="ms-2 small" onclick="document.querySelectorAll('.jk-u').forEach(c => c.checked = !c.checked); return false">balik pilihan</a></label>
                     <div class="border rounded p-2 mb-3" style="max-height: 220px; overflow: auto">
@@ -278,7 +284,7 @@
                 <small class="text-muted d-block fw-normal mt-1">Unduh templat satu bulan, isi di Excel, simpan sebagai <strong>CSV</strong>, lalu unggah.</small>
             </h5>
             <div class="card-body">
-                <form method="GET" action="{{ route('jadwal-kerja.ekspor') }}" class="mb-4">
+                <form method="GET" action="{{ route($rp . '.ekspor') }}" class="mb-4">
                     <label class="form-label small mb-1">Bulan</label>
                     <div class="input-group input-group-sm">
                         <input type="month" name="bulan" class="form-control" value="{{ $bulan->format('Y-m') }}" required>
@@ -286,7 +292,7 @@
                     </div>
                     <div class="form-check mt-1"><input class="form-check-input" type="checkbox" name="semua" value="1" id="ekSemua"><label class="form-check-label small" for="ekSemua">semua pengguna (bukan hanya yang berjadwal / operator piket)</label></div>
                 </form>
-                <form method="POST" action="{{ route('jadwal-kerja.impor') }}" enctype="multipart/form-data">
+                <form method="POST" action="{{ route($rp . '.impor') }}" enctype="multipart/form-data">
                     @csrf
                     <label class="form-label small mb-1">Unggah CSV untuk bulan</label>
                     <input type="month" name="bulan" class="form-control form-control-sm mb-2" value="{{ $bulan->format('Y-m') }}" required>
@@ -308,8 +314,32 @@
 @if ($tab === 'pengajuan')
 <div class="card mb-4">
     <h5 class="card-header">Pengajuan cuti / izin / sakit
-        <small class="text-muted d-block fw-normal mt-1">Disetujui → tanggalnya tercatat di jadwal (terkunci, sumber pengajuan). Centang 📨 bila hasil keputusan perlu dikirim ke Telegram staf; tanpa centang staf hanya melihatnya di menu Jadwal Saya. Izin & sakit wajib bukti.</small>
+        <small class="text-muted d-block fw-normal mt-1">Disetujui → tanggalnya tercatat di jadwal (terkunci, sumber pengajuan). Centang 📨 bila hasil keputusan perlu dikirim ke Telegram staf; tanpa centang staf hanya melihatnya di menu Jadwal Saya. Izin & sakit wajib bukti; khusus sakit, bukti boleh menyusul dan pengajuannya tetap bisa langsung disetujui.</small>
     </h5>
+    @if (\App\Models\PengajuanIzin::adaKolomMenyusul())
+        <div class="card-body border-bottom py-3 d-flex flex-wrap align-items-center gap-3">
+            @unless ($magang)
+            <form method="POST" action="{{ route('jadwal-kerja.pengajuan.batas-bukti') }}" class="d-flex flex-wrap align-items-center gap-2 m-0">
+                @csrf
+                <label class="small text-nowrap" for="batasBukti">Batas unggah bukti menyusul (sakit)</label>
+                <div class="input-group input-group-sm" style="width: 8.5rem">
+                    <input type="number" class="form-control" id="batasBukti" name="hari" min="1" max="30" value="{{ \App\Models\PengajuanIzin::batasHariMenyusul() }}" required>
+                    <span class="input-group-text">hari</span>
+                </div>
+                <button class="btn btn-sm btn-outline-primary">Simpan</button>
+            </form>
+            <small class="text-muted">Dihitung dari tanggal mulai sakit (atau hari pengajuan bila lebih akhir).</small>
+            @else
+            <small class="text-muted">Batas unggah bukti menyusul (sakit): {{ \App\Models\PengajuanIzin::batasHariMenyusul() }} hari (diatur admin Skytama).</small>
+            @endunless
+            @if ($menyusul->isNotEmpty())
+                <span class="ms-auto small">
+                    <span class="badge bg-label-warning">{{ $menyusul->count() }} menunggu bukti</span>
+                    @if ($lewatBatas->isNotEmpty())<span class="badge bg-label-danger ms-1">{{ $lewatBatas->count() }} lewat batas</span>@endif
+                </span>
+            @endif
+        </div>
+    @endif
     <div class="table-responsive">
         <table class="table table-sm align-middle mb-0">
             <thead><tr><th>Diajukan</th><th>Nama</th><th>Jenis</th><th>Tanggal</th><th>Alasan</th><th>Bukti</th><th>Status</th><th style="min-width: 260px">Keputusan</th></tr></thead>
@@ -321,17 +351,20 @@
                     <td><span class="badge bg-label-info">{{ \App\Models\PengajuanIzin::JENIS[$p->jenis] ?? $p->jenis }}</span></td>
                     <td class="small">{{ $p->mulai->format('d-m-Y') }}@if ($p->jumlahHari() > 1) s/d {{ $p->selesai->format('d-m-Y') }} ({{ $p->jumlahHari() }} hari)@endif</td>
                     <td class="small" style="max-width: 260px">{{ $p->alasan }}</td>
-                    <td class="small">@if ($p->bukti)<a href="{{ route('pengajuan-izin.bukti', $p->id) }}" target="_blank">lihat</a>@else - @endif</td>
+                    <td class="small">
+                        @if ($p->bukti)<a href="{{ route('pengajuan-izin.bukti', $p->id) }}" target="_blank">lihat</a>@elseif (! $p->bukti_tenggat) - @endif
+                        @if (\App\Models\PengajuanIzin::adaKolomMenyusul() && ($b = $p->badgeBukti()))<div>{!! $b !!}</div>@endif
+                    </td>
                     <td>{!! $p->badge() !!}</td>
                     <td class="small">
                         @if ($p->status === 'menunggu')
-                            <form method="POST" action="{{ route('jadwal-kerja.pengajuan.setujui', $p->id) }}" class="d-flex gap-1 mb-1">
+                            <form method="POST" action="{{ route($rp . '.pengajuan.setujui', $p->id) }}" class="d-flex gap-1 mb-1">
                                 @csrf
                                 <input type="text" name="catatan" class="form-control form-control-sm" placeholder="catatan (opsional)" maxlength="500">
                                 <button class="btn btn-sm btn-success">Setujui</button>
                                 <label class="text-nowrap small d-flex align-items-center gap-1" title="Kirim hasil keputusan ke Telegram staf"><input type="checkbox" name="kabari" value="1" class="form-check-input mt-0">📨</label>
                             </form>
-                            <form method="POST" action="{{ route('jadwal-kerja.pengajuan.tolak', $p->id) }}" class="d-flex gap-1">
+                            <form method="POST" action="{{ route($rp . '.pengajuan.tolak', $p->id) }}" class="d-flex gap-1">
                                 @csrf
                                 <input type="text" name="catatan" class="form-control form-control-sm" placeholder="alasan penolakan" maxlength="500" required>
                                 <button class="btn btn-sm btn-outline-danger">Tolak</button>
@@ -358,7 +391,7 @@
         <small class="text-muted d-block fw-normal mt-1">Menimpa jadwal tetap pada tanggal itu. Kelak jam hadir dari web absensi juga tercatat di sini (sumber absensi).</small>
     </h5>
     <div class="card-body border-bottom">
-        <form method="POST" action="{{ route('jadwal-kerja.tanggal.store') }}" class="row g-2 align-items-end">
+        <form method="POST" action="{{ route($rp . '.tanggal.store') }}" class="row g-2 align-items-end">
             @csrf
             <div class="col-md-2">
                 <label class="form-label small mb-1">Pengguna</label>
@@ -405,7 +438,7 @@
                         <td class="small">{{ $t->catatan }}</td>
                         <td>
                             @if ($t->sumber !== 'absensi')
-                                <form method="POST" action="{{ route('jadwal-kerja.tanggal.destroy', $t->id) }}" onsubmit="return confirm('Hapus jadwal tanggal ini?')">
+                                <form method="POST" action="{{ route($rp . '.tanggal.destroy', $t->id) }}" onsubmit="return confirm('Hapus jadwal tanggal ini?')">
                                     @csrf @method('DELETE')
                                     <button class="btn btn-sm btn-outline-danger">Hapus</button>
                                 </form>

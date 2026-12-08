@@ -63,9 +63,16 @@ class KalkulatorTagihan
         $tingkatLembur = PengaturanTagihan::tingkat('lembur_tingkat');
         $tingkatLibur = PengaturanTagihan::tingkat('libur_tingkat');
 
-        $biaya = $laporan->customer_id ? Biaya::where('customer_id', $laporan->customer_id)->first() : null;
-        if ($laporan->customer_id && ! $biaya) {
-            return $this->gagal('Harap masukkan Biaya Customer yang bersangkutan');
+        // tagih = laporan mitra terdaftar (customer Billing) atau mitra tidak terdaftar
+        $tagih = $laporan->ditagihkan();
+        if ($laporan->isMitraLuar()) {
+            // mitra tidak terdaftar: Biaya sementara dari Pengaturan Tagihan + isian admin (markup, jarak)
+            $biaya = $opsi['biaya_luar'] ?? MitraLuarTagihan::biaya();
+        } else {
+            $biaya = $laporan->customer_id ? Biaya::where('customer_id', $laporan->customer_id)->first() : null;
+            if ($laporan->customer_id && ! $biaya) {
+                return $this->gagal('Harap masukkan Biaya Customer yang bersangkutan');
+            }
         }
 
         $totalKerja = 0;
@@ -109,7 +116,7 @@ class KalkulatorTagihan
 
             $transport = $this->komponenTransport($komponen);
             $sumberTransport = 'komponen gaji';
-            if ($laporan->customer_id && $transport <= 0) {
+            if ($tagih && $transport <= 0) {
                 $transport = (float) ($biaya->transport ?? 0);
                 $sumberTransport = 'Biaya mitra (fallback)';
                 $this->peringatan[] = $o['name'] . ' belum punya komponen transport harian; dipakai transport dari halaman Biaya (Rp ' . number_format($transport, 0, ',', '.') . ').';
@@ -155,9 +162,9 @@ class KalkulatorTagihan
 
         // ---------- perjalanan ----------
         $perjalanan = $this->biayaPerjalanan($laporan, $biaya, $opsi);
-        $totalTransport = $laporan->customer_id ? $totalTransportOrang + $perjalanan['total'] : 0;
+        $totalTransport = $tagih ? $totalTransportOrang + $perjalanan['total'] : 0;
 
-        $sudahAdaTransport = $laporan->customer_id ? LaporanKerja::where('customer_id', $laporan->customer_id)
+        $sudahAdaTransport = $tagih ? LaporanKerja::samaPelanggan($laporan)
             ->whereDate('tanggal_kegiatan', $laporan->tanggal_kegiatan)
             ->where('user_id', $laporan->user_id)
             ->where('status', 'selesai')
@@ -197,10 +204,10 @@ class KalkulatorTagihan
             'perjalanan' => $perjalanan,
             'diskon_persen' => $diskon,
         ];
-        $transportOtomatis = $laporan->customer_id && (! $sudahAdaTransport || ! empty($opsi['transport_mitra']));
+        $transportOtomatis = $tagih && (! $sudahAdaTransport || ! empty($opsi['transport_mitra']));
         if ($transportOtomatis) {
             $baris[] = ['nama' => 'Biaya Transport', 'total' => round($totalTransport), 'rincian' => $rincianTransport];
-        } elseif ($laporan->customer_id && $sudahAdaTransport) {
+        } elseif ($tagih && $sudahAdaTransport) {
             $this->peringatan[] = 'Transport ke mitra ini sudah ditagihkan hari ini. Centang "Transport Mitra" jika memang perlu ditagih lagi.';
         }
         if (! empty($opsi['transport'])) {

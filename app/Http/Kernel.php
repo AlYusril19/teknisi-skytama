@@ -72,6 +72,7 @@ class Kernel extends HttpKernel
         // Middleware lainnya
         'role' => \App\Http\Middleware\RoleMiddleware::class,
         'izin' => \App\Http\Middleware\IzinMiddleware::class,
+        'pengelola.magang' => \App\Http\Middleware\PengelolaMagang::class,
         'portal' => \App\Http\Middleware\PortalMiddleware::class,
     ];
 }

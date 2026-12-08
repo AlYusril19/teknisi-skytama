@@ -48,21 +48,33 @@ class HitungKpi
         }
     }
 
-    /** Hitung (ulang) draf satu periode. Koreksi admin yang sudah ada dipertahankan. */
-    public static function hitung(string $periode, $olehId = null): KpiPeriode
+    /**
+     * Hitung (ulang) draf satu periode. Koreksi admin yang sudah ada dipertahankan.
+     * Divisi: 'skytama' (tanpa anggota magang) atau 'magang' (hanya anggota magang, tanpa rupiah insentif).
+     */
+    public static function hitung(string $periode, $olehId = null, string $divisi = 'skytama'): KpiPeriode
     {
         self::periodeBoleh($periode);
+        $pisah = \App\Services\DivisiMagang::siap();
+        $divisi = $pisah && $divisi === 'magang' ? 'magang' : 'skytama';
         $p = PengaturanKpi::semua();
+        if ($divisi === 'magang') {
+            $p['kpi_rupiah_per_poin'] = 0; // KPI magang = nilai saja
+        }
         $awal = Carbon::createFromFormat('Y-m-d H:i:s', $periode . '-01 00:00:00')->startOfMonth();
         $akhir = $awal->copy()->endOfMonth();
 
         SkemaKpi::reset();
         $peta = SkemaKpi::peta();
+        if ($pisah) { // manajemen magang terpisah dari Skytama
+            $peta = array_intersect_key($peta, array_flip(\App\Services\DivisiMagang::saring(array_keys($peta), $divisi)));
+        }
         $cache = [];
-        $param = function ($uid) use ($peta, $p, &$cache) {
+        $param = function ($uid) use ($peta, $p, &$cache, $divisi) {
             $s = $peta[(int) $uid]['skema'] ?? null;
+            $hasil = $s ? ($cache[$s->id] ??= SkemaKpi::param($s)) : $p;
 
-            return $s ? ($cache[$s->id] ??= SkemaKpi::param($s)) : $p;
+            return $divisi === 'magang' ? ['kpi_rupiah_per_poin' => 0] + $hasil : $hasil;
         };
         $piket = collect($peta)->filter(fn ($x) => in_array('kantor', SkemaKpi::keluarga($x['skema']), true))->keys()->all();
 
@@ -74,9 +86,9 @@ class HitungKpi
             $param
         );
 
-        return DB::transaction(function () use ($periode, $hasil, $p, $olehId) {
-            $kp = KpiPeriode::where('periode', $periode)->lockForUpdate()->first()
-                ?? KpiPeriode::create(['periode' => $periode, 'status' => 'draf']);
+        return DB::transaction(function () use ($periode, $hasil, $p, $olehId, $pisah, $divisi) {
+            $kp = KpiPeriode::where('periode', $periode)->when($pisah, fn ($q) => $q->where('divisi', $divisi))->lockForUpdate()->first()
+                ?? KpiPeriode::create(['periode' => $periode, 'status' => 'draf'] + ($pisah ? ['divisi' => $divisi] : []));
             if ($kp->terkunci()) {
                 throw new InvalidArgumentException('Periode ' . $periode . ' sudah dikunci dan tidak bisa dihitung ulang.');
             }
@@ -167,7 +179,7 @@ class HitungKpi
                 self::akhiri($n, $rupiah);
                 $n->save();
             }
-            $kp->update(['status' => 'terkunci', 'rupiah_per_poin' => (int) PengaturanKpi::get('kpi_rupiah_per_poin'), 'dikunci_at' => now(), 'dikunci_oleh' => $olehId]);
+            $kp->update(['status' => 'terkunci', 'rupiah_per_poin' => $kp->divisi === 'magang' ? 0 : (int) PengaturanKpi::get('kpi_rupiah_per_poin'), 'dikunci_at' => now(), 'dikunci_oleh' => $olehId]);
             $total = KpiNilai::where('kpi_periode_id', $kp->id)->sum('insentif');
             Audit::catat('kpi.kunci', $kp, null, $kp->periode . ' dikunci · total insentif Rp ' . number_format($total, 0, ',', '.'));
         });
@@ -614,6 +626,10 @@ class HitungKpi
     /** Rupiah per poin dari skema baris nilai (skema sudah dihapus / nonaktif: pengaturan global). */
     private static function rupiah(KpiNilai $n): int
     {
+        if (($n->periode->divisi ?? 'skytama') === 'magang') {
+            return 0;
+        }
+
         return (int) SkemaKpi::param($n->kpi_skema_id ? KpiSkema::find($n->kpi_skema_id) : null)['kpi_rupiah_per_poin'];
     }
 

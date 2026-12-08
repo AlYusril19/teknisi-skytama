@@ -1,25 +1,25 @@
 @extends('layouts.app_sneat_admin')
 
 @section('content')
-@php $p = $kp->pengaturan ?? []; @endphp
+@php $p = $kp->pengaturan ?? []; $rp = $rp ?? 'kpi'; $magang = $magang ?? false; @endphp
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
-        <h4 class="fw-bold mb-1">KPI {{ $kp->label() }} {!! $kp->badgeStatus() !!}</h4>
+        <h4 class="fw-bold mb-1">{{ $magang ? 'KPI Magang' : 'KPI' }} {{ $kp->label() }} {!! $kp->badgeStatus() !!}</h4>
         <p class="text-muted mb-0">
-            Dihitung {{ $kp->dihitung_at?->format('d-m-Y H:i') ?? '-' }} · Rp {{ number_format($kp->rupiah_per_poin, 0, ',', '.') }} per poin
+            Dihitung {{ $kp->dihitung_at?->format('d-m-Y H:i') ?? '-' }}@unless ($magang) · Rp {{ number_format($kp->rupiah_per_poin, 0, ',', '.') }} per poin @else · nilai saja (tanpa insentif) @endunless
             @if ($kp->terkunci()) · dikunci {{ $kp->dikunci_at?->format('d-m-Y H:i') }} @endif
         </p>
     </div>
     <div class="d-flex gap-2">
-        <a href="{{ route('kpi.index') }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-arrow-back me-1"></i> Kembali</a>
+        <a href="{{ route($rp . '.index') }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-arrow-back me-1"></i> Kembali</a>
         @unless ($kp->terkunci())
-            <form method="POST" action="{{ route('kpi.hitung') }}">
+            <form method="POST" action="{{ route($rp . '.hitung') }}">
                 @csrf <input type="hidden" name="periode" value="{{ $kp->periode }}">
                 <button class="btn btn-outline-primary btn-sm"><i class="bx bx-refresh me-1"></i> Hitung ulang</button>
             </form>
-            <form method="POST" action="{{ route('kpi.kunci', $kp->id) }}" onsubmit="return confirm('Kunci KPI {{ $kp->label() }}? Nilai & insentif menjadi final dan tidak bisa dihitung ulang.')">
+            <form method="POST" action="{{ route($rp . '.kunci', $kp->id) }}" onsubmit="return confirm('Kunci KPI {{ $kp->label() }}? Nilai & insentif menjadi final dan tidak bisa dihitung ulang.')">
                 @csrf
-                <button class="btn btn-success btn-sm"><i class="bx bx-lock-alt me-1"></i> Kunci untuk gaji</button>
+                <button class="btn btn-success btn-sm"><i class="bx bx-lock-alt me-1"></i> {{ $magang ? 'Kunci nilai' : 'Kunci untuk gaji' }}</button>
             </form>
         @endunless
     </div>
@@ -28,7 +28,7 @@
 @unless ($kp->terkunci())
     <div class="alert alert-warning small">
         Draf: teknisi sudah bisa melihat rincian nilainya di menu <strong>KPI Saya</strong>. Diskusikan koreksi bila perlu, lalu kunci.
-        Saat dikunci, insentif memakai rupiah per poin skema masing-masing saat itu.
+        @unless ($magang)Saat dikunci, insentif memakai rupiah per poin skema masing-masing saat itu.@endunless
     </div>
 @endunless
 
@@ -47,10 +47,10 @@
     });
 @endphp
 @if ($kolom->isEmpty())
-    <div class="card"><div class="card-body text-muted">Tidak ada pengguna yang dinilai di periode ini. Periksa <a href="{{ route('kpi-skema.index') }}">Skema KPI</a>: siapa saja yang dibebani KPI.</div></div>
+    <div class="card"><div class="card-body text-muted">Tidak ada pengguna yang dinilai di periode ini. @if ($magang)Anggota magang dinilai bila punya pekerjaan di periode ini dan skema KPI perusahaan berlaku untuk role-nya.@else Periksa <a href="{{ route('kpi-skema.index') }}">Skema KPI</a>: siapa saja yang dibebani KPI.@endif</div></div>
 @endif
 @foreach ($kolom as $c)
-@php $daftar = $c['daftar']; $span = count($c['komp']) + 7; @endphp
+@php $daftar = $c['daftar']; $span = count($c['komp']) + ($magang ? 6 : 7); @endphp
 <div class="card mb-4">
     <h5 class="card-header">{{ $c['judul'] }} <span class="badge bg-label-secondary">{{ $daftar->count() }}</span></h5>
     <div class="table-responsive">
@@ -58,7 +58,7 @@
             <thead>
                 <tr><th>#</th><th>Nama</th>
                     @foreach ($c['komp'] as $label)<th class="text-end">{{ $label }}</th>@endforeach
-                    <th class="text-end">Bonus</th><th class="text-end">Kurang</th><th class="text-end">Nilai</th><th class="text-end">Insentif</th><th></th></tr>
+                    <th class="text-end">Bonus</th><th class="text-end">Kurang</th><th class="text-end">Nilai</th>@unless ($magang)<th class="text-end">Insentif</th>@endunless<th></th></tr>
             </thead>
             <tbody>
                 @forelse ($daftar as $i => $n)
@@ -73,7 +73,7 @@
                             {{ $n->nilai_akhir }}
                             @if ($n->koreksi !== null)<div class="small text-warning" title="{{ $n->koreksi_alasan }}">dikoreksi (sistem {{ $n->nilai_sistem }})</div>@endif
                         </td>
-                        <td class="text-end">Rp {{ number_format($n->insentif, 0, ',', '.') }}</td>
+                        @unless ($magang)<td class="text-end">Rp {{ number_format($n->insentif, 0, ',', '.') }}</td>@endunless
                         <td><button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#rinci{{ $n->id }}">Rincian</button></td>
                     </tr>
                     <tr class="collapse" id="rinci{{ $n->id }}">
@@ -82,7 +82,7 @@
                                 <div class="col-lg-8">@include('admin.kpi.partials.rincian', ['n' => $n, 'p' => $p])</div>
                                 <div class="col-lg-4">
                                     @unless ($kp->terkunci())
-                                        <form method="POST" action="{{ route('kpi.koreksi', $n->id) }}" class="border rounded p-2">
+                                        <form method="POST" action="{{ route($rp . '.koreksi', $n->id) }}" class="border rounded p-2">
                                             @csrf
                                             <div class="small fw-semibold mb-1">Koreksi nilai</div>
                                             <input type="number" step="0.01" min="0" max="{{ \App\Services\Kpi\HitungKpi::maks($n) }}" class="form-control form-control-sm mb-2" name="koreksi" value="{{ $n->koreksi }}" placeholder="kosongkan = nilai sistem">
@@ -98,7 +98,7 @@
                     <tr><td colspan="{{ $span }}" class="text-center text-muted">Tidak ada yang dinilai.</td></tr>
                 @endforelse
             </tbody>
-            @if ($daftar->isNotEmpty())
+            @if ($daftar->isNotEmpty() && ! $magang)
                 <tfoot><tr><th colspan="{{ $span - 2 }}" class="text-end">Total insentif</th><th class="text-end">Rp {{ number_format($daftar->sum('insentif'), 0, ',', '.') }}</th><th></th></tr></tfoot>
             @endif
         </table>

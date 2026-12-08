@@ -13,6 +13,7 @@ use App\Models\ShiftKerja;
 use App\Models\Tagihan;
 use App\Models\UserApi;
 use App\Services\KalkulatorTagihan;
+use App\Services\MitraLuarTagihan;
 use App\Services\KehadiranLaporan;
 use App\Services\NotifikasiService;
 use App\Services\PengaturanTagihan;
@@ -31,7 +32,7 @@ class LaporanKerjaAdminController extends Controller
         $perPage = 15;
         $customers = ApiResponse::get('/api/get-customer')->json();
         // Inisialisasi query
-        $laporanQuery = LaporanKerja::query()->with('kendaraan')->where('status', 'selesai');
+        $laporanQuery = LaporanKerja::query()->with(array_merge(['kendaraan'], LaporanKerja::adaKolomMitraLuar() ? ['mitraLuar'] : []))->where('status', 'selesai');
 
         // Cek apakah filter lembur dipilih
         if ($request->filter === 'lembur') {
@@ -66,7 +67,9 @@ class LaporanKerjaAdminController extends Controller
         }
 
         // Cek apakah mitra dipilih
-        if ($request->mitra) {
+        if ($request->mitra === 'luar' && LaporanKerja::adaKolomMitraLuar()) {
+            $laporanQuery->whereNull('customer_id')->whereNotNull('mitra_luar_id'); // mitra tidak terdaftar
+        } elseif ($request->mitra) {
             $laporanQuery->where(function($query) use ($request) {
                 $query->where('customer_id', $request->mitra);
             });
@@ -114,7 +117,7 @@ class LaporanKerjaAdminController extends Controller
         $perPage = 6;
 
         // ambil laporan (SUDAH pagination)
-        $laporans = LaporanKerja::with(['teknisi', 'galeri', 'kendaraan'])
+        $laporans = LaporanKerja::with(array_merge(['teknisi', 'galeri', 'kendaraan'], LaporanKerja::adaKolomMitraLuar() ? ['mitraLuar'] : []))
             ->where('status', 'pending')
             ->orderBy('tanggal_kegiatan', 'asc')
             ->paginate($perPage);
@@ -124,7 +127,7 @@ class LaporanKerjaAdminController extends Controller
 
         foreach ($laporans as $laporan) {
             $laporan->chatCount = (int) ($unreadChat[$laporan->id] ?? 0);
-            $laporan->transport_hari_ini = LaporanKerja::where('customer_id', $laporan->customer_id)
+            $laporan->transport_hari_ini = LaporanKerja::samaPelanggan($laporan)
                 ->whereDate('tanggal_kegiatan', $laporan->tanggal_kegiatan)
                 ->where('user_id', $laporan->user_id)
                 ->where('status', 'selesai')
@@ -169,7 +172,8 @@ class LaporanKerjaAdminController extends Controller
                     if (! $laporan->kendaraan_per_orang) {
                         continue;
                     }
-                    $biayaCustomer = $laporan->customer_id ? Biaya::where('customer_id', $laporan->customer_id)->first() : null;
+                    $biayaCustomer = $laporan->isMitraLuar() ? MitraLuarTagihan::biaya()
+                        : ($laporan->customer_id ? Biaya::where('customer_id', $laporan->customer_id)->first() : null);
                     $laporan->orang_kendaraan = KendaraanLaporan::daftar($laporan);
                     $laporan->rumus_kendaraan = KendaraanLaporan::rumus($laporan, $biayaCustomer, $mesinBaru);
                     $laporan->daftar_reimburse = \App\Models\Reimburse::where('laporan_id', $laporan->id)->get();
@@ -204,7 +208,7 @@ class LaporanKerjaAdminController extends Controller
 
             // customer
             $customer = $customers->firstWhere('id', $laporan->customer_id);
-            $laporan->customer_name = $customer['nama'] ?? null;
+            $laporan->customer_name = $customer['nama'] ?? ($laporan->isMitraLuar() ? ($laporan->mitraLuar->nama ?? 'Mitra tidak terdaftar') : null);
 
             // barang keluar & kembali
             $laporan->barangKeluarView = BarangHelper::processBarang(
@@ -277,7 +281,7 @@ class LaporanKerjaAdminController extends Controller
                 'barangKembaliView' => $barangKembaliView,
                 'galeri' => $galeri,
                 // tagihan hanya untuk laporan mitra (revisi C6)
-                'tagihan' => $laporan->customer_id ? $tagihan : collect(),
+                'tagihan' => $laporan->ditagihkan() ? $tagihan : collect(),
                 'workOrder' => \App\Models\WorkOrder::where('laporan_kerja_id', $laporan->id)->first(),
                 'jumlahKomentar' => ChatLaporan::where('laporan_id', $laporan->id)->count(),
             ]);
@@ -319,6 +323,7 @@ class LaporanKerjaAdminController extends Controller
         $this->liburOtomatis($request, $laporan);
         $data = $request->all();
         unset($data['jenis_pekerjaan_mitra']); // hanya lewat koreksi khusus laporan mitra di bawah
+        unset($data['mitra_luar_id']); // mitra tidak terdaftar hanya lewat koreksi nama/HP di bawah
         $barangKeluar = json_decode($laporan->barang, true);
         $barangKembali = json_decode($laporan->barang_kembali, true);
         $userName = UserApi::getUserById($laporan->user_id);
@@ -335,6 +340,14 @@ class LaporanKerjaAdminController extends Controller
         // koreksi jenis pekerjaan mitra oleh admin (kosong = biarkan isian teknisi)
         if (LaporanKerja::adaKolomJenisMitra() && $laporan->jenis_kegiatan === 'mitra' && $request->filled('jenis_pekerjaan_mitra') && $request->jenis_pekerjaan_mitra !== $laporan->jenis_pekerjaan_mitra) {
             $laporan->update(['jenis_pekerjaan_mitra' => $request->jenis_pekerjaan_mitra]);
+        }
+
+        // koreksi nama/HP mitra tidak terdaftar dari kartu approval (nama lain = mitra lain / dibuat baru)
+        if ($laporan->isMitraLuar() && $request->filled('mitra_luar_nama')) {
+            $mitraLuar = \App\Models\MitraLuar::cariAtauBuat($request->input('mitra_luar_nama'), $request->input('mitra_luar_telepon'), null, session('user_id'));
+            if ((int) $mitraLuar->id !== (int) $laporan->mitra_luar_id) {
+                $laporan->update(['mitra_luar_id' => $mitraLuar->id]);
+            }
         }
 
         // Format pesan WhatsApp
@@ -444,7 +457,7 @@ class LaporanKerjaAdminController extends Controller
                 $message .= 'dan barang kembali ';
             }
 
-            if ($laporan->customer_id) {
+            if ($laporan->ditagihkan()) { // barang terpasang ditagihkan juga ke mitra tidak terdaftar (harga jual Gudang)
                 $penjualan = ApiResponse::get('/api/get-penjualan/' . $id)->json();
                 $biayaBarang = 0;
                 if (isset($penjualan['penjualan_barang'])) {
@@ -463,6 +476,7 @@ class LaporanKerjaAdminController extends Controller
             \App\Services\BookingMitraService::selesaiDariLaporan($laporan);
             if ($barangKeluar || $barangKembali) {
                 $laporan->update($data);
+                $this->terbitkanMitraLuar($laporan);
                 if ($barangKembali) {
                     if ($responseKembali->failed()) {
                         $laporan->komentar()->delete();
@@ -476,6 +490,7 @@ class LaporanKerjaAdminController extends Controller
             }            
             $laporan->komentar()->delete();
             $laporan->update($data);
+            $this->terbitkanMitraLuar($laporan);
             return redirect()->back()->with('success', 'Laporan berhasil di post.')
                 ->with('whatsappLink', $linkWhatsApp);
         }
@@ -580,8 +595,10 @@ class LaporanKerjaAdminController extends Controller
         $perjalanan = null;
         $biayaTransport = 0;
 
-        if ($laporan->customer_id) {
-            $biaya = Biaya::where('customer_id', $laporan->customer_id)->first();
+        if ($laporan->ditagihkan()) {
+            $biaya = $laporan->isMitraLuar()
+                ? MitraLuarTagihan::biaya(...array_values(MitraLuarTagihan::isianAdmin($request)))
+                : Biaya::where('customer_id', $laporan->customer_id)->first();
             if ($biaya === null) {
                 return ['ok' => false, 'error' => 'Harap masukkan Biaya Customer yang bersangkutan', 'baris' => []];
             }
@@ -689,18 +706,26 @@ class LaporanKerjaAdminController extends Controller
                 $totalLembur = ($totalLembur ?? 0) + $l;
             }
         }
+        // mitra tidak terdaftar: markup khusus (rumus lama mitra terdaftar tidak memakai markup, tetap seperti dulu)
+        $rincianKerja = null;
+        if ($laporan->isMitraLuar()) {
+            $markup = (float) $biaya->markup_persen;
+            $totalKerja = $totalKerja === null ? null : round($totalKerja * (1 + $markup / 100));
+            $totalLembur = $totalLembur === null ? null : round($totalLembur * (1 + $markup / 100));
+            $rincianKerja = ['mesin' => 'lama', 'markup_persen' => $markup, 'mitra_luar' => true];
+        }
         if ($totalKerja !== null) {
-            $baris[] = ['nama' => 'Biaya Kerja' . $commentTagihan, 'total' => $totalKerja, 'rincian' => null];
+            $baris[] = ['nama' => 'Biaya Kerja' . $commentTagihan, 'total' => $totalKerja, 'rincian' => $rincianKerja];
         }
         if ($totalLembur !== null) {
-            $baris[] = ['nama' => 'Biaya Lembur' . $commentTagihan, 'total' => $totalLembur, 'rincian' => null];
+            $baris[] = ['nama' => 'Biaya Lembur' . $commentTagihan, 'total' => $totalLembur, 'rincian' => $rincianKerja];
         }
 
-        // biaya transport mitra
-        if ($laporan->customer_id) {
+        // biaya transport mitra (terdaftar / tidak terdaftar)
+        if ($laporan->ditagihkan()) {
 
             // cek apakah sudah ada transport hari ini untuk customer yang sama
-            $sudahAdaTransport = LaporanKerja::where('customer_id', $laporan->customer_id)
+            $sudahAdaTransport = LaporanKerja::samaPelanggan($laporan)
                 ->whereDate('tanggal_kegiatan', $laporan->tanggal_kegiatan)
                 ->where('user_id', $laporan->user_id)
                 ->where('status', 'selesai')
@@ -771,6 +796,29 @@ class LaporanKerjaAdminController extends Controller
         ]);
     }
 
+    /** Mitra tidak terdaftar: tagihan langsung terbit untuk laporan yang baru di-Accept (gagal = dicatat, bisa diterbitkan ulang dari menu Mitra Tidak Terdaftar). */
+    private function terbitkanMitraLuar(LaporanKerja $laporan): void
+    {
+        if (! $laporan->isMitraLuar()) {
+            return;
+        }
+        try {
+            $penagihan = MitraLuarTagihan::terbitkan($laporan->refresh(), session('user_id'));
+            if ($penagihan) { // pemberitahuan + tombol kirim invoice ke mitra di halaman berikutnya
+                $penagihan->load(MitraLuarTagihan::RELASI_INVOICE);
+                session()->flash('invoiceTerbit', [
+                    'nomor' => $penagihan->nomorInvoice(),
+                    'mitra' => $penagihan->mitraLuar->nama ?? 'mitra',
+                    'adaWa' => MitraLuarTagihan::nomorWa($penagihan->mitraLuar->telepon ?? null) !== null,
+                    'whatsapp' => MitraLuarTagihan::tautanWhatsApp($penagihan),
+                    'detail' => route('mitra-luar.show', $penagihan->id),
+                ]);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Terbit tagihan mitra tidak terdaftar gagal untuk laporan ' . $laporan->id . ': ' . $e->getMessage());
+        }
+    }
+
     /** Opsi dari form Accept yang dipakai mesin hitung tagihan. */
     private function opsiTagihan(Request $request): array
     {
@@ -785,6 +833,8 @@ class LaporanKerjaAdminController extends Controller
             'transport_mitra' => $request->boolean('transport_mitra'),
             'transport' => $request->boolean('transport'),
             'koreksi_kendaraan' => KendaraanLaporan::koreksiDariRequest($request),
+            // mitra tidak terdaftar: Biaya sementara (markup & jarak dari form Accept); diabaikan untuk mitra terdaftar
+            'biaya_luar' => MitraLuarTagihan::biaya(...array_values(MitraLuarTagihan::isianAdmin($request))),
         ];
     }
 
@@ -795,7 +845,7 @@ class LaporanKerjaAdminController extends Controller
      */
     public function pratinjau(Request $request, LaporanKerja $laporan)
     {
-        if (! $laporan->customer_id) { // revisi C6: tagihan hanya untuk laporan mitra
+        if (! $laporan->ditagihkan()) { // revisi C6: tagihan hanya untuk laporan mitra (terdaftar / tidak terdaftar)
             return response()->json(['ok' => false, 'error' => 'Laporan ini bukan pekerjaan mitra, jadi tidak punya tagihan.', 'baris' => [], 'total' => 0]);
         }
         $this->validateRequest($request);
@@ -839,7 +889,7 @@ class LaporanKerjaAdminController extends Controller
         if (\App\Services\HakAkses::punya('laporan.opsi_tagihan')) {
             return;
         }
-        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan'] as $kunci) {
+        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan', 'markup_luar', 'jarak_luar'] as $kunci) {
             $request->request->remove($kunci);
             $request->query->remove($kunci);
         }
@@ -857,7 +907,7 @@ class LaporanKerjaAdminController extends Controller
         }
         $libur = false;
         try {
-            $libur = $laporan->customer_id && HariLibur::pada($laporan->tanggal_kegiatan);
+            $libur = $laporan->ditagihkan() && HariLibur::pada($laporan->tanggal_kegiatan);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Cek hari libur gagal: ' . $e->getMessage());
         }
@@ -886,6 +936,11 @@ class LaporanKerjaAdminController extends Controller
             'jenis_pekerjaan_mitra' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(LaporanKerja::JENIS_MITRA))],
             'koreksi_kendaraan' => 'nullable|array',
             'koreksi_kendaraan.*' => 'nullable|integer|exists:kendaraan,id',
+            // mitra tidak terdaftar: markup & jarak tempuh lokasi diisi admin saat Accept, koreksi nama/HP
+            'markup_luar' => 'nullable|numeric|min:0|max:1000',
+            'jarak_luar' => 'nullable|numeric|min:0|max:1000',
+            'mitra_luar_nama' => 'nullable|string|max:100',
+            'mitra_luar_telepon' => 'nullable|string|max:30',
         ], [  
             'diskon.min' => 'Diskon tidak boleh kurang dari 0.',  
             'diskon.max' => 'Diskon tidak boleh lebih dari 100.',  

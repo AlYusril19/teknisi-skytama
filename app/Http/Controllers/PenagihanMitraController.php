@@ -34,7 +34,7 @@ class PenagihanMitraController extends Controller
         // Ambil customer_id dari data customer yang sudah difilter
         $customerIds = $filteredCustomers->pluck('id'); // Ambil semua customer_id
 
-        $penagihans = Penagihan::with('laporan_kerja.tagihan')
+        $penagihans = Penagihan::with('laporan_kerja.tagihan', 'penjualan', 'pembayaran')
             ->whereYear('tanggal_tagihan', $tahunDipilih)
             ->whereIn('customer_id', $customerIds)
             ->orderByRaw("FIELD(status, 'baru', 'angsur', 'lunas')")
@@ -105,7 +105,7 @@ class PenagihanMitraController extends Controller
     public function show(string $id)
     {
         // hanya tagihan milik pelanggan mitra ini (dulu tanpa cek: mitra lain bisa menebak id)
-        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')
+        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan', 'pembayaran')
             ->whereIn('customer_id', getCustomerId(session('user_id')))
             ->findOrFail($id);
         $tanggalTagihan = $penagihan->tanggal_tagihan;

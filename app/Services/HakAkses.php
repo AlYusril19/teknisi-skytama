@@ -37,6 +37,7 @@ class HakAkses
             'dashboard' => 'Beranda admin (ringkasan & grafik keuangan)',
             'penagihan' => 'Penagihan',
             'pembayaran' => 'Pembayaran',
+            'rekening_bank' => 'Rekening bank perusahaan (tujuan transfer pembayaran mitra)',
             'biaya' => 'Biaya customer',
             'reimburse' => 'Reimburse teknisi (setujui / tolak struk BBM kendaraan kantor & mandiri)',
         ],
@@ -56,6 +57,10 @@ class HakAkses
             'gaji' => 'Gaji (item gaji, gaji staff)',
             'pengaturan_tagihan' => 'Pengaturan tagihan (rumus, lembur, markup)',
             'sistem.status' => 'Status server (PHP, paket, penyimpanan, cron, API: hanya baca)',
+        ],
+        'Divisi magang' => [
+            'magang.divisi' => 'Kelola divisi magang: jadwal, cuti, KPI & catatan disiplin anak magang (untuk admin magang; aktif setelah disetujui admin Skytama)',
+            'magang.setujui' => 'Setujui / cabut admin magang & terima evaluasi garansi divisi magang (admin Skytama)',
         ],
     ];
 
@@ -77,6 +82,7 @@ class HakAkses
         'operator' => ['nama' => 'Operator', 'portal' => 'admin', 'izin' => ['laporan.lihat', 'laporan.approve', 'tiket', 'pelanggan.lihat']],
         'staff' => ['nama' => 'Staff (teknisi)', 'portal' => 'teknisi', 'izin' => []],
         'magang' => ['nama' => 'Magang', 'portal' => 'teknisi', 'izin' => []],
+        'magang_admin' => ['nama' => 'Admin magang', 'portal' => 'admin', 'izin' => ['magang.divisi']],
         'mitra' => ['nama' => 'Mitra', 'portal' => 'mitra', 'izin' => []],
     ];
 
@@ -175,6 +181,10 @@ class HakAkses
             case 'teknisi':
                 return route('teknisi.index');
             case 'admin':
+                // admin magang (hanya izin divisi magang): langsung ke halaman Divisi Magang
+                if ($kode !== self::SUPERADMIN && self::punya('magang.divisi', $kode) && ! array_diff(self::peran($kode)['izin'] ?? [], ['magang.divisi', 'magang.setujui'])) {
+                    return route('divisi-magang.index');
+                }
                 // C6 (K-4): Beranda Kerja jadi halaman awal bila saklar aktif dan role punya akses admin apa pun
                 if (AntreanKerja::jadiHalamanAwal() && ($kode === self::SUPERADMIN || ! empty(self::peran($kode)['izin']))) {
                     return route('beranda-kerja');
@@ -197,6 +207,8 @@ class HakAkses
                     'pengaturan_tagihan' => 'pengaturan-tagihan.index',
                     'jenis_pekerjaan' => 'jenis-pekerjaan.index',
                     'audit.lihat' => 'audit-log.index',
+                    'magang.setujui' => 'divisi-magang.evaluasi',
+                    'magang.divisi' => 'divisi-magang.index',
                 ];
                 foreach ($urutan as $izin => $rute) {
                     if (self::punya($izin, $kode)) {

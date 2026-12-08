@@ -29,6 +29,9 @@
                         @foreach ($customers as $cust)
                             <option value="{{ $cust['id'] }}" {{ request('mitra') == $cust['id'] ? 'selected' : '' }}>{{ $cust['nama'] }}</option>
                         @endforeach
+                        @if (\App\Models\LaporanKerja::adaKolomMitraLuar())
+                            <option value="luar" @selected(request('mitra') === 'luar')>Mitra tidak terdaftar</option>
+                        @endif
                     </select>
                 </div>
             </form>
@@ -67,6 +70,9 @@
                             <td>
                                 {{ $data->jenis_kegiatan }}
                                 {{ $data->mitra['nama'] ?? '' }}
+                                @if ($data->isMitraLuar())
+                                    {{ $data->mitraLuar->nama ?? '' }} <span class="badge bg-label-warning">tidak terdaftar</span>
+                                @endif
                                 @if ($data->jenis_kegiatan === 'mitra')
                                     <br><span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaJenisMitra($data->jenis_pekerjaan_mitra) }}">{{ \App\Models\LaporanKerja::labelJenisMitra($data->jenis_pekerjaan_mitra) }}</span>
                                 @endif
@@ -122,7 +128,7 @@
                                         <button type="button" class="dropdown-item" data-chat-laporan="{{ $data->id }}">
                                             <i class="bx bx-comment-detail me-2"></i> Komentar / revisi
                                         </button>
-                                        @if ($data->status === 'selesai' && $data->customer_id && ! $data->penagihan_id && punyaIzin('tagihan.ubah'))
+                                        @if ($data->status === 'selesai' && (($data->customer_id && ! $data->penagihan_id) || $data->isMitraLuar()) && punyaIzin('tagihan.ubah'))
                                             <a class="dropdown-item" href="{{ route('tagihan-laporan.edit', $data->id) }}">
                                                 <i class="bx bx-receipt me-2"></i> Ubah tagihan
                                             </a>
@@ -330,7 +336,7 @@
                         // Jika ada data barang kembali, tampilkan judul dan list barang
                         titleBarang.style.display = 'block';
 
-                        if (data.laporan.customer_id !== null) {
+                        if (data.laporan.customer_id !== null || data.laporan.mitra_luar_id) {
                             data.barangKeluarView.forEach(function(barang) {
                                 var li = document.createElement('li');
                                 li.textContent = `${barang.nama} | x${barang.jumlah} ${barang.satuan} = ${formatRupiahJS(barang.harga_jual)}`;
@@ -402,7 +408,7 @@
                     // Kosongkan list barang
                     tagihanList.innerHTML = '';
 
-                    if (data.tagihan.length > 0 && data.laporan.customer_id !== null) {
+                    if (data.tagihan.length > 0 && (data.laporan.customer_id !== null || data.laporan.mitra_luar_id)) {
                         // Jika ada data barang kembali, tampilkan judul dan list barang
                         titleTagihan.style.display = 'block';
 

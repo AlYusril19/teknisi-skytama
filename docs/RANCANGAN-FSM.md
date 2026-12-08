@@ -1244,6 +1244,69 @@ Uji lama `uji_jadwal2` 51/51 OK, setelah data pengajuan_izin lokal dibersihkan d
 6. Buka Pengaturan KPI, periksa angka garansi dan disiplin, lalu simpan sekali.
 7. Hitung ulang KPI periode draf bila perlu.
 
+## 16. Divisi Magang: jadwal, cuti, KPI & catatan disiplin terpisah (selesai, belum di-commit)
+
+Tujuan: manajemen anak magang tidak mengganggu manajemen Skytama. Tim magang mengolah jadwal dan KPI-nya sendiri. Admin Skytama tetap memeriksa laporan kerja anak magang seperti biasa dan hanya menerima info kasus garansi untuk evaluasi divisi.
+
+### 16.1 Keputusan pengguna (8 Des 2026)
+- Admin Skytama menyetujui **penunjukan admin magang**, bukan setiap perubahan jadwal.
+- Magang punya dua sisi, masing-masing dengan fitur terbatas yang khusus untuk magang:
+  - **magang teknisi**: role `magang`, portal teknisi;
+  - **admin magang**: role baru `magang_admin`, portal admin.
+- Pengecualian catatan disiplin / garansi anak magang diputus **admin magang**.
+- KPI magang berupa **nilai saja**, tanpa rupiah insentif.
+
+### 16.2 Database (migrasi `2026_12_24_100000_create_divisi_magang`)
+- Tabel baru `magang_pengelola`: user_id unik, status `menunggu | disetujui | ditolak | dicabut`, catatan pengajuan, siapa yang memutus.
+- `kpi_periode.divisi`, default `skytama`. Unik `periode` diganti unik `(periode, divisi)`, sehingga satu bulan bisa punya periode Skytama dan periode magang. Data lama otomatis `skytama`; tidak ada data yang hilang.
+- Role `magang_admin` (portal admin, izin `magang.divisi`) ditambahkan bila belum ada.
+- Role `admin` mendapat izin baru `magang.setujui`. Superadmin bisa mengubahnya di Peran & Izin.
+
+### 16.3 Anggota & hak akses
+- **Anggota divisi magang** = pengguna dengan role efektif `magang` atau `magang_admin`. Role efektif = role dari Peran & Izin, atau role Gudang bila tidak diatur. Lihat `DivisiMagang::anggota()`.
+- Izin baru di kelompok "Divisi magang":
+  - `magang.divisi`: kelola divisi; untuk admin magang;
+  - `magang.setujui`: menyetujui admin magang dan menerima evaluasi; untuk admin Skytama.
+- Admin magang baru bisa mengelola setelah penunjukannya disetujui (middleware `pengelola.magang`). Sebelum itu, halaman Divisi Magang hanya berisi tombol "Ajukan persetujuan". Role berizin penuh (superadmin / owner) tidak perlu persetujuan.
+- Halaman awal admin magang: `/divisi-magang`.
+
+### 16.4 Alur
+- **Penunjukan**: admin magang mengajukan diri dari halaman Divisi Magang. Admin Skytama dikabari (notifikasi + Telegram), lalu memutus di Divisi Magang → **Persetujuan & Evaluasi** (`/divisi-magang-evaluasi`): Setujui, Tolak (wajib alasan), atau Cabut (wajib alasan). Admin magang dikabari hasilnya.
+- **Jadwal & cuti**:
+  - Controller dan tampilan Jadwal Kerja dipakai dua lingkup:
+    - Skytama (`jadwal-kerja.*`) tanpa anggota magang;
+    - Divisi Magang (`/magang/jadwal`, rute `magang-jadwal.*`) hanya anggota magang.
+  - Setiap aksi (jadwal tetap, per tanggal, kalender, isi cepat, batch, CSV, pengajuan) menolak orang di luar lingkup.
+  - Pengajuan cuti / izin / sakit dan bukti menyusul dari anak magang dikabarkan ke admin magang, bukan ke admin Skytama.
+  - Kalender di Jadwal Saya hanya menampilkan rekan satu divisi.
+  - Shift Kerja, hari libur, dan batas bukti menyusul tetap diatur admin Skytama.
+- **KPI**:
+  - `HitungKpi::hitung($periode, $oleh, 'skytama' | 'magang')`. KPI Skytama tidak lagi menilai anggota magang.
+  - KPI magang (`/magang/kpi`, rute `magang-kpi.*`) memakai skema dan pengaturan perusahaan, tetapi rupiah insentif selalu 0.
+  - Admin magang menghitung, mengoreksi, dan mengunci periode magang sendiri. Kedua divisi tidak bisa membuka periode milik divisi lain.
+- **Catatan disiplin & garansi**:
+  - `/kpi-catatan` (Skytama) tanpa anggota magang. `/magang/catatan` hanya anggota magang, diputus admin magang. Di detail WO, catatan anak magang tidak punya tombol putus Skytama.
+  - Notifikasi catatan baru, pengajuan pengecualian, dan pengingat runner untuk anak magang dikirim ke admin magang.
+- **Garansi untuk evaluasi**: bila pekerjaan anak magang dikeluhkan lagi dalam masa garansi, admin Skytama (izin `magang.setujui`) dan admin magang dikabari. Kasusnya tercantum di halaman Persetujuan & Evaluasi beserta ringkasan per bulan.
+- Tanpa admin magang yang disetujui, kabar untuk admin magang dialihkan ke admin Skytama (evaluator) agar tidak hilang.
+
+### 16.5 Perubahan perilaku lama
+- Anak magang (role `magang`) **tidak lagi** masuk KPI Skytama, jadwal Skytama, pengajuan cuti Skytama, dan catatan disiplin Skytama. Mereka pindah ke Divisi Magang.
+- Porsi kerja tim tidak berubah: anak magang tetap mendapat persen helper di WO tim.
+
+### 16.6 Uji
+- `uji_magang.php` (scratchpad): 59/59 OK.
+- Uji lain tetap lulus: `uji_disiplin` 58/58, `uji_jadwal2` 51/51.
+- `uji_kpi` sengaja berbeda pada satu butir: user magang tidak lagi dinilai di KPI Skytama. Dengan pemisahan dimatikan, hasilnya sama dengan sebelum perubahan ini.
+
+### 16.7 Langkah deploy
+1. `php artisan migrate`.
+2. `php artisan route:clear && php artisan view:clear`.
+3. Superadmin memberi role **Admin magang** ke anak magang sisi admin di Peran & Izin. Anak magang sisi teknisi tetap ber-role Magang.
+4. Admin magang login, lalu mengajukan diri di menu Divisi Magang.
+5. Admin Skytama menyetujui di Divisi Magang → Persetujuan & Evaluasi.
+6. Bila sudah ada KPI Skytama bulan berjalan dalam status draf, hitung ulang agar anak magang keluar dari daftar Skytama. Lalu admin magang menghitung KPI magang.
+
 ## 17. Booking manual oleh admin & tim tambahan Work Order (8 Des 2026, Beta-Version-1.9.9.5)
 
 ### 17.1 Booking dicatat admin (mitra minta lewat telepon)

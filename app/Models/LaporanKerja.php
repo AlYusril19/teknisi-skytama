@@ -22,6 +22,7 @@ class LaporanKerja extends Model
         'jenis_pekerjaan_mitra',
         'keterangan_kegiatan',
         'customer_id',
+        'mitra_luar_id',
         'barang',
         'barang_kembali',
         'status',
@@ -59,6 +60,21 @@ class LaporanKerja extends Model
         if ($ada === null) {
             try {
                 $ada = \Illuminate\Support\Facades\Schema::hasColumn('laporan_kerja', 'jenis_pekerjaan_mitra');
+            } catch (\Throwable $e) {
+                $ada = false;
+            }
+        }
+
+        return $ada;
+    }
+
+    /** Kolom mitra_luar_id sudah ada (false sebelum migrate di production: fitur mitra tidak terdaftar diam). */
+    public static function adaKolomMitraLuar(): bool
+    {
+        static $ada = null;
+        if ($ada === null) {
+            try {
+                $ada = \Illuminate\Support\Facades\Schema::hasColumn('laporan_kerja', 'mitra_luar_id');
             } catch (\Throwable $e) {
                 $ada = false;
             }
@@ -184,6 +200,32 @@ class LaporanKerja extends Model
     }
     public function penagihan() {
         return $this->belongsTo(Penagihan::class, 'penagihan_id', 'id');
+    }
+
+    /** Mitra tidak terdaftar (laporan mitra tanpa customer Billing). */
+    public function mitraLuar()
+    {
+        return $this->belongsTo(MitraLuar::class, 'mitra_luar_id');
+    }
+
+    /** Laporan mitra untuk mitra tidak terdaftar: tagihannya terbit per laporan, tidak ikut penagihan bulanan. */
+    public function isMitraLuar(): bool
+    {
+        return ! $this->customer_id && (bool) $this->mitra_luar_id;
+    }
+
+    /** Laporan yang punya tagihan: mitra terdaftar (customer Billing) atau mitra tidak terdaftar. */
+    public function ditagihkan(): bool
+    {
+        return (bool) $this->customer_id || $this->isMitraLuar();
+    }
+
+    /** Laporan lain milik pelanggan yang sama (customer Billing atau mitra tidak terdaftar), dipakai cek transport harian. */
+    public function scopeSamaPelanggan($query, self $laporan)
+    {
+        return $laporan->isMitraLuar()
+            ? $query->where('mitra_luar_id', $laporan->mitra_luar_id)
+            : $query->where('customer_id', $laporan->customer_id);
     }
 
     public function teknisi()

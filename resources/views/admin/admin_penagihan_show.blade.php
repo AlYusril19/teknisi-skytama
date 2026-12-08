@@ -1,442 +1,329 @@
 @extends('layouts.app_sneat_admin')
 
 @section('content')
+{{-- Penagihan satu mitra terdaftar. Form, nama field dan route SAMA seperti sebelumnya (hanya tampilan yang dirapikan). --}}
+@php
+    $namaBulan = \Carbon\Carbon::create(null, (int) $bulanDipilih, 1)->translatedFormat('F');
+    $totalTahun = $penagihanTahunan->sum(fn ($d) => $d->laporan_kerja->flatMap->tagihan->sum('total_biaya') + $d->penjualan->sum('total_biaya'));
+    $dibayarTahun = $pembayaranTahunan->whereIn('status', ['transfer', 'manual'])->sum('jumlah_dibayar');
+    $sisaSemua = $listPenagihan->sum(fn ($d) => max(0, $d->totalTagihan - $d->totalPembayaran));
+    $menunggu = $pembayaran->where('status', 'pending');
+    $warnaStatus = fn ($s) => match ($s) { 'lunas' => ['Lunas', 'success'], 'angsur' => ['Diangsur', 'warning'], default => ['Belum dibayar', 'danger'] };
+    $adaBelumDitagih = $tagihans->count() > 0 || $tagihansBarang;
+@endphp
 
-<div class="row">
-  <div class="col-md-12">
-    {{-- Biodata Customer --}}
-    <div class="card">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Data Customer</h5>
-            {{-- <a href="{{ route('biaya-admin.create') }}" class="btn btn-primary mb-0">Tambah Biaya</a> --}}
-            {{-- <form action="{{ route('biaya-admin.index') }}" method="GET">
-                <div class="input-group">
-                    <input type="text" name="search" class="form-control" placeholder="jenis / kegiatan" value="{{ request('search') }}">
-                    <button type="submit" class="btn btn-primary me-2"><i class="bx bx-search"></i></button>
-                    <select name="filter" class="form-select" onchange="this.form.submit()">
-                        <option value="">Semua Laporan</option>
-                        <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan Lembur</option>
-                    </select>
-                </div>
-            </form> --}}
-        </div>
-        <div class="table-responsive me-3 ms-3">
-            <table class="table table-sm table-bordered">
-                <caption class="ms-4">
-                    Data Customer
-                </caption>
-                <tbody>
-                    <tr align="center">
-                        <td rowspan="3" width="80">
-                            <img src="https://skytama.com/corona/assets/images/profil/profil.png" alt="pelanggan" width="30" height="30">
-                        </td>
-                    </tr>
-                    <tr>
-                        <td width="120">No HP</td>
-                        <td> {{ $customer['hp'] }}</td>
-                    </tr>
-                    <tr>
-                        <td>Nama</td>
-                        <td> {{ $customer['nama'] }}</td>
-                    </tr>
-                </tbody>
-            </table>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div class="d-flex align-items-center gap-3">
+        <span class="avatar avatar-lg flex-shrink-0">
+            <span class="avatar-initial rounded-circle bg-label-primary fs-4">{{ mb_strtoupper(mb_substr($customer['nama'] ?? '?', 0, 1)) }}</span>
+        </span>
+        <div>
+            <a href="{{ route('penagihan-admin.index') }}" class="text-muted small"><i class="bx bx-chevron-left"></i> Daftar mitra</a>
+            <h4 class="fw-bold mb-0">{{ $customer['nama'] ?? '-' }}</h4>
+            <small class="text-muted"><i class="bx bx-phone"></i> {{ $customer['hp'] ?? '-' }}</small>
         </div>
     </div>
-  </div>
-  
-  {{-- Generate Tagihan --}}
-  <div class="col-md-6 mt-2">
-    <div class="card">
-        <div class="card-header d-flex align-items-center justify-content-between">
-            <h5 class="mb-0">Tagihan Customer Periode {{ DateTime::createFromFormat('!m', $bulanDipilih)->format('F') }}</h5>
-            <form action="{{ route('penagihan-admin.show', $customer['id']) }}" id="penagihanForm" method="GET">
-                <div class="input-group">
-                    <select name="bulan" id="bulan" class="form-select">
-                        @for ($i = 1; $i <= 12; $i++)
-                            <option value="{{ $i }}" {{ request('bulan', date('n')) == $i ? 'selected' : '' }}>
-                                {{ DateTime::createFromFormat('!m', $i)->format('F') }}
-                            </option>
-                        @endfor
-                    </select>
-                    <select name="tahun" id="tahun" class="form-select">
-                        @for ($y = date('Y') - 5; $y <= date('Y'); $y++)
-                            <option value="{{ $y }}" {{ request('tahun', date('Y')) == $y ? 'selected' : '' }}>
-                                {{ $y }}
-                            </option>
-                        @endfor
-                    </select>
-                </div>
-            </form>
+    <form action="{{ route('penagihan-admin.show', $customer['id']) }}" id="penagihanForm" method="GET" class="m-0">
+        <label class="form-label small text-muted mb-1" for="bulan">Periode</label>
+        <div class="input-group input-group-sm" style="min-width: 240px">
+            <select name="bulan" id="bulan" class="form-select">
+                @for ($i = 1; $i <= 12; $i++)
+                    <option value="{{ $i }}" {{ request('bulan', date('n')) == $i ? 'selected' : '' }}>{{ \Carbon\Carbon::create(null, $i, 1)->translatedFormat('F') }}</option>
+                @endfor
+            </select>
+            <select name="tahun" id="tahun" class="form-select">
+                @for ($y = date('Y') - 5; $y <= date('Y'); $y++)
+                    <option value="{{ $y }}" {{ request('tahun', date('Y')) == $y ? 'selected' : '' }}>{{ $y }}</option>
+                @endfor
+            </select>
         </div>
+    </form>
+</div>
 
-        <div class="card-body">
-            {{-- Tagihan Before Generate --}}
-            @if ($tagihans->count() > 0 || $tagihansBarang)
-                {{-- tagihan teknisi dan barang --}}
-                @if ($tagihans->count() > 0)
-                    <div class="table-responsive mb-2">
-                        <table class="table table-sm table-bordered table-secondary">
-                            <caption class="ms-4">
-                                Tagihan Teknisi dan Barang
-                            </caption>
-                            <thead>
-                                <tr align="center">
-                                    <th>No</th>
-                                    <th>Tanggal</th>
-                                    <th>Nominal</th>
-                                    {{-- <th>Status</th> --}}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($tagihans as $data)
-                                    <tr>
-                                        <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                        <td align="center">{{ $data->tanggal_kegiatan }}</td>
-                                        <td align="right">{{ formatRupiah($data->tagihan->sum('total_biaya')) }}</td>
-                                        {{-- <td align="center">{{ $data->penagihan_id ?? 'belum lunas' }}</td> --}}
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
+<div class="row g-3 mb-4">
+    @foreach ([
+        ['Tagihan ' . $tahunDipilih, formatRupiah($totalTahun), 'bx-receipt', 'primary', $penagihanTahunan->count() . ' tagihan'],
+        ['Dibayar ' . $tahunDipilih, formatRupiah($dibayarTahun), 'bx-check-circle', 'success', 'sudah dikonfirmasi'],
+        ['Sisa belum lunas', formatRupiah($sisaSemua), 'bx-wallet', $sisaSemua > 0 ? 'danger' : 'success', $listPenagihan->count() . ' tagihan'],
+        ['Menunggu konfirmasi', $menunggu->count() . ' pembayaran', 'bx-time-five', $menunggu->isNotEmpty() ? 'warning' : 'secondary', 'periode ' . $namaBulan],
+    ] as [$label, $nilai, $ikon, $warna, $ket])
+        <div class="col-6 col-lg-3">
+            <div class="card h-100">
+                <div class="card-body d-flex align-items-center gap-3 py-3">
+                    <span class="avatar flex-shrink-0"><span class="avatar-initial rounded bg-label-{{ $warna }}"><i class="bx {{ $ikon }}"></i></span></span>
+                    <div class="min-w-0">
+                        <small class="text-muted d-block">{{ $label }}</small>
+                        <div class="fw-bold">{{ $nilai }}</div>
+                        <small class="text-muted">{{ $ket }}</small>
                     </div>
-                @endif
+                </div>
+            </div>
+        </div>
+    @endforeach
+</div>
 
-                {{-- tagihan barang (pembelian) --}}
-                @if ($tagihansBarang)
-                    <div class="table-responsive mb-2">
-                        <table class="table table-sm table-bordered table-secondary">
-                            <caption class="ms-4">
-                                Tagihan Barang
-                            </caption>
-                            <thead>
-                                <tr align="center">
-                                    <th>No</th>
-                                    <th>Tanggal</th>
-                                    <th>Nominal</th>
-                                    {{-- <th>Status</th> --}}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($tagihansBarang as $data)
-                                    <tr>
-                                        <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                        <td align="center">{{ $data['tanggal_penjualan'] }}</td>
-                                        <td align="right">{{ formatRupiah($data['total_harga']) }}</td>
-                                        {{-- <td align="center">{{ $data->penagihan_id ?? 'belum lunas' }}</td> --}}
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                @endif
+<div class="row g-4">
+  {{-- ============ periode bulan ============ --}}
+  <div class="col-xl-7">
 
-                <h5 class="mt-3">Form Generate Tagihan</h5>
-                <form method="POST" action="{{ route('penagihan-admin.store') }}" enctype="multipart/form-data" class="mb-3">
+    {{-- belum ditagihkan + generate --}}
+    <div class="card mb-4">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h5 class="mb-0">Belum ditagihkan · {{ $namaBulan }} {{ $tahunDipilih }}</h5>
+            @if ($adaBelumDitagih)<span class="badge bg-label-warning">{{ $tagihans->count() + count($tagihansBarang ?? []) }} item</span>@endif
+        </div>
+        @if ($adaBelumDitagih)
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead>
+                        <tr><th>Sumber</th><th>Tanggal</th><th class="text-end">Nominal</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($tagihans as $data)
+                            <tr>
+                                <td><i class="bx bx-wrench text-info me-1"></i> Teknisi &amp; barang</td>
+                                <td>{{ \Carbon\Carbon::parse($data->tanggal_kegiatan)->translatedFormat('d M Y') }}</td>
+                                <td class="text-end text-nowrap">{{ formatRupiah($data->tagihan->sum('total_biaya')) }}</td>
+                            </tr>
+                        @endforeach
+                        @foreach ($tagihansBarang ?? [] as $data)
+                            <tr>
+                                <td><i class="bx bx-package text-secondary me-1"></i> Pembelian barang</td>
+                                <td>{{ \Carbon\Carbon::parse($data['tanggal_penjualan'])->translatedFormat('d M Y') }}</td>
+                                <td class="text-end text-nowrap">{{ formatRupiah($data['total_harga']) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th colspan="2">Total</th>
+                            <th class="text-end text-nowrap">{{ formatRupiah($tagihans->sum(fn ($d) => $d->tagihan->sum('total_biaya')) + collect($tagihansBarang ?? [])->sum('total_harga')) }}</th>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <div class="card-body border-top">
+                <h6 class="mb-3">Buat tagihan periode ini</h6>
+                <form method="POST" action="{{ route('penagihan-admin.store') }}" enctype="multipart/form-data" data-satu-kali>
                     @csrf
-                    {{-- hidden input --}}
-                    <input type="text" name="bulan" value="{{ $bulanDipilih }}" hidden>
-                    <input type="text" name="tahun" value="{{ $tahunDipilih }}" hidden>
-                    <input type="text" name="customer_id" value="{{ $customer['id'] }}" hidden>
-                    {{-- end hidden input --}}
-                    <div class="row mb-2">
-                        <label class="form-label" for="tanggal_tagihan">Tanggal Tagihan</label>
-                        <div>
+                    <input type="hidden" name="bulan" value="{{ $bulanDipilih }}">
+                    <input type="hidden" name="tahun" value="{{ $tahunDipilih }}">
+                    <input type="hidden" name="customer_id" value="{{ $customer['id'] }}">
+                    <div class="row g-2">
+                        <div class="col-sm-4">
+                            <label class="form-label" for="tanggal_tagihan">Tanggal tagihan</label>
                             <input type="date" class="form-control" id="tanggal_tagihan" name="tanggal_tagihan" value="{{ date('Y-m-d') }}" required>
                         </div>
-                    </div>
-                    <div class="row mb-2">
-                        <label class="form-label" for="keterangan">Keterangan</label>
-                        <div>
+                        <div class="col-sm-8">
+                            <label class="form-label" for="keterangan">Keterangan</label>
                             <input type="text" class="form-control" id="keterangan" name="keterangan" value="Tagihan Periode {{ DateTime::createFromFormat('!m', $bulanDipilih)->format('F') }} {{ $tahunDipilih }}" required>
                         </div>
                     </div>
-                    <button type="submit">Generate</button>
+                    <button type="submit" class="btn btn-primary mt-3"><i class="bx bx-receipt me-1"></i> Generate tagihan</button>
                 </form>
-            @endif
+            </div>
+        @else
+            <div class="card-body text-muted"><i class="bx bx-check-circle text-success me-1"></i> Semua pekerjaan & pembelian di periode ini sudah ditagihkan.</div>
+        @endif
+    </div>
 
-            {{-- Tagihan After Generate --}}
-            @if ($penagihans->count() > 0)
-                <div class="table-responsive">
-                    <h5 class="mb-1">Tabel Data Penagihan</h5>
-                    <table class="table table-sm table-bordered table-primary">
-                        <caption class="ms-4">
-                            Data Penagihan
-                        </caption>
-                        <thead>
-                            <tr align="center">
-                                <th>No</th>
-                                <th>Tanggal Tagihan</th>
-                                <th>Nominal</th>
-                                <th>Status</th>
-                                <th>Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($penagihans as $data)
-                                <tr>
-                                    <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                    <td align="center">
-                                        {{ $data->tanggal_tagihan }} <br>
-                                        <span class="text-muted">{{ $data->keterangan }}</span>
-                                        <span class="text-muted">inv : {{ getInv($data->id) }}</span>
-                                        @if ($data->diskon)
-                                            <div class="badge bg-danger rounded-pill ms-auto">{{ $data->diskon }}% Off</div>
-                                        @endif
-                                    </td>
-                                    {{-- <td></td> --}}
-                                    <td align="right">
-                                        {{ 
-                                         formatRupiah($data->laporan_kerja->flatMap->tagihan->sum('total_biaya')
-                                         + 
-                                         $data->penjualan->sum('total_biaya')) ?? '-'
-                                        }}
-                                    </td>
-                                    <td align="center">
-                                        @if ($data->status === 'lunas')
-                                            <span class="badge bg-label-success">{{ $data->status ?? '-' }}</span>
-                                        @elseif($data->status === 'angsur')
-                                            <span class="badge bg-label-warning">{{ $data->status ?? '-' }}</span>
-                                        @else
-                                            <span class="badge bg-label-danger">{{ $data->status ?? '-' }}</span>
-                                        @endif
-                                    </td>
-                                    <td align="center">
-                                        <form action="{{ route('penagihan-admin.destroy', $data->id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus data ini?');">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="dropdown-item"><i class="bx bx-trash me-1"></i></button>
-                                        </form>
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
-
-            {{-- Form Pembayaran --}}
-            @if ($listPenagihan->count() > 0)
-                <div class="form-control mt-2">
-                    <h5 class="mt-3">Form Pembayaran</h5>
-                    <form method="POST" action="{{ route('pembayaran-admin.store') }}" enctype="multipart/form-data">
-                        @csrf
-                        <select name="penagihan_id" id="penagihan_id" class="form-control mb-3">
-                            {{-- <option value="">--Pilih Tagihan--</option> --}}
-                                @foreach($listPenagihan as $data)
-                                    <option value="{{ $data->id }}">
-                                        {{ formatRupiah($data->totalTagihan) }} ||
-                                        <span class="text-muted">{{ $data->keterangan }}</span>
-                                        
-                                        @if ($data->totalPembayaran != null)
-                                            sisa tagihan ({{ 
-                                                formatRupiah(
-                                                    ($data->totalTagihan ?? 0) -
-                                                    ($data->totalPembayaran ?? 0)
-                                                ) 
-                                            }})
-                                        @endif
-                                    </option>
-                                @endforeach
-                        </select>
-                        <div class="row mb-3">
-                            <label class="form-label" for="tanggal_bayar">Tanggal Pembayaran</label>
-                            <div>
-                                <input type="date" class="form-control" id="tanggal_bayar" name="tanggal_bayar" value="{{ date('Y-m-d') }}" required>
+    {{-- tagihan periode bulan --}}
+    <div class="card mb-4">
+        <h5 class="card-header">Tagihan · {{ $namaBulan }} {{ $tahunDipilih }}</h5>
+        @if ($penagihans->count() > 0)
+            <div class="list-group list-group-flush">
+                @foreach ($penagihans as $data)
+                    @php [$labelSt, $warnaSt] = $warnaStatus($data->status); @endphp
+                    <div class="list-group-item d-flex flex-wrap gap-3 align-items-center py-3" data-penagihan="{{ $data->id }}">
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                <h6 class="mb-0">{{ $data->keterangan ?: 'Tagihan' }}</h6>
+                                <span class="badge bg-label-{{ $warnaSt }}">{{ $labelSt }}</span>
+                                @if ($data->diskon)<span class="badge bg-label-danger">{{ $data->diskon }}% off</span>@endif
                             </div>
+                            <small class="text-muted">{{ \Carbon\Carbon::parse($data->tanggal_tagihan)->translatedFormat('d M Y') }} · inv {{ getInv($data->id) }}</small>
                         </div>
-                        <div class="row mb-3">
-                            <label class="form-label" for="jumlah_dibayar">Jumlah di Bayar</label>
-                            <div>
-                                <input type="number" class="form-control" id="jumlah_dibayar" name="jumlah_dibayar" placeholder="100000" min="1" required>
-                            </div>
+                        <div class="fw-bold text-nowrap">{{ formatRupiah($data->laporan_kerja->flatMap->tagihan->sum('total_biaya') + $data->penjualan->sum('total_biaya')) }}</div>
+                        <div class="d-flex gap-2">
+                            <a href="{{ route('penagihan-show.index', $data->id) }}" class="btn btn-sm btn-outline-secondary" title="Rincian tagihan"><i class="bx bx-show-alt"></i><span class="d-none d-md-inline ms-1">Rincian</span></a>
+                            <form action="{{ route('penagihan-admin.destroy', $data->id) }}" method="POST" class="m-0" onsubmit="return confirm('Hapus tagihan {{ $data->keterangan }}? Laporannya kembali ke daftar belum ditagihkan.');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" title="Hapus tagihan" aria-label="Hapus tagihan"><i class="bx bx-trash"></i></button>
+                            </form>
                         </div>
-                        <button type="submit">Bayar</button>
-                    </form>
-                </div>
-            @endif
+                    </div>
+                @endforeach
+            </div>
+        @else
+            <div class="card-body text-muted">Belum ada tagihan di periode ini.</div>
+        @endif
+    </div>
 
-            {{-- tabel pembayaran periode bulan --}}
-            @if ($pembayaran->count() > 0)
-                <div class="table-responsive mt-3" id="pembayaran">
-                    <h5 class="mb-1">Tabel Data Pembayaran</h5>
-                    <table class="table table-sm table-bordered table-success">
-                        <caption class="ms-4">
-                            Data Pembayaran
-                        </caption>
-                        <thead>
-                            <tr align="center">
-                                <th>No</th>
-                                <th>Tanggal bayar</th>
-                                <th>Nominal</th>
-                                <th>Status</th>
-                                <th>Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($pembayaran as $data)
-                                <tr>
-                                    <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                    <td align="center">
-                                        <div class="d-flex ">
-                                            {{ $data->tanggal_bayar }} 
-                                            @if ($data->bukti_bayar != null)
-                                                <ul class="list-unstyled m-0 me-2 avatar-group d-flex align-items-center">
-                                                    <li data-bs-toggle="tooltip" data-popup="tooltip-custom" data-bs-placement="top" class="avatar avatar-xs pull-up">
-                                                        <img src="{{ asset('storage/' . $data->bukti_bayar) }}" alt="Gambar" class="rounded-circle" style="cursor: pointer;" onclick="openImageModal('{{ asset('storage/' . $data->bukti_bayar) }}')">
-                                                    </li>
-                                                </ul>
-                                            @endif
-                                        </div>
-                                        <span class="text-muted">inv : {{ getInv($data->penagihan_id) }}</span>
-                                    </td>
-                                    <td>
-                                        <div align="right">{{ formatRupiah($data->jumlah_dibayar) }}</div>
-                                        @if ($data->catatan)
-                                            <span class="text-muted">NB: {{ $data->catatan }}</span>
-                                        @endif
-                                    </td>
-                                    <td align="center">
-                                        @if ($data->status === 'pending')
-                                            <span class="badge bg-label-warning">{{ $data->status ?? '-' }}</span>
-                                        @else
-                                            {{ $data->status }}
-                                        @endif
-                                    </td>
-                                    <td align="center">
-                                        @if ($data->status === 'pending' || $data->status === 'transfer')
-                                            <div class="d-flex align-items-center justify-content-between">
-                                                @if ($data->status === 'pending')
-                                                    <form action="{{ route('pembayaran-admin.update', $data->id) }}" method="POST" onsubmit="return confirm('Apakah Anda menyetujui pembayaran ini?');">
-                                                        @csrf
-                                                        @method('PUT')
-                                                        <button type="submit" class="dropdown-item" name="action" value="accept"><i class="bx bx-check-square"></i></button>
-                                                    </form>
-                                                @endif
-                                                <form action="{{ route('pembayaran-admin.update', $data->id) }}" method="POST" onsubmit="return confirm('Apakah Anda membatalkan pembayaran ini?');">
-                                                    @csrf
-                                                    @method('PUT')
-                                                    <button type="submit" class="dropdown-item" name="action" value="cancel"><i class="bx bx-x-circle"></i></button>
-                                                </form>
-                                            </div>
-                                        @else
-                                            <form action="{{ route('pembayaran-admin.destroy', $data->id) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menghapus data ini?');">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="dropdown-item"><i class="bx bx-trash"></i></button>
-                                            </form>
-                                        @endif
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
-        </div>
+    {{-- pembayaran periode bulan --}}
+    <div class="card" id="pembayaran">
+        <h5 class="card-header">Pembayaran · {{ $namaBulan }} {{ $tahunDipilih }}</h5>
+        @if ($pembayaran->count() > 0)
+            <div class="list-group list-group-flush">
+                @foreach ($pembayaran as $data)
+                    @php [$labelBayar, $warnaBayar] = $data->statusTampil(); @endphp
+                    <div class="list-group-item d-flex flex-wrap gap-3 align-items-center py-3 {{ $data->status === 'pending' ? 'bg-label-warning' : '' }}" data-pembayaran="{{ $data->id }}">
+                        @if ($data->bukti_bayar != null)
+                            <img src="{{ asset('storage/' . $data->bukti_bayar) }}" alt="Bukti bayar" class="rounded flex-shrink-0" width="44" height="44" style="object-fit: cover; cursor: pointer;" loading="lazy"
+                                 onclick="openImageModal('{{ asset('storage/' . $data->bukti_bayar) }}')">
+                        @else
+                            <span class="avatar flex-shrink-0"><span class="avatar-initial rounded bg-label-{{ $warnaBayar }}"><i class="bx {{ $data->metode === 'tunai' ? 'bx-money' : 'bx-transfer' }}"></i></span></span>
+                        @endif
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span class="fw-bold">{{ formatRupiah($data->jumlah_dibayar) }}</span>
+                                <span class="badge bg-label-{{ $warnaBayar }}">{{ $labelBayar }}</span>
+                            </div>
+                            <small class="text-muted d-block">
+                                {{ \Carbon\Carbon::parse($data->tanggal_bayar)->translatedFormat('d M Y') }} · inv {{ getInv($data->penagihan_id) }}
+                                @if ($data->caraBayar()) · {{ $data->caraBayar() }}@endif
+                                @if ($data->nama_pengirim) · dari {{ $data->nama_pengirim }}@endif
+                            </small>
+                            @if ($data->catatan)<small class="d-block">NB: {{ $data->catatan }}</small>@endif
+                        </div>
+                        <div class="d-flex gap-2">
+                            @if ($data->status === 'pending' || $data->status === 'transfer')
+                                @if ($data->status === 'pending')
+                                    <form action="{{ route('pembayaran-admin.update', $data->id) }}" method="POST" class="m-0" onsubmit="return confirm('Setujui pembayaran {{ formatRupiah($data->jumlah_dibayar) }}?');">
+                                        @csrf
+                                        @method('PUT')
+                                        <button type="submit" class="btn btn-sm btn-success" name="action" value="accept"><i class="bx bx-check me-1"></i> Setujui</button>
+                                    </form>
+                                @endif
+                                <form action="{{ route('pembayaran-admin.update', $data->id) }}" method="POST" class="m-0" onsubmit="return confirm('Batalkan pembayaran {{ formatRupiah($data->jumlah_dibayar) }}?');">
+                                    @csrf
+                                    @method('PUT')
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" name="action" value="cancel" title="Batalkan pembayaran"><i class="bx bx-x"></i><span class="d-none d-md-inline ms-1">Batalkan</span></button>
+                                </form>
+                            @else
+                                <form action="{{ route('pembayaran-admin.destroy', $data->id) }}" method="POST" class="m-0" onsubmit="return confirm('Hapus data pembayaran ini?');">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" title="Hapus pembayaran" aria-label="Hapus pembayaran"><i class="bx bx-trash"></i></button>
+                                </form>
+                            @endif
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+        @else
+            <div class="card-body text-muted">Belum ada pembayaran di periode ini.</div>
+        @endif
     </div>
   </div>
 
-  {{-- Tabel Periode Tahun --}}
-  <div class="col-md-6 mt-2">
-
-    {{-- Tabel Tagihan Tahunan --}}
-    <div class="card">
-        <div class="card-header d-flex justifiy-content-between align-items-center">
-            <h5 class="mb-0">Tabel Tagihan Customer Periode {{ $tahunDipilih }}</h5>
+  {{-- ============ catat pembayaran + periode tahun ============ --}}
+  <div class="col-xl-5">
+    @if ($listPenagihan->count() > 0)
+        <div class="card mb-4">
+            <h5 class="card-header">Catat pembayaran</h5>
+            <div class="card-body">
+                <form method="POST" action="{{ route('pembayaran-admin.store') }}" enctype="multipart/form-data" data-satu-kali>
+                    @csrf
+                    <div class="mb-3">
+                        <label class="form-label" for="penagihan_id">Tagihan</label>
+                        <select name="penagihan_id" id="penagihan_id" class="form-select">
+                            @foreach ($listPenagihan as $data)
+                                <option value="{{ $data->id }}" data-sisa="{{ (int) round(($data->totalTagihan ?? 0) - ($data->totalPembayaran ?? 0)) }}">
+                                    {{ $data->keterangan }} · {{ formatRupiah($data->totalTagihan) }}@if ($data->totalPembayaran != null) · sisa {{ formatRupiah(($data->totalTagihan ?? 0) - ($data->totalPembayaran ?? 0)) }}@endif
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-sm-7">
+                            <label class="form-label" for="jumlah_dibayar">Jumlah dibayar</label>
+                            <div class="input-group">
+                                <span class="input-group-text">Rp</span>
+                                <input type="number" class="form-control" id="jumlah_dibayar" name="jumlah_dibayar" placeholder="100000" min="1" required>
+                            </div>
+                            <button type="button" class="btn btn-link btn-sm px-0" data-isi-sisa>Isi sesuai sisa tagihan</button>
+                        </div>
+                        <div class="col-sm-5">
+                            <label class="form-label" for="tanggal_bayar">Tanggal bayar</label>
+                            <input type="date" class="form-control" id="tanggal_bayar" name="tanggal_bayar" value="{{ date('Y-m-d') }}" required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="metode_manual">Cara bayar</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <select class="form-select w-auto" id="metode_manual" name="metode" onchange="document.getElementById('bank_manual').classList.toggle('d-none', this.value !== 'transfer')">
+                                <option value="">Tidak dicatat</option>
+                                @foreach (\App\Models\Pembayaran::METODE as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
+                            </select>
+                            <select class="form-select w-auto d-none" id="bank_manual" name="bank_id" aria-label="Rekening tujuan">
+                                <option value="">Rekening tujuan</option>
+                                @foreach ($rekeningBank ?? [] as $rek)<option value="{{ $rek->id }}">{{ $rek->label() }}</option>@endforeach
+                            </select>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100"><i class="bx bx-check me-1"></i> Simpan pembayaran</button>
+                </form>
+            </div>
         </div>
-        <div class="card-body">
+    @endif
+
+    <div class="card mb-4">
+        <h5 class="card-header">Tagihan tahun {{ $tahunDipilih }}</h5>
+        @if ($penagihanTahunan->isEmpty())
+            <div class="card-body text-muted">Belum ada tagihan.</div>
+        @else
             <div class="table-responsive">
-                <table class="table table-sm table-bordered table-secondary">
-                    <caption class="ms-4">
-                        Detail Tagihan
-                    </caption>
-                    <thead>
-                        <tr align="center">
-                            <th>No</th>
-                            <th>Tanggal</th>
-                            <th>Nominal</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
+                <table class="table table-sm table-hover mb-0">
+                    <thead><tr><th>Tanggal</th><th class="text-end">Nominal</th><th class="text-end">Status</th></tr></thead>
                     <tbody>
-                        @foreach ($penagihanTahunan as $data)
+                        @foreach ($penagihanTahunan->sortByDesc('tanggal_tagihan') as $data)
+                            @php [$labelSt, $warnaSt] = $warnaStatus($data->status); @endphp
                             <tr>
-                                <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                <td align="center">
-                                    {{ $data->tanggal_tagihan }} <br>
-                                    <span class="text-muted">inv : {{ getInv($data->id) }}</span>
+                                <td>
+                                    <a href="{{ route('penagihan-show.index', $data->id) }}">{{ \Carbon\Carbon::parse($data->tanggal_tagihan)->translatedFormat('d M Y') }}</a>
+                                    <div class="small text-muted">inv {{ getInv($data->id) }}</div>
                                 </td>
-                                <td align="right">
-                                    {{
-                                     formatRupiah($data->laporan_kerja->flatMap->tagihan->sum('total_biaya')
-                                      + 
-                                     $data->penjualan->sum('total_biaya')) ?? '-' 
-                                    }}
-                                </td>
-                                <td align="center">
-                                    @if ($data->status === 'lunas')
-                                        <span class="badge bg-label-success">{{ $data->status ?? '-' }}</span>
-                                    @elseif($data->status === 'angsur')
-                                        <span class="badge bg-label-warning">{{ $data->status ?? '-' }}</span>
-                                    @else
-                                        <span class="badge bg-label-danger">{{ $data->status ?? '-' }}</span>
-                                    @endif
-                                </td>
+                                <td class="text-end text-nowrap">{{ formatRupiah($data->laporan_kerja->flatMap->tagihan->sum('total_biaya') + $data->penjualan->sum('total_biaya')) }}</td>
+                                <td class="text-end"><span class="badge bg-label-{{ $warnaSt }}">{{ $labelSt }}</span></td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
-        </div>
+        @endif
     </div>
 
-    {{-- Tabel Pembayaran Tahunan --}}
-    <div class="card mt-2">
-        <div class="card-header d-flex justifiy-content-between align-items-center">
-            <h5 class="mb-0">Tabel Pembayaran Customer Periode {{ $tahunDipilih }}</h5>
-        </div>
-        <div class="card-body">
+    <div class="card">
+        <h5 class="card-header">Pembayaran tahun {{ $tahunDipilih }}</h5>
+        @if ($pembayaranTahunan->isEmpty())
+            <div class="card-body text-muted">Belum ada pembayaran.</div>
+        @else
             <div class="table-responsive">
-                <table class="table table-sm table-bordered table-success">
-                    <caption class="ms-4">
-                        Detail Pembayaran
-                    </caption>
-                    <thead>
-                        <tr align="center">
-                            <th>No</th>
-                            <th>Tanggal</th>
-                            <th>Nominal</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
+                <table class="table table-sm table-hover mb-0">
+                    <thead><tr><th>Tanggal</th><th class="text-end">Nominal</th><th class="text-end">Status</th></tr></thead>
                     <tbody>
-                        @foreach ($pembayaranTahunan as $data)
+                        @foreach ($pembayaranTahunan->sortByDesc('tanggal_bayar') as $data)
+                            @php [$labelBayar, $warnaBayar] = $data->statusTampil(); @endphp
                             <tr>
-                                <td align="center"><i class="fab fa-angular fa-lg text-danger"></i> <strong>{{ $loop->iteration }}</strong></td>
-                                <td align="center">
-                                    <div class="d-flex align-items-center justifiy-content-between">
-                                        {{ $data->tanggal_bayar }} 
-                                        @if ($data->bukti_bayar != null)
-                                            <ul class="list-unstyled m-0 me-2 avatar-group d-flex align-items-center">
-                                                <li data-bs-toggle="tooltip" data-popup="tooltip-custom" data-bs-placement="top" class="avatar avatar-xs pull-up">
-                                                    <img src="{{ asset('storage/' . $data->bukti_bayar) }}" alt="Gambar" class="rounded-circle" style="cursor: pointer;" onclick="openImageModal('{{ asset('storage/' . $data->bukti_bayar) }}')">
-                                                </li>
-                                            </ul>
-                                        @endif
-                                    </div>
-                                    <span class="text-muted">inv : {{ getInv($data->penagihan_id) }}</span>
+                                <td>
+                                    {{ \Carbon\Carbon::parse($data->tanggal_bayar)->translatedFormat('d M Y') }}
+                                    @if ($data->bukti_bayar != null)
+                                        <a href="#" class="ms-1" onclick="openImageModal('{{ asset('storage/' . $data->bukti_bayar) }}'); return false;" title="Lihat bukti bayar"><i class="bx bx-image"></i></a>
+                                    @endif
+                                    <div class="small text-muted">inv {{ getInv($data->penagihan_id) }}</div>
                                 </td>
-                                <td align="right">
+                                <td class="text-end text-nowrap">
                                     {{ formatRupiah($data->jumlah_dibayar) }}
+                                    @if ($data->caraBayar())<div class="small text-muted">{{ $data->caraBayar() }}</div>@endif
                                 </td>
-                                <td align="center">{{ $data->status }}</td>
+                                <td class="text-end"><span class="badge bg-label-{{ $warnaBayar }}">{{ $labelBayar }}</span></td>
                             </tr>
                         @endforeach
                     </tbody>
                 </table>
             </div>
-        </div>
+        @endif
     </div>
   </div>
 </div>
@@ -447,7 +334,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="imageModalLabel">Bukti Bayar</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
             </div>
             <div class="modal-body">
                 <img id="modalImage" src="" alt="bukti bayar" class="img-fluid">
@@ -458,26 +345,33 @@
 @endsection
 
 @section('js')
-    {{-- Menambahkan event listener untuk mengirim form saat bulan atau tahun diubah --}}
     <script>
-        // Menambahkan event listener untuk mengirim form saat bulan atau tahun diubah
-        document.getElementById('bulan').addEventListener('change', function() {
+        // periode berubah = muat ulang (sama seperti sebelumnya)
+        document.getElementById('bulan').addEventListener('change', function () {
+            document.getElementById('penagihanForm').submit();
+        });
+        document.getElementById('tahun').addEventListener('change', function () {
             document.getElementById('penagihanForm').submit();
         });
 
-        document.getElementById('tahun').addEventListener('change', function() {
-            document.getElementById('penagihanForm').submit();
+        // isi jumlah sesuai sisa tagihan yang dipilih
+        document.querySelector('[data-isi-sisa]')?.addEventListener('click', function () {
+            const opsi = document.getElementById('penagihan_id').selectedOptions[0];
+            if (opsi) document.getElementById('jumlah_dibayar').value = opsi.dataset.sisa;
         });
-    </script>
 
-    {{-- gambar bukti bayar --}}
-    <script>
+        // cegah kirim dua kali
+        document.querySelectorAll('form[data-satu-kali]').forEach(function (form) {
+            form.addEventListener('submit', function () {
+                const b = form.querySelector('[type="submit"]');
+                if (b) { b.disabled = true; b.insertAdjacentHTML('afterbegin', '<span class="spinner-border spinner-border-sm me-1"></span>'); }
+            });
+        });
+
+        // gambar bukti bayar
         function openImageModal(imageSrc) {
-            // Set the src of the image inside the modal to the clicked image
             document.getElementById('modalImage').src = imageSrc;
-            // Show the modal
-            var imageModal = new bootstrap.Modal(document.getElementById('imageModal'));
-            imageModal.show();
+            new bootstrap.Modal(document.getElementById('imageModal')).show();
         }
     </script>
 @endsection

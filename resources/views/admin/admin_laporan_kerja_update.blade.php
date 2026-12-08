@@ -61,6 +61,9 @@
 
                   @if ($laporan->customer_name)
                     <p class="mb-0">Mitra: {{ $laporan->customer_name }}</p>
+                    @if ($laporan->isMitraLuar())
+                      <span class="badge bg-label-warning" title="Mitra tanpa akun Billing: tagihan langsung terbit saat Accept">Tidak terdaftar</span>
+                    @endif
                   @endif
                 </div>
               </div>
@@ -158,7 +161,38 @@
                     </select>
                   </div>
                 @endif
-                @if ($laporan->customer_id && $opsiTagihan)
+                @if ($laporan->isMitraLuar())
+                  {{-- mitra tidak terdaftar: koreksi nama/HP, markup khusus & jarak lokasi (tagihan terbit per laporan saat Accept) --}}
+                  <div class="border rounded p-2 mb-2 small" data-mitra-luar="{{ $laporan->id }}">
+                    <div class="fw-semibold mb-1"><i class="bx bx-user-pin me-1"></i>Mitra tidak terdaftar</div>
+                    <div class="row g-2">
+                      <div class="col-7">
+                        <input type="text" class="form-control form-control-sm" name="mitra_luar_nama" maxlength="100" value="{{ $laporan->mitraLuar->nama ?? '' }}" placeholder="Nama mitra" aria-label="Nama mitra tidak terdaftar">
+                      </div>
+                      <div class="col-5">
+                        <input type="text" class="form-control form-control-sm" name="mitra_luar_telepon" maxlength="30" value="{{ $laporan->mitraLuar->telepon ?? '' }}" placeholder="No. WhatsApp" aria-label="No. WhatsApp mitra">
+                      </div>
+                      @if ($opsiTagihan)
+                        <div class="col-6">
+                          <div class="input-group input-group-sm">
+                            <span class="input-group-text">Markup</span>
+                            <input type="number" class="form-control" name="markup_luar" step="0.01" min="0" max="1000" value="{{ rtrim(rtrim(number_format(\App\Services\MitraLuarTagihan::markupDefault(), 2, '.', ''), '0'), '.') }}" aria-label="Markup persen">
+                            <span class="input-group-text">%</span>
+                          </div>
+                        </div>
+                        <div class="col-6">
+                          <div class="input-group input-group-sm">
+                            <span class="input-group-text">Jarak</span>
+                            <input type="number" class="form-control" name="jarak_luar" step="0.1" min="0" max="1000" placeholder="0" aria-label="Jarak tempuh lokasi dalam km">
+                            <span class="input-group-text">km</span>
+                          </div>
+                        </div>
+                      @endif
+                    </div>
+                    <div class="text-muted mt-1">Tagihan langsung terbit setelah Setujui, lihat menu Mitra Tidak Terdaftar.</div>
+                  </div>
+                @endif
+                @if ($laporan->ditagihkan() && $opsiTagihan)
                   <div class="row mb-2">
                     <div class="col-6">
                       <div class="input-group mt-0">
@@ -214,13 +248,13 @@
 
                   {{-- Transport --}}
                   <div class="d-flex flex-column">
-                    @if ($laporan->customer_id && $laporan->hari_libur_nama)
+                    @if ($laporan->ditagihkan() && $laporan->hari_libur_nama)
                       {{-- tarif hari libur otomatis dari menu Hari Libur (tidak ada lagi centang LibNas) --}}
                       <span class="badge bg-label-danger mb-1" title="Tarif hari libur dipakai otomatis dari kalender Hari Libur"><i class="bx bx-calendar-star"></i> {{ $laporan->hari_libur_nama }}</span>
                     @endif
                     {{-- revisi C6: centang Mobil dihapus (diganti kendaraan per orang) --}}
                     @if ($opsiTagihan)
-                    @if (!$laporan->customer_id)
+                    @if (! $laporan->ditagihkan())
                       {{-- non-mitra: penanda kegiatan di luar area (filter "Kegiatan Keluar" di Riwayat Laporan membaca baris Biaya Transport) --}}
                       <div class="d-flex gap-1 mb-1">
                         <input type="checkbox" name="transport"> <span>Transport</span>
@@ -258,7 +292,7 @@
                       {{-- C5: label baru, nilai tombol tetap (selesai / reject) --}}
                       <button type="submit" name="status" value="selesai" class="btn badge bg-label-success" title="Accept">Setujui</button>
                       <button type="button" class="btn badge bg-label-danger" data-bs-toggle="collapse" data-bs-target="#revisi-{{ $laporan->id }}" aria-expanded="false" title="Reject">Minta revisi</button>
-                      @if ($opsiTagihan && $laporan->customer_id)
+                      @if ($opsiTagihan && $laporan->ditagihkan())
                       <button type="button" class="btn badge bg-label-info" data-pratinjau-tagihan="{{ route('laporan-admin.pratinjau', $laporan->id) }}" title="Lihat rincian tagihan sebelum Accept">
                         <i class="bx bx-calculator me-1"></i>Tagihan
                       </button>

@@ -7,7 +7,7 @@
     </div>
 @endif
 @if ($c->catatan_admin)<div class="small text-muted">Admin: {{ $c->catatan_admin }}</div>@endif
-<form method="POST" action="{{ route('kpi.catatan.putuskan', $c->id) }}" class="d-flex flex-wrap gap-1 mt-1 align-items-center">
+<form method="POST" action="{{ route(($rpc ?? 'kpi.catatan') . '.putuskan', $c->id) }}" class="d-flex flex-wrap gap-1 mt-1 align-items-center">
     @csrf
     <input type="text" name="catatan" class="form-control form-control-sm" style="max-width: 220px" maxlength="500"
         placeholder="{{ $c->status === 'diajukan' ? 'catatan (wajib bila tolak)' : 'alasan' }}">

@@ -136,7 +136,9 @@
                                 {!! $c->badge() !!}
                             </div>
                             <div class="small text-muted">{{ $c->keterangan }}</div>
-                            @if (punyaIzin('gaji', 'work_order'))
+                            @if (\App\Services\DivisiMagang::adalahAnggota($c->user_id))
+                                <div class="small text-info"><i class="bx bx-info-circle"></i> Anggota divisi magang: pengecualian diputus admin magang. Kasus ini untuk evaluasi divisi magang.</div>
+                            @elseif (punyaIzin('gaji', 'work_order'))
                                 @include('admin.kpi.partials.catatan_putus', ['c' => $c])
                             @endif
                         </div>

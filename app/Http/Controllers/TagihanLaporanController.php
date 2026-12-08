@@ -91,11 +91,15 @@ class TagihanLaporanController extends Controller
 
     private function terkunci(LaporanKerja $laporan): ?string
     {
-        if (! $laporan->customer_id) {
+        if (! $laporan->ditagihkan()) {
             return 'Laporan ini bukan pekerjaan mitra, jadi tidak punya tagihan.';
         }
         if ($laporan->status !== 'selesai') {
             return 'Tagihan baru bisa diubah setelah laporan di-approve.';
+        }
+        if ($laporan->penagihan_id && $laporan->isMitraLuar()
+            && ! \App\Models\Pembayaran::where('penagihan_id', $laporan->penagihan_id)->where('status', '!=', 'cancel')->exists()) {
+            return null; // mitra tidak terdaftar: tagihan per laporan boleh dirapikan selama belum ada pembayaran
         }
         if ($laporan->penagihan_id) {
             return 'Laporan sudah masuk penagihan. Hapus penagihannya dulu jika tagihan perlu diubah.';

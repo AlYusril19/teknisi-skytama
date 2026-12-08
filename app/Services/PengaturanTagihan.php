@@ -28,6 +28,15 @@ class PengaturanTagihan
         // markup tenaga kerja (persen), bisa ditimpa per mitra di halaman Biaya
         'markup_persen' => '0',
 
+        // mitra tidak terdaftar: markup default (kosong = ikut markup_persen) & transport cadangan
+        // (dipakai bila komponen gaji tidak punya transport harian; rumus lama memakainya sebagai Biaya Transport)
+        'mitra_luar_markup_persen' => null,
+        'mitra_luar_transport' => '0',
+        // kop invoice yang dikirim ke mitra tidak terdaftar
+        'invoice_nama_usaha' => 'Skytama',
+        'invoice_kontak' => null,
+        'invoice_logo' => null, // path di disk public; kosong = logo bawaan (public/img/logo.svg)
+
         // tingkat lembur hari kerja & hari libur: [{mulai_jam, pengali}]
         'lembur_tingkat' => '[{"mulai_jam":1,"pengali":1.5},{"mulai_jam":2,"pengali":2}]',
         'libur_tingkat' => '[{"mulai_jam":1,"pengali":2}]',
@@ -123,6 +132,17 @@ class PengaturanTagihan
         $mulai = self::get('tagihan_baru_mulai');
 
         return ! $mulai || now()->toDateString() >= $mulai;
+    }
+
+    /** Logo perusahaan untuk invoice: unggahan admin, atau logo bawaan web (sama dengan logo E-Gudang/E-Report). */
+    public static function logoUrl(): string
+    {
+        $path = self::get('invoice_logo');
+        if ($path && \Illuminate\Support\Facades\Storage::disk('public')->exists($path)) {
+            return asset('storage/' . $path) . '?v=' . \Illuminate\Support\Facades\Storage::disk('public')->lastModified($path);
+        }
+
+        return asset('img/logo.svg');
     }
 
     public static function simpan(array $data, $userId = null): void

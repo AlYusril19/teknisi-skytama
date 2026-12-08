@@ -51,6 +51,9 @@ Route::get('/', [LoginController::class, 'loginForm'])->name('index');
 Route::get('/login', [LoginController::class, 'loginForm'])->name('login');
 Route::post('/login', [LoginController::class, 'login']);
 Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+// invoice mitra tidak terdaftar: dibuka mitra tanpa login lewat tautan bertanda tangan (dikirim admin via WhatsApp)
+Route::get('/invoice/{penagihan}', [\App\Http\Controllers\MitraLuarController::class, 'invoice'])->whereNumber('penagihan')
+    ->name('invoice-mitra-luar')->middleware(['signed:relative', 'throttle:60,1']);
 
 // role didaftarkan di kernel dan middleware
 
@@ -94,6 +97,7 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::get('/jadwal-saya', [\App\Http\Controllers\JadwalSayaController::class, 'index'])->name('jadwal-saya.index');
     Route::post('/jadwal-saya/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya.ajukan');
     Route::post('/jadwal-saya/pengajuan/{pengajuan}/batal', [\App\Http\Controllers\JadwalSayaController::class, 'batal'])->name('jadwal-saya.batal');
+    Route::post('/jadwal-saya/pengajuan/{pengajuan}/bukti', [\App\Http\Controllers\JadwalSayaController::class, 'unggahBukti'])->name('jadwal-saya.bukti');
     // reimburse BBM yang diajukan sendiri (kendaraan kantor / mandiri), tanpa harus lewat laporan kerja
     Route::get('/reimburse-saya', [\App\Http\Controllers\ReimburseSayaController::class, 'index'])->name('reimburse-saya.index');
     Route::post('/reimburse-saya', [\App\Http\Controllers\ReimburseSayaController::class, 'store'])->name('reimburse-saya.store');
@@ -119,6 +123,17 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::resource('/biaya-admin', BiayaController::class)->middleware('izin:biaya');
     Route::resource('/penagihan-admin', PenagihanController::class)->middleware('izin:penagihan');
     Route::resource('/pembayaran-admin', PembayaranController::class)->middleware('izin:pembayaran');
+    // mitra tidak terdaftar: tagihan per laporan (terbit saat Accept) + pembayaran dicatat admin
+    Route::middleware('izin:penagihan')->prefix('mitra-tidak-terdaftar')->name('mitra-luar.')->controller(\App\Http\Controllers\MitraLuarController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/tagihan/{penagihan}', 'show')->whereNumber('penagihan')->name('show');
+        Route::post('/tagihan/{penagihan}/bayar', 'bayar')->whereNumber('penagihan')->name('bayar');
+        Route::delete('/tagihan/{penagihan}', 'hapus')->whereNumber('penagihan')->name('hapus');
+        Route::post('/pembayaran/{pembayaran}/batal', 'batalBayar')->whereNumber('pembayaran')->name('batal-bayar');
+        Route::post('/laporan/{laporan}/terbitkan', 'terbitkan')->whereNumber('laporan')->name('terbitkan');
+        Route::put('/mitra/{mitraLuar}', 'ubahMitra')->whereNumber('mitraLuar')->name('ubah-mitra');
+    });
+    Route::resource('/rekening-bank', \App\Http\Controllers\RekeningBankController::class)->only(['index', 'store', 'update', 'destroy'])->middleware('izin:rekening_bank');
     Route::get('/reimburse-admin', [ReimburseController::class, 'index'])->name('reimburse-admin.index')->middleware('izin:reimburse');
     Route::put('/reimburse-admin/{reimburse}', [ReimburseController::class, 'update'])->name('reimburse-admin.update')->middleware('izin:reimburse');
     Route::get('/tagihan-show/{id}', [PembayaranController::class, 'indexShow'])->name('penagihan-show.index')->middleware('izin:pembayaran,penagihan');
@@ -129,10 +144,38 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::get('/jadwal-saya-admin', [\App\Http\Controllers\JadwalSayaController::class, 'index'])->name('jadwal-saya-admin.index');
     Route::post('/jadwal-saya-admin/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya-admin.ajukan');
     Route::post('/jadwal-saya-admin/pengajuan/{pengajuan}/batal', [\App\Http\Controllers\JadwalSayaController::class, 'batal'])->name('jadwal-saya-admin.batal');
+    Route::post('/jadwal-saya-admin/pengajuan/{pengajuan}/bukti', [\App\Http\Controllers\JadwalSayaController::class, 'unggahBukti'])->name('jadwal-saya-admin.bukti');
 
     // catatan disiplin & garansi KPI teknisi: pemegang izin gaji (KPI) atau work order
     Route::get('/kpi-catatan', [\App\Http\Controllers\KpiCatatanController::class, 'index'])->name('kpi.catatan')->middleware('izin:gaji,work_order');
     Route::post('/kpi-catatan/{catatan}/putuskan', [\App\Http\Controllers\KpiCatatanController::class, 'putuskan'])->name('kpi.catatan.putuskan')->middleware('izin:gaji,work_order');
+
+    // Divisi Magang: jadwal, cuti, KPI & catatan disiplin anak magang dikelola admin magang (terpisah dari manajemen Skytama)
+    Route::get('/divisi-magang', [\App\Http\Controllers\DivisiMagangController::class, 'index'])->name('divisi-magang.index')->middleware('izin:magang.divisi');
+    Route::post('/divisi-magang/ajukan', [\App\Http\Controllers\DivisiMagangController::class, 'ajukan'])->name('divisi-magang.ajukan')->middleware('izin:magang.divisi');
+    // admin Skytama: setujui admin magang + evaluasi kasus garansi divisi magang
+    Route::get('/divisi-magang-evaluasi', [\App\Http\Controllers\DivisiMagangController::class, 'evaluasi'])->name('divisi-magang.evaluasi')->middleware('izin:magang.setujui');
+    Route::post('/divisi-magang-pengelola/{pengelola}/putuskan', [\App\Http\Controllers\DivisiMagangController::class, 'putuskan'])->name('divisi-magang.putuskan')->middleware('izin:magang.setujui');
+    Route::middleware(['izin:magang.divisi', 'pengelola.magang'])->prefix('magang')->group(function () {
+        Route::get('/jadwal', [\App\Http\Controllers\JadwalKerjaController::class, 'index'])->name('magang-jadwal.index');
+        Route::post('/jadwal/{user}/pola', [\App\Http\Controllers\JadwalKerjaController::class, 'pola'])->name('magang-jadwal.pola');
+        Route::post('/jadwal-tanggal', [\App\Http\Controllers\JadwalKerjaController::class, 'simpanTanggal'])->name('magang-jadwal.tanggal.store');
+        Route::delete('/jadwal-tanggal/{jadwalTanggal}', [\App\Http\Controllers\JadwalKerjaController::class, 'hapusTanggal'])->name('magang-jadwal.tanggal.destroy');
+        Route::post('/jadwal/hari', [\App\Http\Controllers\JadwalKerjaController::class, 'hari'])->name('magang-jadwal.hari');
+        Route::post('/jadwal/pilih', [\App\Http\Controllers\JadwalKerjaController::class, 'pilih'])->name('magang-jadwal.pilih');
+        Route::post('/jadwal/batch', [\App\Http\Controllers\JadwalKerjaController::class, 'batch'])->name('magang-jadwal.batch');
+        Route::get('/jadwal/ekspor', [\App\Http\Controllers\JadwalKerjaController::class, 'ekspor'])->name('magang-jadwal.ekspor');
+        Route::post('/jadwal/impor', [\App\Http\Controllers\JadwalKerjaController::class, 'impor'])->name('magang-jadwal.impor');
+        Route::post('/jadwal/pengajuan/{pengajuan}/setujui', [\App\Http\Controllers\JadwalKerjaController::class, 'setujuiPengajuan'])->name('magang-jadwal.pengajuan.setujui');
+        Route::post('/jadwal/pengajuan/{pengajuan}/tolak', [\App\Http\Controllers\JadwalKerjaController::class, 'tolakPengajuan'])->name('magang-jadwal.pengajuan.tolak');
+        Route::get('/kpi', [KpiController::class, 'index'])->name('magang-kpi.index');
+        Route::post('/kpi/hitung', [KpiController::class, 'hitung'])->name('magang-kpi.hitung');
+        Route::get('/kpi/{kpi}', [KpiController::class, 'show'])->name('magang-kpi.show');
+        Route::post('/kpi/{kpi}/kunci', [KpiController::class, 'kunci'])->name('magang-kpi.kunci');
+        Route::post('/kpi-nilai/{nilai}/koreksi', [KpiController::class, 'koreksi'])->name('magang-kpi.koreksi');
+        Route::get('/catatan', [\App\Http\Controllers\KpiCatatanController::class, 'index'])->name('magang-kpi.catatan');
+        Route::post('/catatan/{catatan}/putuskan', [\App\Http\Controllers\KpiCatatanController::class, 'putuskan'])->name('magang-kpi.catatan.putuskan');
+    });
 
     Route::middleware('izin:gaji')->group(function () {
         Route::resource('/item-gaji', ItemGajiController::class);
@@ -170,6 +213,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/jadwal-kerja/impor', [\App\Http\Controllers\JadwalKerjaController::class, 'impor'])->name('jadwal-kerja.impor');
         Route::post('/jadwal-kerja/pengajuan/{pengajuan}/setujui', [\App\Http\Controllers\JadwalKerjaController::class, 'setujuiPengajuan'])->name('jadwal-kerja.pengajuan.setujui');
         Route::post('/jadwal-kerja/pengajuan/{pengajuan}/tolak', [\App\Http\Controllers\JadwalKerjaController::class, 'tolakPengajuan'])->name('jadwal-kerja.pengajuan.tolak');
+        Route::post('/jadwal-kerja/pengajuan/batas-bukti', [\App\Http\Controllers\JadwalKerjaController::class, 'batasBukti'])->name('jadwal-kerja.pengajuan.batas-bukti');
     });
 
     Route::get('/pengaturan-tagihan', [PengaturanTagihanController::class, 'index'])->name('pengaturan-tagihan.index')->middleware('izin:pengaturan_tagihan');
