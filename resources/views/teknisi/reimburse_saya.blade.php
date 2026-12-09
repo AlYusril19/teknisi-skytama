@@ -19,6 +19,14 @@
     </button>
 </div>
 
+@if (\App\Models\RekeningUser::perluDiisi((int) session('user_id')))
+    <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+        <i class="bx bx-credit-card"></i>
+        <span class="flex-grow-1">Reimburse Anda sudah disetujui, tapi rekening pencairan belum diisi.</span>
+        <a href="{{ route('teknisi.create') }}?menu=rekening" class="btn btn-sm btn-warning">Isi rekening</a>
+    </div>
+@endif
+
 <div class="collapse {{ $bukaForm ? 'show' : '' }}" id="formAjukan">
     <div class="card mb-4">
         <h5 class="card-header">Pengajuan baru</h5>

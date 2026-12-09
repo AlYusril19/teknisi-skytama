@@ -20,6 +20,17 @@
             <i class="icon-base bx bx-lock-alt icon-sm me-1"></i> Security
         </a>
     </li>
+    @if (in_array($routePrefix, ['teknisi', 'admin'], true))
+        {{-- rekening pencairan reimburse (integrasi finance); "New" untuk teknisi yang belum mengisi --}}
+        <li class="nav-item">
+            <a class="nav-link {{ \Route::is($routePrefix.'.create') && request('menu') === 'rekening' ? 'active' : '' }}" href="{{ route($routePrefix.'.create') }}?menu=rekening">
+                <i class="icon-base bx bx-credit-card icon-sm me-1"></i> Rekening
+                @if ($routePrefix === 'teknisi' && ! \App\Models\RekeningUser::where('user_id', (int) session('user_id'))->exists())
+                    <span class="badge bg-primary ms-2">New</span>
+                @endif
+            </a>
+        </li>
+    @endif
 </ul>
 @if (! empty($user['mirror']))
     <div class="alert alert-warning py-2 small">

@@ -224,6 +224,10 @@ class TeknisiBerandaController extends Controller
             case 'security':
                 $view = "edit_profile_security";
                 break;
+
+            case 'rekening': // rekening pencairan reimburse (integrasi finance)
+                $view = "edit_profile_rekening";
+                break;
             
             default:
                 $view = "edit_profile";

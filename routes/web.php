@@ -306,6 +306,8 @@ Route::middleware(['auth.api'])->group(function () {
 
     // ganti foto profil (semua portal): dikompres di server lalu diteruskan ke Gudang (batas Gudang 2 MB)
     Route::post('/profil/foto', [\App\Http\Controllers\FotoProfilController::class, 'update'])->name('profil.foto')->middleware('throttle:10,1');
+    // rekening penerima pencairan reimburse (portal teknisi & admin; dicek di controller)
+    Route::put('/profil/rekening', [\App\Http\Controllers\RekeningUserController::class, 'simpan'])->name('profil.rekening')->middleware('throttle:10,1');
 
     // komentar work order: tim teknisi WO atau admin berizin work order (dicek di controller)
     Route::get('/chat-wo/{workOrder}/fetch', [\App\Http\Controllers\ChatWorkOrderController::class, 'fetch'])->whereNumber('workOrder')->name('chat-wo.fetch');

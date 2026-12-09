@@ -323,7 +323,14 @@ Setiap tahap: satu commit, tes otomatis + manual, aman untuk data production, ca
    - audit log: `pembayaran.catat_manual`, `pembayaran.kirim_mitra`, `pembayaran.konfirmasi`, `pembayaran.batal`,
      `pembayaran.batal_mitra`, `mitra_luar.batal_bayar`.
    - Catatan: menghapus penagihan yang hanya punya pembayaran batal masih ikut menghapus baris itu (FK `cascade` di database).
-3. **Rekening teknisi:** tabel `rekening_user` terenkripsi, tab Rekening di profil, notifikasi perubahan.
+3. ✅ **Rekening teknisi** (selesai, Beta-Version-1.9.9.16). Tabel `rekening_user` (nomor terenkripsi `TeksTerenkripsi`,
+   disembunyikan dari JSON), model `App\Models\RekeningUser` (`label()` tersamar, `baruDiubah()` untuk peringatan pencairan),
+   tab **Rekening** di profil portal teknisi & admin (`PUT /profil/rekening`, mitra ditolak), tanda "New" untuk teknisi yang belum mengisi.
+   - Audit log `rekening_user.isi` / `rekening_user.ubah` dengan nomor tersamar (nilai lama → baru).
+   - Pemilik akun diberi tahu setiap kali rekening disimpan / diubah (Telegram, atau pusat notifikasi bila belum ada ID Telegram).
+   - Pengingat: banner di tab Rekening & halaman Reimburse bila ada reimburse disetujui bulan ini tapi rekening kosong,
+     plus `php artisan finance:ingat-rekening [--coba]` terjadwal tiap tanggal 25 jam 08:00.
+   - Admin melihat nomor lengkap saat pencairan menyusul di tahap 4.
 4. **Pencairan reimburse akhir bulan:** tabel pencairan, draf per teknisi, tandai dicairkan / batal, notifikasi teknisi,
    tombol "sudah dibayar sebelumnya".
 5. **API finance v1:** token integrasi, endpoint baca, parameter tanggal & kursor, ringkasan, dokumentasi untuk tim finance.
