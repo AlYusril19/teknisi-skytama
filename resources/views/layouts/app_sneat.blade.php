@@ -271,6 +271,8 @@
 
             <div class="container-xxl flex-grow-1 container-p-y">
               @include('layouts.partials.alerts')
+              {{-- ajakan mengaktifkan lokasi (dipakai saat mulai / selesai work order) --}}
+              @include('layouts.partials.izin_lokasi')
 
               @yield('content')
             </div>
