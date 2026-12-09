@@ -1,0 +1,107 @@
+/* Pesan pribadi: popup (pojok kanan bawah) & halaman /pesan */
+.pesan-fab {
+  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 1040; /* di bawah modal bootstrap (1050+) */
+  width: 52px; height: 52px; border-radius: 50%; border: 0;
+  background: #696cff; color: #fff; box-shadow: 0 4px 14px rgba(105, 108, 255, .45);
+  display: flex; align-items: center; justify-content: center; font-size: 1.6rem;
+}
+.pesan-fab:hover { background: #5f61e6; }
+.pesan-fab .badge { position: absolute; top: -4px; right: -4px; min-width: 20px; font-size: .7rem; }
+.pesan-popup {
+  position: fixed; right: 1.25rem; bottom: 5.25rem; z-index: 1080; /* di atas navbar (1075), di bawah menu samping HP (1100) */
+  width: 370px; height: min(560px, calc(100vh - 7rem));
+  background: #fff; border-radius: .6rem; box-shadow: 0 8px 32px rgba(67, 89, 113, .28);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.pesan-popup[hidden] { display: none; }
+@media (max-width: 575.98px) {
+  .pesan-popup { right: 0; bottom: 0; width: 100vw; height: 100dvh; border-radius: 0; }
+  .pesan-fab { right: 1rem; bottom: 1rem; }
+  .pesan-popup:not([hidden]) ~ .pesan-fab { display: none; }
+}
+
+.pesan-app { display: flex; height: 100%; min-height: 0; background: #fff; }
+.pesan-app .pesan-daftar, .pesan-app .pesan-thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.pesan-app[data-mode="popup"] .pesan-daftar, .pesan-app[data-mode="popup"] .pesan-thread { flex: 1 1 auto; }
+.pesan-app[data-mode="popup"][data-view="thread"] .pesan-daftar,
+.pesan-app[data-mode="popup"][data-view="daftar"] .pesan-thread { display: none; }
+.pesan-app[data-mode="page"] { height: calc(100vh - 12rem); min-height: 460px; border-radius: .5rem; box-shadow: 0 2px 6px rgba(67, 89, 113, .12); overflow: hidden; }
+.pesan-app[data-mode="page"] .pesan-daftar { width: 330px; flex: 0 0 330px; border-right: 1px solid #eceef1; }
+.pesan-app[data-mode="page"] .pesan-thread { flex: 1 1 auto; }
+@media (max-width: 767.98px) {
+  .pesan-app[data-mode="page"] { height: calc(100dvh - 9rem); }
+  .pesan-app[data-mode="page"] .pesan-daftar { width: 100%; flex: 1 1 auto; border-right: 0; }
+  .pesan-app[data-mode="page"][data-view="thread"] .pesan-daftar,
+  .pesan-app[data-mode="page"][data-view="daftar"] .pesan-thread { display: none; }
+}
+
+.pesan-head { display: flex; align-items: center; gap: .5rem; padding: .65rem .8rem; border-bottom: 1px solid #eceef1; flex-shrink: 0; min-height: 56px; }
+.pesan-head h6 { margin: 0; }
+.pesan-head .pesan-nama { font-weight: 600; line-height: 1.2; }
+.pesan-head small { display: block; line-height: 1.1; }
+.pesan-cari { padding: .5rem .8rem; border-bottom: 1px solid #eceef1; flex-shrink: 0; }
+.pesan-list { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+.pesan-item { display: flex; gap: .65rem; align-items: center; width: 100%; padding: .6rem .8rem; border: 0; background: none; text-align: left; border-bottom: 1px solid #f4f5f7; }
+.pesan-item:hover, .pesan-item.aktif { background: #f5f5ff; }
+.pesan-item .min-w-0 { min-width: 0; flex: 1 1 auto; }
+.pesan-item .pesan-prev { color: #8592a3; font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pesan-item.belum .pesan-prev { color: #566a7f; font-weight: 600; }
+.pesan-item .pesan-waktu { font-size: .72rem; color: #a1acb8; }
+.pesan-kosong { text-align: center; color: #a1acb8; padding: 2rem 1rem; font-size: .9rem; }
+
+.pesan-ava { width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: .85rem; }
+
+.pesan-body { flex: 1 1 auto; overflow-y: auto; min-height: 0; padding: .75rem; background: #f5f5f9; position: relative; }
+.pesan-tanggal { text-align: center; margin: .6rem 0; }
+.pesan-tanggal span { background: #e7e7ff; color: #696cff; font-size: .72rem; padding: .15rem .6rem; border-radius: 1rem; }
+.pesan-row { display: flex; margin-bottom: .35rem; }
+.pesan-row.saya { justify-content: flex-end; }
+.pesan-bubble { max-width: 78%; padding: .4rem .6rem .3rem; border-radius: .75rem; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); position: relative; word-wrap: break-word; overflow-wrap: anywhere; }
+.pesan-row.saya .pesan-bubble { background: #e7e7ff; }
+.pesan-row.gagal .pesan-bubble { opacity: .6; outline: 1px dashed #ff3e1d; }
+.pesan-bubble .pesan-teks { white-space: pre-wrap; font-size: .9rem; color: #384551; }
+.pesan-bubble .pesan-meta { font-size: .68rem; color: #a1acb8; text-align: right; margin-top: .1rem; display: flex; justify-content: flex-end; gap: .25rem; align-items: center; }
+.pesan-bubble .pesan-meta .bx { font-size: .95rem; }
+.pesan-bubble .pesan-meta .dibaca { color: #03c3ec; }
+.pesan-bubble .pesan-foto { display: block; max-width: 240px; width: 100%; max-height: 300px; object-fit: cover; border-radius: .5rem; cursor: zoom-in; background: #eee; min-height: 80px; }
+.pesan-bubble .pesan-kutip { border-left: 3px solid #696cff; background: rgba(105, 108, 255, .08); border-radius: .35rem; padding: .2rem .45rem; font-size: .78rem; color: #697a8d; margin-bottom: .3rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pesan-bubble .pesan-laporan { display: inline-flex; align-items: center; gap: .25rem; font-size: .75rem; margin-bottom: .25rem; }
+.pesan-bubble .pesan-balas { position: absolute; top: 50%; transform: translateY(-50%); border: 0; background: #fff; border-radius: 50%; width: 26px; height: 26px; display: none; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); color: #697a8d; }
+.pesan-row:not(.saya) .pesan-balas { right: -32px; }
+.pesan-row.saya .pesan-balas { left: -32px; }
+.pesan-row:hover .pesan-balas, .pesan-row:focus-within .pesan-balas { display: inline-flex; }
+@media (hover: none) { .pesan-bubble .pesan-balas { display: inline-flex; opacity: .75; } }
+.pesan-row.sorot .pesan-bubble { animation: pesanSorot 1.4s ease; }
+@keyframes pesanSorot { 0%, 60% { box-shadow: 0 0 0 3px rgba(105, 108, 255, .5); } }
+
+.pesan-audio { display: flex; align-items: center; gap: .5rem; min-width: 200px; }
+.pesan-audio button { border: 0; background: #696cff; color: #fff; border-radius: 50%; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 1.2rem; }
+.pesan-audio .jalur { flex: 1 1 auto; height: 4px; background: #d9dee3; border-radius: 2px; position: relative; cursor: pointer; }
+.pesan-audio .jalur i { position: absolute; left: 0; top: 0; bottom: 0; background: #696cff; border-radius: 2px; width: 0; }
+.pesan-audio .durasi { font-size: .72rem; color: #8592a3; min-width: 34px; }
+
+.pesan-kaki { border-top: 1px solid #eceef1; padding: .5rem; flex-shrink: 0; background: #fff; }
+.pesan-bar { display: flex; align-items: center; gap: .5rem; background: #f5f5f9; border-radius: .5rem; padding: .35rem .5rem; margin-bottom: .4rem; font-size: .8rem; }
+.pesan-bar .min-w-0 { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pesan-bar img { width: 48px; height: 48px; object-fit: cover; border-radius: .35rem; }
+.pesan-form { display: flex; align-items: flex-end; gap: .35rem; margin: 0; }
+.pesan-form textarea { resize: none; max-height: 120px; min-height: 38px; border-radius: 1.2rem; padding: .45rem .8rem; font-size: .9rem; }
+.pesan-form .btn-icon { width: 38px; height: 38px; flex-shrink: 0; border-radius: 50%; }
+.pesan-rekam { display: flex; align-items: center; gap: .6rem; padding: .25rem .25rem; }
+.pesan-rekam .titik { width: 10px; height: 10px; border-radius: 50%; background: #ff3e1d; animation: pesanKedip 1s infinite; }
+@keyframes pesanKedip { 50% { opacity: .2; } }
+.pesan-lebih { text-align: center; margin-bottom: .5rem; }
+
+.pesan-lightbox { position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, .85); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+.pesan-lightbox img { max-width: 95vw; max-height: 92vh; border-radius: .25rem; }
+
+/* pilihan terbuka / private di modal komentar laporan (admin) */
+.chat-privat-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; width: 100%; font-size: .8rem; margin-bottom: .35rem; }
+.chat-privat-bar select { max-width: 220px; }
+
+/* status online */
+.pesan-ava-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+.pesan-online { position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-radius: 50%; background: #71dd37; border: 2px solid #fff; }
+
+/* pesan ditandai penting (dikabari juga lewat Telegram) */
+.pesan-bubble .pesan-penting { display: inline-flex; align-items: center; gap: .2rem; font-size: .72rem; font-weight: 600; color: #ffab00; margin-bottom: .2rem; }

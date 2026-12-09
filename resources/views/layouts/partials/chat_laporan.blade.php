@@ -42,6 +42,17 @@
           <button type="button" class="btn-close btn-sm" id="chatLaporanReplyCancel" aria-label="Batal membalas"></button>
         </div>
 
+        {{-- admin: komentar terbuka (semua peserta) atau private (pesan pribadi ke satu orang, terkait laporan ini) --}}
+        <div class="chat-privat-bar d-none" id="chatLaporanPrivat">
+          <span class="text-muted">Kirim sebagai:</span>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Jenis komentar">
+            <input type="radio" class="btn-check" name="chatLaporanMode" id="chatModeTerbuka" value="terbuka" checked>
+            <label class="btn btn-outline-primary" for="chatModeTerbuka"><i class="bx bx-group me-1"></i>Terbuka</label>
+            <input type="radio" class="btn-check" name="chatLaporanMode" id="chatModePrivat" value="privat">
+            <label class="btn btn-outline-primary" for="chatModePrivat"><i class="bx bx-lock-alt me-1"></i>Private</label>
+          </div>
+          <select class="form-select form-select-sm d-none" id="chatLaporanPenerima" aria-label="Penerima komentar private"></select>
+        </div>
         <form class="w-100 d-flex align-items-end gap-2 m-0 position-relative" id="chatLaporanForm" autocomplete="off">
           <div class="chat-mention-box d-none" id="chatLaporanMention" role="listbox"></div>
           <button type="button" class="btn btn-icon btn-label-secondary rounded-circle flex-shrink-0 chat-send" id="chatLaporanMentionBtn" title="Sebut user (@)">
@@ -63,6 +74,7 @@
     baseUrl: @json(rtrim(url('/'), '/')),
     csrf: @json(csrf_token()),
     idleTimeout: @json((int) config('session.idle_timeout', 10)),
+    portal: @json(\App\Services\HakAkses::portal(session('user_role'))),
   });
 </script>
 <script src="{{ asset('js/sesi-idle.js') }}?v={{ filemtime(public_path('js/sesi-idle.js')) }}"></script>

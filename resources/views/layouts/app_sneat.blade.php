@@ -150,6 +150,15 @@
                 <div data-i18n="Analytics">Dashboard</div>
               </a>
             </li>
+            @if (\App\Services\PesanPribadi::bolehPakai())
+            <li class="menu-item {{ \Route::is('pesan.*') ? 'active' : '' }}">
+              <a href="{{ route('pesan.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-chat"></i>
+                <div>Pesan</div>
+                <span class="badge rounded-pill bg-danger ms-auto d-none" data-pesan-badge>0</span>
+              </a>
+            </li>
+            @endif
 
             @php
               // tugas saya yang berjalan + WO yang belum diambil siapa pun; aman jika tabel work order belum dimigrasi
@@ -354,6 +363,7 @@
     @include('assets.js.main_js')
 
     @include('layouts.partials.chat_laporan')
+    @include('layouts.partials.pesan_popup')
 
     @yield('js')
   </body>

@@ -36,6 +36,74 @@
 
   let modalEl, modal, listEl, bodyEl, inputEl, sendBtn, titleEl, subtitleEl, newBtn, lihatBtn;
   let replyBar, replyName, replyText, mentionBox, mentionBtn;
+  let privatBar, privatSelect, modePrivat = false;
+
+  // ---- komentar private (admin): dikirim sebagai pesan pribadi terkait laporan, tidak tampil di diskusi terbuka ----
+  function privatTersedia() {
+    return cfg.portal === 'admin' && window.Pesan && state.jenis === 'laporan' && state.participants.length > 0;
+  }
+
+  function aturPrivat() {
+    if (!privatBar) return;
+    const ada = privatTersedia();
+    privatBar.classList.toggle('d-none', !ada);
+    if (!ada) modePrivat = false;
+    privatSelect.classList.toggle('d-none', !modePrivat);
+    document.getElementById(modePrivat ? 'chatModePrivat' : 'chatModeTerbuka').checked = true;
+    modalEl.classList.toggle('chat-mode-privat', modePrivat);
+    if (mentionBtn) mentionBtn.classList.toggle('d-none', modePrivat);
+    if (inputEl && JENIS[state.jenis].mention) {
+      const nama = privatSelect.selectedOptions[0] ? privatSelect.selectedOptions[0].dataset.nama : '';
+      inputEl.placeholder = modePrivat ? 'Pesan private untuk ' + nama + ' (hanya dia yang melihat)...' : 'Tulis komentar... ketik @ untuk menyebut user';
+    }
+  }
+
+  function isiPenerimaPrivat() {
+    if (!privatSelect) return;
+    const pilihan = privatSelect.value;
+    privatSelect.textContent = '';
+    state.participants.forEach(p => {
+      const o = document.createElement('option');
+      o.value = p.id; o.textContent = p.name + (p.label ? ' · ' + p.label : ''); o.dataset.nama = p.name;
+      privatSelect.appendChild(o);
+    });
+    if (pilihan && privatSelect.querySelector('option[value="' + pilihan + '"]')) privatSelect.value = pilihan;
+    aturPrivat();
+  }
+
+  function catatanPrivat(teks, nama, gagal, penerimaId) {
+    const n = el('div', 'text-center small my-2 ' + (gagal ? 'text-danger' : 'text-muted'));
+    n.appendChild(el('i', 'bx ' + (gagal ? 'bx-error-circle' : 'bx-lock-alt') + ' me-1'));
+    n.appendChild(document.createTextNode(gagal ? teks : 'Terkirim private ke ' + nama + ': "' + teks.slice(0, 80) + (teks.length > 80 ? '…' : '') + '" · '));
+    if (!gagal) {
+      const a = el('a', null, 'buka percakapan');
+      a.href = '#'; a.dataset.pesanKe = penerimaId;
+      a.addEventListener('click', () => modal && modal.hide());
+      n.appendChild(a);
+    }
+    listEl.appendChild(n);
+    scrollToBottom(true);
+  }
+
+  async function sendPrivat() {
+    const text = inputEl.value.trim();
+    const opt = privatSelect.selectedOptions[0];
+    if (!text || !opt || state.sending) return;
+    state.sending = true;
+    sendBtn.disabled = true;
+    try {
+      await window.Pesan.kirimPrivat({ penerima_id: opt.value, laporan_id: state.laporanId, isi: text });
+      inputEl.value = '';
+      autoResize();
+      catatanPrivat(text, opt.dataset.nama, false, opt.value);
+    } catch (err) {
+      catatanPrivat(err.message || 'Pesan private gagal dikirim.', '', true);
+    } finally {
+      state.sending = false;
+      sendBtn.disabled = false;
+      inputEl.focus();
+    }
+  }
 
   const url = path => (cfg.baseUrl || '') + path;
 
@@ -222,6 +290,7 @@
   /* ---------------- Reply ---------------- */
 
   function setReply(id) {
+    if (modePrivat) { modePrivat = false; aturPrivat(); } // balasan selalu di diskusi terbuka
     const msg = state.messages.get(String(id));
     if (!msg || String(id).startsWith('tmp-')) return;
     state.replyTo = { id: msg.id, name: msg.is_me ? 'Anda' : msg.name, komentar: msg.komentar };
@@ -276,6 +345,7 @@
   }
 
   function updateMention() {
+    if (modePrivat) return closeMention();
     const q = mentionQuery();
     if (!q) return closeMention();
 
@@ -354,6 +424,7 @@
         state.lastSender = null;
         state.messages.clear();
         state.participants = data.participants || [];
+        isiPenerimaPrivat();
         if (!data.messages.length) renderEmpty();
       }
 
@@ -391,6 +462,7 @@
 
   async function send(e) {
     if (e) e.preventDefault();
+    if (modePrivat && privatTersedia()) return sendPrivat();
     const text = inputEl.value.trim();
     if (!text || state.sending || !state.laporanId) return;
 
@@ -513,6 +585,8 @@
     state.laporanId = Number(laporanId);
     state.lastId = 0;
     state.participants = [];
+    modePrivat = false;
+    aturPrivat();
     titleEl.textContent = 'Komentar';
     subtitleEl.textContent = 'Memuat...';
     listEl.innerHTML = '<div class="text-center text-muted py-5"><span class="spinner-border spinner-border-sm"></span></div>';
@@ -543,6 +617,15 @@
     replyText = document.getElementById('chatLaporanReplyText');
     mentionBox = document.getElementById('chatLaporanMention');
     mentionBtn = document.getElementById('chatLaporanMentionBtn');
+    privatBar = document.getElementById('chatLaporanPrivat');
+    privatSelect = document.getElementById('chatLaporanPenerima');
+    if (privatBar) {
+      privatBar.addEventListener('change', e => {
+        if (e.target.name === 'chatLaporanMode') { modePrivat = e.target.value === 'privat'; if (modePrivat) clearReply(); }
+        aturPrivat();
+        inputEl.focus();
+      });
+    }
 
     document.getElementById('chatLaporanForm').addEventListener('submit', send);
     document.getElementById('chatLaporanReplyCancel').addEventListener('click', () => { clearReply(); inputEl.focus(); });

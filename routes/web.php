@@ -304,6 +304,15 @@ Route::middleware(['auth.api'])->group(function () {
     Route::get('/chat-reimburse/{reimburse}/fetch', [\App\Http\Controllers\ChatReimburseController::class, 'fetch'])->name('chat-reimburse.fetch');
     Route::post('/chat-reimburse', [\App\Http\Controllers\ChatReimburseController::class, 'store'])->name('chat-reimburse.store');
 
+    // pesan pribadi antar user portal admin & teknisi (akses dicek di controller)
+    Route::get('/pesan', [\App\Http\Controllers\PesanController::class, 'index'])->name('pesan.index');
+    Route::get('/pesan/daftar', [\App\Http\Controllers\PesanController::class, 'daftar'])->name('pesan.daftar');
+    Route::get('/pesan/jumlah', [\App\Http\Controllers\PesanController::class, 'jumlah'])->name('pesan.jumlah');
+    Route::get('/pesan/kontak', [\App\Http\Controllers\PesanController::class, 'kontak'])->name('pesan.kontak');
+    Route::get('/pesan/dengan/{user}', [\App\Http\Controllers\PesanController::class, 'fetch'])->whereNumber('user')->name('pesan.fetch');
+    Route::post('/pesan', [\App\Http\Controllers\PesanController::class, 'kirim'])->name('pesan.kirim');
+    Route::get('/pesan/lampiran/{pesan}', [\App\Http\Controllers\PesanController::class, 'lampiran'])->whereNumber('pesan')->name('pesan.lampiran');
+
     // tanda masih ada aktivitas (mouse/keyboard) dari browser, lihat public/js/sesi-idle.js
     Route::post('/sesi/ping', fn () => response()->json([
         'ok' => true,

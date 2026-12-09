@@ -172,6 +172,15 @@
                 <div>Beranda Kerja</div>
               </a>
             </li>
+            @if (\App\Services\PesanPribadi::bolehPakai())
+            <li class="menu-item {{ \Route::is('pesan.*') ? 'active' : '' }}">
+              <a href="{{ route('pesan.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-chat"></i>
+                <div>Pesan</div>
+                <span class="badge rounded-pill bg-danger ms-auto d-none" data-pesan-badge>0</span>
+              </a>
+            </li>
+            @endif
             @if (punyaIzin('dashboard'))
             <li class="menu-item {{ \Route::is('admin.index') ? 'active' : '' }}">
               <a href="{{ route('admin.index') }}" class="menu-link">
@@ -613,6 +622,7 @@
     @include('assets.js.main_js')
 
     @include('layouts.partials.chat_laporan')
+    @include('layouts.partials.pesan_popup')
 
     @yield('js')
   </body>
