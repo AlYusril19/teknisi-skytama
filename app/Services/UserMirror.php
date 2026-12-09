@@ -50,6 +50,9 @@ class UserMirror
 
     private const KUNCI_SEGAR = 'user-mirror:segar';
 
+    /** Maksimal user yang disegarkan per putaran (jatah API gudang 60 request/menit dipakai bersama). */
+    public const PER_PUTARAN = 10;
+
     /** Sudah lebih dari $jedaDetik sejak status semua user terakhir disegarkan dari gudang. */
     public static function perluSegar(int $jedaDetik): bool
     {
@@ -74,15 +77,19 @@ class UserMirror
         }
         $n = 0;
         try {
-            foreach (User::where('email', 'not like', 'stale-%')->pluck('id') as $id) {
+            // API gudang dibatasi 60 request/menit per IP, dan semua user web ini berbagi satu IP server:
+            // segarkan per kelompok kecil (yang paling lama tidak disinkron dulu), bukan semua user sekaligus.
+            $ids = User::where('email', 'not like', 'stale-%')->orderByRaw('synced_at IS NOT NULL')->orderBy('synced_at')
+                ->limit(self::PER_PUTARAN)->pluck('id');
+            foreach ($ids as $id) {
                 try {
                     $res = \ApiResponse::get('/api/get-user/' . $id, $token);
                 } catch (\Throwable $e) {
                     Log::info('Segarkan status user berhenti: gudang tidak terhubung. ' . $e->getMessage());
                     break;
                 }
-                if (in_array($res->status(), [401, 403], true)) {
-                    break; // token ditolak: coba lagi di putaran berikutnya
+                if (in_array($res->status(), [401, 403, 429], true)) {
+                    break; // token ditolak / jatah request gudang habis: coba lagi di putaran berikutnya
                 }
                 $data = $res->successful() ? $res->json() : null;
                 if (is_array($data) && ! empty($data['id']) && self::sync($data)) {

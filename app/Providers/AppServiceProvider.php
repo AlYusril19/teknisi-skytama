@@ -29,7 +29,8 @@ class AppServiceProvider extends ServiceProvider
         view()->composer('*', function ($view) use (&$shared) {
             if ($shared === null) {
                 $userId = session('user_id');
-                $user = $userId ? (ApiResponse::get('/api/get-user/'.$userId)->json() ?? []) : [];
+                // cache singkat + cadangan mirror lokal: bila API gudang gagal, foto & ID Telegram tidak ikut hilang
+                $user = $userId ? (\App\Models\UserApi::getUserById($userId) ?? []) : [];
 
                 $shared = [
                     'userName' => session('user_name'),

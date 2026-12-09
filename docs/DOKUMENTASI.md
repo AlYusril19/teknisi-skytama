@@ -4,6 +4,7 @@
 > Dokumen ini adalah **peta kerja**: alur bisnis, tabel, file, dan aturan yang harus dijaga saat mengubah web.
 > Riwayat keputusan desain (kenapa sesuatu dibuat begitu) ada di [`RANCANGAN-FSM.md`](RANCANGAN-FSM.md) — indeksnya di §17.
 > Rancangan tracking lokasi teknisi selama WO (untuk aplikasi Android, belum dikerjakan): [`RANCANGAN-TRACKING-ANDROID.md`](RANCANGAN-TRACKING-ANDROID.md).
+> Rancangan integrasi data transaksi ke web finance (API, uang masuk & reimburse keluar, belum dikerjakan): [`RANCANGAN-INTEGRASI-FINANCE.md`](RANCANGAN-INTEGRASI-FINANCE.md).
 
 **Cara memakai dokumen ini saat mau mengubah sesuatu**
 

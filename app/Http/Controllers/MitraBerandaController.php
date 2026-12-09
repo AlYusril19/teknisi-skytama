@@ -42,7 +42,12 @@ class MitraBerandaController extends Controller
     {
         $menu = $request->query('menu');
         $userId = session('user_id');
-        $user = ApiResponse::get('/api/get-user/'.$userId)->json();
+        $user = \App\Models\UserApi::profil($userId);
+        if ($user === null) { // token gudang tidak berlaku lagi: semua transaksi ke gudang akan gagal, minta login ulang
+            \App\Http\Controllers\LoginController::clearSession();
+
+            return redirect('/login')->with('error', 'Sesi login ke Gudang sudah berakhir. Silakan login ulang.');
+        }
         switch ($menu) {
             case 'account':
                 $view = "edit_profile";
@@ -74,7 +79,15 @@ class MitraBerandaController extends Controller
     public function store(Request $request)
     {
         $userId = session('user_id');
-        $user = ApiResponse::get('/api/get-user/'.$userId)->json();
+        $user = \App\Models\UserApi::profil($userId);
+        if ($user === null) { // token gudang tidak berlaku lagi: semua transaksi ke gudang akan gagal, minta login ulang
+            \App\Http\Controllers\LoginController::clearSession();
+
+            return redirect('/login')->with('error', 'Sesi login ke Gudang sudah berakhir. Silakan login ulang.');
+        }
+        if (! empty($user['mirror'])) { // data cadangan: kolom yang tidak ada di form bisa terkirim kosong ke gudang
+            return redirect()->back()->withInput()->with('error', 'Data profil dari server Gudang sedang tidak bisa diambil. Coba simpan lagi beberapa saat lagi.');
+        }
         // ID Telegram: buang spasi yang ikut tersalin (mis. "12345 6789")
         if ($request->filled('id_telegram')) {
             $request->merge(['id_telegram' => preg_replace('/\s+/', '', (string) $request->id_telegram)]);

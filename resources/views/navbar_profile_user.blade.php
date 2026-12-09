@@ -2,7 +2,7 @@
     <li class="nav-item">
         <a class="nav-link {{ \Route::is($routePrefix.'.create') && (request('menu') === 'account' || request()->missing('menu')) ? 'active' : '' }}" href="{{ route($routePrefix.'.create') }}?menu=account">
             <i class="icon-base bx bx-user icon-sm me-1"></i> Account
-            @if ($user['alamat'] === null || $user['tanggal_lahir'] === null)
+            @if (empty($user['mirror']) && (($user['alamat'] ?? null) === null || ($user['tanggal_lahir'] ?? null) === null))
                 <span class="badge bg-primary ms-2">New</span>
             @endif
         </a>
@@ -21,3 +21,9 @@
         </a>
     </li>
 </ul>
+@if (! empty($user['mirror']))
+    <div class="alert alert-warning py-2 small">
+        Data profil dari server Gudang sedang tidak bisa diambil, yang tampil adalah salinan terakhir.
+        Alamat & tanggal lahir mungkin kosong; coba muat ulang beberapa saat lagi sebelum menyimpan.
+    </div>
+@endif

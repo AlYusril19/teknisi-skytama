@@ -54,7 +54,7 @@ class FotoProfilController extends Controller
             return response()->json(['message' => 'Gagal menyimpan foto: ' . $pesan], $res->status() === 422 ? 422 : 502);
         }
 
-        $this->segarkanUser();
+        $this->segarkanUser($res->json('photo_url'));
 
         return response()->json([
             'message' => 'Foto profil berhasil diperbarui!',
@@ -64,10 +64,17 @@ class FotoProfilController extends Controller
     }
 
     /** Ambil ulang data user dari Gudang: mirror lokal, cache dan session ikut memakai path foto baru. */
-    private function segarkanUser(): void
+    private function segarkanUser(?string $photoUrl): void
     {
         $id = (int) session('user_id');
         Cache::forget("user_{$id}");
+        // path foto baru dari balasan gudang ("/storage/photos/x.jpg" → "photos/x.jpg"): mirror langsung benar
+        // walau get-user sesudahnya gagal (mis. jatah request API gudang sedang habis)
+        $path = $photoUrl ? ltrim(preg_replace('#^.*?/storage/#', '', (string) parse_url($photoUrl, PHP_URL_PATH)), '/') : null;
+        if ($path) {
+            \App\Models\User::whereKey($id)->update(['photo' => $path]);
+            session(['user_photo' => $path]);
+        }
         try {
             $data = \ApiResponse::get('/api/get-user/' . $id)->json();
             if (is_array($data) && ! empty($data['id'])) {
