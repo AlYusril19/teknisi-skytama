@@ -58,11 +58,12 @@ class TagihanLaporanController extends Controller
                 if ($tagihan) {
                     $berubah = $tagihan->nama_biaya !== $b['nama_biaya'] || (float) $tagihan->total_biaya !== (float) $b['total_biaya'];
                     if ($berubah) {
+                        $totalBaru = round((float) $b['total_biaya']);
                         $tagihan->update([
                             'nama_biaya' => $b['nama_biaya'],
-                            'total_biaya' => round((float) $b['total_biaya']),
+                            'total_biaya' => $totalBaru,
                             'rincian' => array_merge($tagihan->rincian ?? [], ['manual' => $catatan + ['sebelum' => ['nama' => $tagihan->nama_biaya, 'total' => (float) $tagihan->total_biaya]]]),
-                        ]);
+                        ] + \App\Services\DiskonTagihan::kolomUbahManual($tagihan, $totalBaru, $laporan->diskon));
                     }
                 } elseif (($b['nama_biaya'] ?? '') !== '') {
                     Tagihan::create([

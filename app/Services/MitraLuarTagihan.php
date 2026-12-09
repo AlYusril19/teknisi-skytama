@@ -67,6 +67,7 @@ class MitraLuarTagihan
             'keterangan' => 'Laporan #' . $laporan->id . ' · ' . \Carbon\Carbon::parse($laporan->tanggal_kegiatan)->translatedFormat('d M Y'),
         ]);
         $laporan->forceFill(['penagihan_id' => $penagihan->id])->save();
+        DiskonTagihan::bekukan($penagihan); // total invoice dibekukan untuk finance
 
         return $penagihan;
     }

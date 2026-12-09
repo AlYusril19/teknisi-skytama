@@ -151,6 +151,8 @@ class KalkulatorTagihan
         $totalLembur *= $faktorMarkup;
 
         $diskon = (float) ($opsi['diskon'] ?? 0);
+        // nilai sebelum diskon (dicatat untuk finance; tidak memengaruhi total)
+        [$kerjaAsli, $lemburAsli, $transportOrangAsli] = [$totalKerja, $totalLembur, $totalTransportOrang];
         $comment = count($orang) > 1 ? ' ' . count($orang) . 'x' : '';
         if ($diskon > 0) {
             $faktorDiskon = (100 - $diskon) / 100;
@@ -163,6 +165,7 @@ class KalkulatorTagihan
         // ---------- perjalanan ----------
         $perjalanan = $this->biayaPerjalanan($laporan, $biaya, $opsi);
         $totalTransport = $tagih ? $totalTransportOrang + $perjalanan['total'] : 0;
+        $transportAsli = $tagih ? $transportOrangAsli + $perjalanan['total'] : 0;
 
         $sudahAdaTransport = $tagih ? LaporanKerja::samaPelanggan($laporan)
             ->whereDate('tanggal_kegiatan', $laporan->tanggal_kegiatan)
@@ -187,10 +190,10 @@ class KalkulatorTagihan
 
         $baris = [];
         if ($adaNormal) {
-            $baris[] = ['nama' => 'Biaya Kerja' . $comment, 'total' => round($totalKerja), 'rincian' => $dasar + ['jenis' => 'kerja']];
+            $baris[] = ['nama' => 'Biaya Kerja' . $comment, 'total' => round($totalKerja), 'sebelum_diskon' => round($kerjaAsli), 'rincian' => $dasar + ['jenis' => 'kerja']];
         }
         if ($adaLembur) {
-            $baris[] = ['nama' => 'Biaya Lembur' . $comment, 'total' => round($totalLembur), 'rincian' => $dasar + [
+            $baris[] = ['nama' => 'Biaya Lembur' . $comment, 'total' => round($totalLembur), 'sebelum_diskon' => round($lemburAsli), 'rincian' => $dasar + [
                 'jenis' => 'lembur',
                 'tingkat' => $isLibur ? $tingkatLibur : $tingkatLembur,
             ]];
@@ -206,12 +209,12 @@ class KalkulatorTagihan
         ];
         $transportOtomatis = $tagih && (! $sudahAdaTransport || ! empty($opsi['transport_mitra']));
         if ($transportOtomatis) {
-            $baris[] = ['nama' => 'Biaya Transport', 'total' => round($totalTransport), 'rincian' => $rincianTransport];
+            $baris[] = ['nama' => 'Biaya Transport', 'total' => round($totalTransport), 'sebelum_diskon' => round($transportAsli), 'rincian' => $rincianTransport];
         } elseif ($tagih && $sudahAdaTransport) {
             $this->peringatan[] = 'Transport ke mitra ini sudah ditagihkan hari ini. Centang "Transport Mitra" jika memang perlu ditagih lagi.';
         }
         if (! empty($opsi['transport'])) {
-            $baris[] = ['nama' => 'Biaya Transport' . $comment, 'total' => round($totalTransport), 'rincian' => $rincianTransport];
+            $baris[] = ['nama' => 'Biaya Transport' . $comment, 'total' => round($totalTransport), 'sebelum_diskon' => round($transportAsli), 'rincian' => $rincianTransport];
         }
 
         return [

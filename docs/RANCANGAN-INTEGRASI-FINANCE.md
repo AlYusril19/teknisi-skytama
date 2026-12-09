@@ -310,7 +310,9 @@ Tidak ada endpoint tulis. Pencocokan dengan mutasi bank dilakukan di web finance
 
 Setiap tahap: satu commit, tes otomatis + manual, aman untuk data production, cadangan sebelum perintah pengisian data.
 
-1. **Diskon tercatat:** kolom `tagihan` + `penagihan`, kalkulator mengembalikan nilai sebelum diskon, pembekuan total invoice,
+1. ✅ **Diskon tercatat** (selesai, Beta-Version-1.9.9.14). Kode: `App\Services\DiskonTagihan`, hook di model `Tagihan` & `Penjualan`,
+   perintah `php artisan finance:isi-diskon-tagihan [--coba]`. Baris lama yang diubah manual saat berdiskon memakai nilai
+   `rincian.manual.sebelum` (nilai sebelum admin memotong). kolom `tagihan` + `penagihan`, kalkulator mengembalikan nilai sebelum diskon, pembekuan total invoice,
    perintah artisan pengisi data lama.
 2. **Uang masuk rapi:** kolom pembayaran, hapus diganti batal, perbaikan status `angsur`, isian referensi / pengirim, audit log.
 3. **Rekening teknisi:** tabel `rekening_user` terenkripsi, tab Rekening di profil, notifikasi perubahan.

@@ -398,7 +398,7 @@ class LaporanKerjaAdminController extends Controller
                     return redirect()->back()->with('error', $hasil['error']);
                 }
                 foreach ($hasil['baris'] as $baris) {
-                    $this->createTagihan($laporan->id, $baris['nama'], $baris['total'], $baris['rincian']);
+                    $this->createTagihan($laporan->id, $baris['nama'], $baris['total'], $baris['rincian'], $baris['sebelum_diskon'] ?? null, (float) $request->diskon);
                 }
             } else {
                 // ===== rumus lama (dipakai selama mesin baru belum diaktifkan) =====
@@ -407,7 +407,7 @@ class LaporanKerjaAdminController extends Controller
                     return redirect()->back()->with('error', $hasil['error']);
                 }
                 foreach ($hasil['baris'] as $b) {
-                    $this->createTagihan($laporan->id, $b['nama'], $b['total'], $b['rincian']);
+                    $this->createTagihan($laporan->id, $b['nama'], $b['total'], $b['rincian'], $b['sebelum_diskon'] ?? null, (float) $request->diskon);
                 }
             } // akhir rumus lama
 
@@ -652,6 +652,7 @@ class LaporanKerjaAdminController extends Controller
 
         // jika ada diskon
         $faktorDiskon = 1;
+        $transportAsli = $biayaTransport; // sebelum diskon, dicatat untuk finance (tidak memengaruhi total)
         if ($request->diskon > 0) {
             $diskon = (100-$request->diskon) / 100;
             $faktorDiskon = $diskon;
@@ -663,12 +664,16 @@ class LaporanKerjaAdminController extends Controller
         $commentTagihan = $comment ?? '';
 
         $biayaTransport += $biayaJarakTempuh; // biaya transport + biaya kendaraan
+        $transportAsli += $biayaJarakTempuh;
 
         $rincianTransport = $perjalanan ? ['mesin' => 'lama', 'jenis' => 'transport', 'transport_dasar' => $biayaTransport - $biayaJarakTempuh, 'perjalanan' => $perjalanan] : null;
 
         // rumus hitung jam kerja (per orang; hasil sama dengan rumus lama bila semua ikut jam laporan)
         $totalKerja = null;
         $totalLembur = null;
+        // semua cabang rumus jam = tarif × faktor diskon (linear): nilai sebelum diskon = hasil ÷ faktor
+        $kerjaAsli = null;
+        $lemburAsli = null;
         foreach ($tarifOrang as $t) {
             $rentang = null;
             try {
@@ -701,24 +706,29 @@ class LaporanKerjaAdminController extends Controller
             }
             if ($k !== null) {
                 $totalKerja = ($totalKerja ?? 0) + $k;
+                $kerjaAsli = $faktorDiskon > 0 && $kerjaAsli !== false ? ($kerjaAsli ?? 0) + $k / $faktorDiskon : false;
             }
             if ($l !== null) {
                 $totalLembur = ($totalLembur ?? 0) + $l;
+                $lemburAsli = $faktorDiskon > 0 && $lemburAsli !== false ? ($lemburAsli ?? 0) + $l / $faktorDiskon : false;
             }
         }
+        // diskon 100%: nilai asli tidak bisa diturunkan dari hasil → tidak dicatat (false)
         // mitra tidak terdaftar: markup khusus (rumus lama mitra terdaftar tidak memakai markup, tetap seperti dulu)
         $rincianKerja = null;
         if ($laporan->isMitraLuar()) {
             $markup = (float) $biaya->markup_persen;
             $totalKerja = $totalKerja === null ? null : round($totalKerja * (1 + $markup / 100));
             $totalLembur = $totalLembur === null ? null : round($totalLembur * (1 + $markup / 100));
+            $kerjaAsli = $kerjaAsli !== null && $kerjaAsli !== false ? round($kerjaAsli * (1 + $markup / 100)) : $kerjaAsli;
+            $lemburAsli = $lemburAsli !== null && $lemburAsli !== false ? round($lemburAsli * (1 + $markup / 100)) : $lemburAsli;
             $rincianKerja = ['mesin' => 'lama', 'markup_persen' => $markup, 'mitra_luar' => true];
         }
         if ($totalKerja !== null) {
-            $baris[] = ['nama' => 'Biaya Kerja' . $commentTagihan, 'total' => $totalKerja, 'rincian' => $rincianKerja];
+            $baris[] = ['nama' => 'Biaya Kerja' . $commentTagihan, 'total' => $totalKerja, 'rincian' => $rincianKerja, 'sebelum_diskon' => $kerjaAsli === false ? null : $kerjaAsli];
         }
         if ($totalLembur !== null) {
-            $baris[] = ['nama' => 'Biaya Lembur' . $commentTagihan, 'total' => $totalLembur, 'rincian' => $rincianKerja];
+            $baris[] = ['nama' => 'Biaya Lembur' . $commentTagihan, 'total' => $totalLembur, 'rincian' => $rincianKerja, 'sebelum_diskon' => $lemburAsli === false ? null : $lemburAsli];
         }
 
         // biaya transport mitra (terdaftar / tidak terdaftar)
@@ -737,17 +747,17 @@ class LaporanKerjaAdminController extends Controller
             // LOGIKA HYBRID
             if (!$sudahAdaTransport) {
                 // laporan pertama hari itu → otomatis kena
-                $baris[] = ['nama' => 'Biaya Transport', 'total' => $biayaTransport, 'rincian' => $rincianTransport];
+                $baris[] = ['nama' => 'Biaya Transport', 'total' => $biayaTransport, 'rincian' => $rincianTransport, 'sebelum_diskon' => $transportAsli];
             } 
             elseif ($request->boolean('transport_mitra')) {
                 // sudah pernah ada → admin harus centang manual
-                $baris[] = ['nama' => 'Biaya Transport', 'total' => $biayaTransport, 'rincian' => $rincianTransport];
+                $baris[] = ['nama' => 'Biaya Transport', 'total' => $biayaTransport, 'rincian' => $rincianTransport, 'sebelum_diskon' => $transportAsli];
             }
         }
 
 
         if ($request->transport) {
-            $baris[] = ['nama' => 'Biaya Transport' . $commentTagihan, 'total' => $biayaTransport, 'rincian' => $rincianTransport];
+            $baris[] = ['nama' => 'Biaya Transport' . $commentTagihan, 'total' => $biayaTransport, 'rincian' => $rincianTransport, 'sebelum_diskon' => $transportAsli];
         }
 
         return ['ok' => true, 'error' => null, 'baris' => $baris, 'perjalanan' => $perjalanan];
@@ -786,14 +796,21 @@ class LaporanKerjaAdminController extends Controller
         return $oleh !== '' && $oleh !== (string) $laporan->user_id ? ' [oleh ' . KehadiranLaporan::nama($oleh) . ']' : '';
     }
 
-    private function createTagihan($laporanId, $namaBiaya, $totalBiaya, $rincian = null)
+    private function createTagihan($laporanId, $namaBiaya, $totalBiaya, $rincian = null, $sebelumDiskon = null, float $diskon = 0)
     {
-        Tagihan::create([
+        $baris = new Tagihan([
             'laporan_id' => $laporanId,
             'nama_biaya' => $namaBiaya,
             'total_biaya' => $totalBiaya,
             'rincian' => $rincian,
         ]);
+        // nilai sebelum diskon untuk finance; berdiskon tapi nilai asli tidak diketahui (diskon 100%) → dibiarkan kosong
+        if ($sebelumDiskon !== null || $diskon <= 0) {
+            $baris->forceFill(\App\Services\DiskonTagihan::kolom((float) $totalBiaya, $sebelumDiskon === null ? null : (float) $sebelumDiskon));
+        } else {
+            $baris->diskonTidakDiketahui = true;
+        }
+        $baris->save();
     }
 
     /** Mitra tidak terdaftar: tagihan langsung terbit untuk laporan yang baru di-Accept (gagal = dicatat, bisa diterbitkan ulang dari menu Mitra Tidak Terdaftar). */

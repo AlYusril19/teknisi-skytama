@@ -15,4 +15,13 @@ class Penjualan extends Model
         'total_biaya',
         'tanggal_penjualan',
     ];
+
+    protected static function booted(): void
+    {
+        static::created(function (Penjualan $p) {
+            if ($p->penagihan_id && ($pg = Penagihan::find($p->penagihan_id))) {
+                \App\Services\DiskonTagihan::bekukan($pg);
+            }
+        });
+    }
 }

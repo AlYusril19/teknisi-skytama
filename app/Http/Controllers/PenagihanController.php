@@ -139,6 +139,7 @@ class PenagihanController extends Controller
                 }
             }
 
+            \App\Services\DiskonTagihan::bekukan($penagihan->refresh()); // total invoice dibekukan untuk finance
             return redirect()->route('penagihan-admin.show', $request->customer_id)->with('success', 'Tagihan Berhasil di Generate');
         }
         return redirect()->route('penagihan-admin.show', $request->customer_id)->with('error', 'Tidak ada data tagihan');

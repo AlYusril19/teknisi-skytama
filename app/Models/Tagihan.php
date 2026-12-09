@@ -15,9 +15,27 @@ class Tagihan extends Model
         'nama_biaya', 
         'total_biaya',
         'rincian',
+        'total_sebelum_diskon',
+        'potongan_diskon',
     ];
 
     protected $casts = [
         'rincian' => 'array',
     ];
+
+    /** Baris berdiskon yang nilai aslinya tidak bisa diketahui (mis. diskon 100%): kolom sebelum diskon dibiarkan kosong. */
+    public bool $diskonTidakDiketahui = false;
+
+    protected static function booted(): void
+    {
+        // baris tanpa info diskon (biaya barang, baris manual baru): sebelum diskon = nilai tagihan
+        static::creating(function (Tagihan $t) {
+            if ($t->total_sebelum_diskon === null && ! $t->diskonTidakDiketahui && \App\Services\DiskonTagihan::adaKolom()) {
+                $t->forceFill(\App\Services\DiskonTagihan::kolom((float) $t->total_biaya, null));
+            }
+        });
+        // isi invoice berubah: total invoice dibekukan ulang (tercatat di audit log)
+        static::saved(fn (Tagihan $t) => \App\Services\DiskonTagihan::bekukanLaporan($t->laporan_id, 'baris tagihan laporan #' . $t->laporan_id . ' diubah'));
+        static::deleted(fn (Tagihan $t) => \App\Services\DiskonTagihan::bekukanLaporan($t->laporan_id, 'baris tagihan laporan #' . $t->laporan_id . ' dihapus'));
+    }
 }
