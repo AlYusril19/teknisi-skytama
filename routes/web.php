@@ -136,6 +136,12 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::resource('/rekening-bank', \App\Http\Controllers\RekeningBankController::class)->only(['index', 'store', 'update', 'destroy'])->middleware('izin:rekening_bank');
     Route::get('/reimburse-admin', [ReimburseController::class, 'index'])->name('reimburse-admin.index')->middleware('izin:reimburse');
     Route::put('/reimburse-admin/{reimburse}', [ReimburseController::class, 'update'])->name('reimburse-admin.update')->middleware('izin:reimburse');
+    // pencairan reimburse akhir bulan (integrasi finance tahap 4)
+    Route::middleware('izin:reimburse')->prefix('pencairan-reimburse')->name('pencairan-reimburse.')->controller(\App\Http\Controllers\PencairanReimburseController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/cairkan', 'cairkan')->name('cairkan');
+        Route::post('/{pencairan}/batal', 'batal')->whereNumber('pencairan')->name('batal');
+    });
     Route::get('/tagihan-show/{id}', [PembayaranController::class, 'indexShow'])->name('penagihan-show.index')->middleware('izin:pembayaran,penagihan');
 
     // nilai KPI operator milik sendiri (tanpa izin khusus)

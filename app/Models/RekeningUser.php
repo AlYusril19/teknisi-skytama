@@ -29,7 +29,7 @@ class RekeningUser extends Model
     }
 
     /**
-     * Rekening belum diisi padahal ada reimburse disetujui bulan ini (akan dicairkan akhir bulan):
+     * Rekening belum diisi padahal ada reimburse disetujui yang belum dicairkan (dicairkan akhir bulan, tanpa tanggal batas):
      * dasar pengingat di profil, halaman Reimburse, dan notifikasi menjelang akhir bulan.
      */
     public static function perluDiisi(?int $userId): bool
@@ -38,8 +38,7 @@ class RekeningUser extends Model
             return false;
         }
 
-        return Reimburse::where('user_id', $userId)->where('status', 'disetujui')
-            ->where('diproses_pada', '>=', now()->startOfMonth())->exists();
+        return Reimburse::where('user_id', $userId)->where('status', 'disetujui')->whereNull('pencairan_id')->exists();
     }
 
     /** "****8812" */

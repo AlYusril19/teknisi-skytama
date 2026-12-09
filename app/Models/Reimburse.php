@@ -13,11 +13,14 @@ class Reimburse extends Model
 {
     protected $table = 'reimburse';
 
-    public const STATUS = ['diajukan' => 'Diajukan', 'disetujui' => 'Disetujui', 'ditolak' => 'Ditolak'];
+    public const STATUS = ['diajukan' => 'Diajukan', 'disetujui' => 'Disetujui', 'ditolak' => 'Ditolak', 'dicairkan' => 'Dicairkan'];
+
+    /** Sudah diputuskan admin dan tidak boleh diubah teknisi / form laporan. "dicairkan" = sudah ditransfer (integrasi finance). */
+    public const TERKUNCI = ['disetujui', 'dicairkan'];
 
     protected $fillable = [
         'laporan_id', 'user_id', 'kendaraan_id', 'jenis', 'tanggal_beli', 'nominal', 'foto_nota', 'keterangan',
-        'status', 'nominal_disetujui', 'catatan_admin', 'diproses_oleh', 'diproses_pada',
+        'status', 'nominal_disetujui', 'catatan_admin', 'diproses_oleh', 'diproses_pada', 'pencairan_id',
     ];
 
     protected $casts = [
@@ -44,7 +47,13 @@ class Reimburse extends Model
 
     public function badge(): string
     {
-        return ['diajukan' => 'bg-label-warning', 'disetujui' => 'bg-label-success', 'ditolak' => 'bg-label-danger'][$this->status] ?? 'bg-label-secondary';
+        return ['diajukan' => 'bg-label-warning', 'disetujui' => 'bg-label-success', 'ditolak' => 'bg-label-danger', 'dicairkan' => 'bg-label-info'][$this->status] ?? 'bg-label-secondary';
+    }
+
+    /** Pencairan (transfer akhir bulan) yang memuat reimburse ini. */
+    public function pencairan()
+    {
+        return $this->belongsTo(PencairanReimburse::class, 'pencairan_id');
     }
 
     public function komentar()
@@ -57,10 +66,10 @@ class Reimburse extends Model
         return $this->laporan_id === null;
     }
 
-    /** Teknisi pemilik boleh mengubah/menghapus selama belum disetujui. */
+    /** Teknisi pemilik boleh mengubah/menghapus selama belum disetujui (atau dicairkan). */
     public function bolehDiubahPemilik(): bool
     {
-        return $this->status !== 'disetujui';
+        return ! in_array($this->status, self::TERKUNCI, true);
     }
 
     public function judul(): string

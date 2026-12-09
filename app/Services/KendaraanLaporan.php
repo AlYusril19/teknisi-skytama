@@ -81,7 +81,7 @@ class KendaraanLaporan
 
         if ($request->jenis_kegiatan !== 'mitra') {
             LaporanKendaraan::where('laporan_id', $laporan->id)->delete();
-            Reimburse::where('laporan_id', $laporan->id)->where('status', '!=', 'disetujui')->get()->each(fn ($r) => self::hapusReimburse($r));
+            Reimburse::where('laporan_id', $laporan->id)->whereNotIn('status', Reimburse::TERKUNCI)->get()->each(fn ($r) => self::hapusReimburse($r));
             $laporan->update(['kendaraan_per_orang' => false]);
 
             return $pesan;
@@ -111,7 +111,7 @@ class KendaraanLaporan
         foreach ($peserta as $userId => $p) {
             $k = $p['kendaraan_id'] ? $kendaraan->get($p['kendaraan_id']) : null;
             $lama = Reimburse::where('laporan_id', $laporan->id)->where('user_id', (string) $userId)->where('jenis', 'bbm')->first();
-            if ($lama && $lama->status === 'disetujui') {
+            if ($lama && in_array($lama->status, Reimburse::TERKUNCI, true)) {
                 continue; // sudah diproses admin, tidak diubah dari form teknisi
             }
             $nominal = (float) ($input[$userId]['nominal'] ?? 0);

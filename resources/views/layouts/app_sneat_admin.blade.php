@@ -306,6 +306,12 @@
                 <div>Reimburse</div>
               </a>
             </li>
+            <li class="menu-item {{ \Route::is('pencairan-reimburse.*') ? 'active' : '' }}">
+              <a href="{{ route('pencairan-reimburse.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-money-withdraw"></i>
+                <div>Pencairan Reimburse</div>
+              </a>
+            </li>
             @endif
             @if ($aduanTerbuka !== null)
             <li class="menu-item {{ \Route::is('aduan.*') ? 'active' : '' }}">

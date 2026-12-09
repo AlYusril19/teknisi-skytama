@@ -65,10 +65,10 @@ document.addEventListener('DOMContentLoaded', function () {
         div.innerHTML =
             '<div class="small fw-semibold mb-1"><i class="bx bx-gas-pump"></i> Reimburse BBM kendaraan mandiri <span class="text-muted fw-normal">(opsional)</span></div>' +
             (lama ? '<div class="small mb-1">Pengajuan tersimpan: ' + rupiah(lama.nominal) + ' · <span class="badge bg-label-' +
-                ({ diajukan: 'warning', disetujui: 'success', ditolak: 'danger' }[lama.status] || 'secondary') + '">' + esc(lama.label) + '</span>' +
+                ({ diajukan: 'warning', disetujui: 'success', ditolak: 'danger', dicairkan: 'info' }[lama.status] || 'secondary') + '">' + esc(lama.label) + '</span>' +
                 (lama.url ? ' · <a href="' + esc(lama.url) + '" target="_blank">lihat nota</a>' : '') +
                 (lama.catatan ? '<div class="text-danger">Catatan admin: ' + esc(lama.catatan) + '</div>' : '') + '</div>' : '') +
-            (lama && lama.status === 'disetujui' ? '<div class="small text-muted">Sudah disetujui admin, tidak bisa diubah.</div>' :
+            (lama && (lama.status === 'disetujui' || lama.status === 'dicairkan') ? '<div class="small text-muted">Sudah disetujui admin, tidak bisa diubah.</div>' :
             '<div class="row g-2">' +
                 '<div class="col-md-5"><div class="input-group input-group-sm"><span class="input-group-text">Rp</span>' +
                     '<input type="number" class="form-control" name="reimburse[' + esc(uid) + '][nominal]" min="0" step="1" placeholder="nominal nota" value="' + (lama ? Math.round(lama.nominal) : '') + '"></div></div>' +

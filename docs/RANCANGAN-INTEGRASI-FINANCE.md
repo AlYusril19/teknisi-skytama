@@ -331,8 +331,20 @@ Setiap tahap: satu commit, tes otomatis + manual, aman untuk data production, ca
    - Pengingat: banner di tab Rekening & halaman Reimburse bila ada reimburse disetujui bulan ini tapi rekening kosong,
      plus `php artisan finance:ingat-rekening [--coba]` terjadwal tiap tanggal 25 jam 08:00.
    - Admin melihat nomor lengkap saat pencairan menyusul di tahap 4.
-4. **Pencairan reimburse akhir bulan:** tabel pencairan, draf per teknisi, tandai dicairkan / batal, notifikasi teknisi,
-   tombol "sudah dibayar sebelumnya".
+4. ✅ **Pencairan reimburse akhir bulan** (selesai, Beta-Version-1.9.9.17). Tabel `pencairan_reimburse` + `reimburse.pencairan_id`,
+   status reimburse baru `dicairkan`, menu admin **Pencairan Reimburse** (`/pencairan-reimburse`, izin `reimburse`),
+   aturan di `App\Services\PencairanReimburseLayanan`.
+   - **Draf tidak disimpan** (kolom status hanya `dicairkan` / `dibatalkan`): dihitung langsung dari reimburse `disetujui` yang belum
+     dicairkan, tanpa tanggal batas. Mengubah / membatalkan keputusan reimburse otomatis menyusun ulang draf; reimburse yang
+     disetujui terlambat masuk draf periode berikutnya. Bila draf berubah sejak halaman dibuka, "Tandai dicairkan" ditolak.
+   - Cara: `transfer` (wajib rekening teknisi; salinan bank / nomor terenkripsi / atas nama), `tunai`, atau `sudah_dibayar`
+     (reimburse lama yang dibayar di luar sistem, wajib catatan, tanpa notifikasi). Kolom `rincian` menyimpan salinan daftar
+     reimburse sehingga tetap terbaca walau pencairan dibatalkan.
+   - Batalkan pencairan wajib alasan; baris tetap ada sebagai `dibatalkan`, reimburse kembali `disetujui`.
+   - Reimburse `dicairkan` terkunci: tidak bisa dibatalkan keputusannya oleh admin, tidak bisa diubah / dihapus teknisi
+     atau lewat form laporan (`Reimburse::TERKUNCI`). Teknisi melihat "Dicairkan … ke BRI ****8812".
+   - Notifikasi teknisi saat dicairkan / dibatalkan; audit log `pencairan_reimburse.cairkan` / `.batal`;
+     tanda "rekening baru diubah" (2 hari) di draf.
 5. **API finance v1:** token integrasi, endpoint baca, parameter tanggal & kursor, ringkasan, dokumentasi untuk tim finance.
 
 ## 8. Keputusan

@@ -75,8 +75,14 @@
                         <div class="fw-semibold">{{ $rp($r->nominal) }}</div>
                         <span class="badge {{ $r->badge() }}">{{ \App\Models\Reimburse::STATUS[$r->status] ?? $r->status }}</span>
                     </div>
-                    @if ($r->status === 'disetujui' && $r->nominal_disetujui !== null && (float) $r->nominal_disetujui !== (float) $r->nominal)
+                    @if (in_array($r->status, \App\Models\Reimburse::TERKUNCI, true) && $r->nominal_disetujui !== null && (float) $r->nominal_disetujui !== (float) $r->nominal)
                         <div class="small text-success">Disetujui {{ $rp($r->nominal_disetujui) }}</div>
+                    @endif
+                    @if ($r->status === 'dicairkan' && $r->pencairan)
+                        <div class="small text-info">
+                            <i class="bx bx-money-withdraw"></i> Dicairkan {{ $r->pencairan->dicairkan_at?->translatedFormat('d M Y') }}
+                            @if ($r->pencairan->tujuanTersamar()) ke {{ $r->pencairan->tujuanTersamar() }}@elseif ($r->pencairan->metode === 'tunai') (tunai)@endif
+                        </div>
                     @endif
                     <div class="small">
                         <i class="bx bx-{{ ($r->kendaraan->jenis ?? '') === 'Mobil' ? 'car' : 'cycling' }}"></i>
@@ -113,7 +119,7 @@
                         @method('DELETE')
                         <button class="btn btn-sm btn-outline-danger" title="Hapus"><i class="bx bx-trash"></i></button>
                     </form>
-                @elseif (! $r->mandiri() && $r->laporan && ! in_array($r->laporan->status, ['pending', 'selesai'], true) && $r->status !== 'disetujui')
+                @elseif (! $r->mandiri() && $r->laporan && ! in_array($r->laporan->status, ['pending', 'selesai'], true) && ! in_array($r->status, \App\Models\Reimburse::TERKUNCI, true))
                     <a href="{{ route('laporan.edit', $r->laporan_id) }}" class="btn btn-sm btn-outline-secondary"><i class="bx bx-edit-alt me-1"></i> Ubah di laporan</a>
                 @endif
             </div>

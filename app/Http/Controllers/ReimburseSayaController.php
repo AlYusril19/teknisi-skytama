@@ -19,7 +19,7 @@ class ReimburseSayaController extends Controller
     public function index(Request $request)
     {
         $userId = (string) session('user_id');
-        $reimburse = Reimburse::with(['kendaraan', 'laporan'])
+        $reimburse = Reimburse::with(['kendaraan', 'laporan', 'pencairan'])
             ->where('user_id', $userId)
             ->when(array_key_exists((string) $request->status, Reimburse::STATUS), fn ($q) => $q->where('status', $request->status))
             ->latest('id')

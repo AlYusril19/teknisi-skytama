@@ -9,19 +9,19 @@ use App\Services\PusatNotifikasi;
 use Illuminate\Console\Command;
 
 /**
- * Pengingat menjelang akhir bulan: teknisi dengan reimburse disetujui bulan ini tapi belum mengisi rekening pencairan.
+ * Pengingat menjelang akhir bulan: teknisi dengan reimburse disetujui (belum dicairkan) tapi belum mengisi rekening pencairan.
  * Dijadwalkan sekali per bulan (tanggal 25). Hanya mengirim pemberitahuan, tidak mengubah data.
  */
 class IngatRekeningCommand extends Command
 {
     protected $signature = 'finance:ingat-rekening {--coba : Hanya tampilkan daftar, tanpa mengirim}';
 
-    protected $description = 'Ingatkan teknisi yang punya reimburse disetujui bulan ini tapi belum mengisi rekening';
+    protected $description = 'Ingatkan teknisi yang punya reimburse disetujui (belum dicairkan) tapi belum mengisi rekening';
 
     public function handle(): int
     {
         $sudahIsi = RekeningUser::pluck('user_id');
-        $userIds = Reimburse::where('status', 'disetujui')->where('diproses_pada', '>=', now()->startOfMonth())
+        $userIds = Reimburse::where('status', 'disetujui')->whereNull('pencairan_id')
             ->whereNotIn('user_id', $sudahIsi)->distinct()->pluck('user_id')->map(fn ($id) => (int) $id);
 
         $this->info($userIds->count() . ' user belum mengisi rekening.');
@@ -32,7 +32,7 @@ class IngatRekeningCommand extends Command
         }
 
         $judul = 'Isi rekening pencairan reimburse';
-        $isi = 'Reimburse Anda bulan ini sudah disetujui dan akan dicairkan di akhir bulan, tapi rekening pencairan belum diisi.'
+        $isi = 'Reimburse Anda sudah disetujui dan akan dicairkan di akhir bulan, tapi rekening pencairan belum diisi.'
             . "\nIsi di Profil > Rekening.";
         foreach ($userIds as $uid) {
             $chatId = trim((string) (UserApi::getUserById($uid)['id_telegram'] ?? ''));

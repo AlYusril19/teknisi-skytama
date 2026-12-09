@@ -16,7 +16,7 @@ class ReimburseController extends Controller
     public function index(Request $request)
     {
         $status = $request->input('status', 'diajukan');
-        $query = Reimburse::with(['laporan', 'kendaraan'])->latest();
+        $query = Reimburse::with(['laporan', 'kendaraan', 'pencairan'])->latest();
         if (array_key_exists($status, Reimburse::STATUS)) {
             $query->where('status', $status);
         }
@@ -43,6 +43,9 @@ class ReimburseController extends Controller
             'catatan_admin' => 'nullable|string|max:255',
         ]);
 
+        if ($reimburse->status === 'dicairkan') { // sudah ditransfer: koreksi lewat Batalkan pencairan
+            return back()->with('error', 'Reimburse ini sudah dicairkan. Batalkan pencairannya dulu di menu Pencairan Reimburse.');
+        }
         if ($data['aksi'] === 'batal') {
             $reimburse->update([
                 'status' => 'diajukan', 'nominal_disetujui' => null, 'catatan_admin' => null,

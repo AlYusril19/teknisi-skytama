@@ -108,6 +108,10 @@
                                         <button name="aksi" value="setujui" class="btn btn-sm btn-success">Setujui</button>
                                         <button name="aksi" value="tolak" class="btn btn-sm btn-outline-danger" onclick="const c = this.form.catatan_admin; if (!c.value.trim()) { c.focus(); c.classList.add('is-invalid'); return false; }">Tolak</button>
                                     </div>
+                                @elseif ($r->status === 'dicairkan')
+                                    <small class="text-muted">Sudah dicairkan.
+                                        @if (punyaIzin('reimburse'))<a href="{{ route('pencairan-reimburse.index', ['periode' => $r->pencairan?->periode]) }}">Lihat pencairan</a>@endif
+                                    </small>
                                 @else
                                     <button name="aksi" value="batal" class="btn btn-sm btn-outline-secondary" onclick="return confirm('Kembalikan ke status diajukan?')">Batalkan keputusan</button>
                                 @endif
