@@ -29,6 +29,7 @@ class JenisPekerjaan extends Model
         'ganti_perangkat' => 'perbaikan',
         'migrasi' => 'migrasi',
         'pemutusan' => 'pemutusan',
+        'aktivasi_kembali' => 'pemasangan', // pelanggan eks terminated / suspend disambung kembali
     ];
 
     public function scopeAktif($q)

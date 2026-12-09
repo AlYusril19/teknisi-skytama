@@ -44,11 +44,11 @@ class LaporanDariWorkOrderTest extends TestCase
         parent::tearDown();
     }
 
-    private function wo(): WorkOrder
+    private function wo(string $jenis = 'perbaikan'): WorkOrder
     {
         $wo = WorkOrder::create([
             'nomor' => 'WO-U' . random_int(100000, 999999),
-            'jenis_pekerjaan_id' => JenisPekerjaan::where('kode', 'perbaikan')->value('id'),
+            'jenis_pekerjaan_id' => JenisPekerjaan::where('kode', $jenis)->value('id'),
             'prioritas' => 'normal', 'cakupan' => 'pelanggan', 'deskripsi' => 'internet mati', 'status' => 'baru',
         ]);
         WorkOrderPelanggan::create(['work_order_id' => $wo->id, 'billing_customer_id' => 55,
@@ -114,6 +114,18 @@ class LaporanDariWorkOrderTest extends TestCase
         $this->assertEquals([self::REKAN => false, self::HELPER => true], $tag, 'rekan ter-tag, helper ditandai helper, PIC tidak ditag');
         $this->assertSame(0, LaporanKehadiran::where('laporan_id', $l->id)->count(), 'ikut dari awal = ikut jam laporan');
         $this->assertTrue($wo->log()->where('aksi', 'laporan')->exists());
+    }
+
+    public function test_jenis_aktivasi_kembali_tersedia_dan_jadi_laporan_pemasangan(): void
+    {
+        $jenis = JenisPekerjaan::where('kode', 'aktivasi_kembali')->firstOrFail();
+        $this->assertTrue($jenis->aktif);
+        $this->assertTrue($jenis->perlu_pelanggan);
+        $this->assertSame((int) JenisPekerjaan::max('urutan'), $jenis->urutan, 'ditaruh paling akhir, urutan lama tidak berubah');
+        $this->assertSame(1, JenisPekerjaan::where('kode', 'instalasi')->value('urutan'));
+
+        $wo = $this->kerjakan($this->wo('aktivasi_kembali'));
+        $this->assertSame('pemasangan', LaporanKerja::findOrFail($wo->laporan_kerja_id)->jenis_kegiatan);
     }
 
     public function test_rekan_yang_menyusul_dapat_jam_sendiri(): void
