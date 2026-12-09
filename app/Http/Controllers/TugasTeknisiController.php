@@ -152,6 +152,37 @@ class TugasTeknisiController extends Controller
             . '. Admin sudah dikabari. Tekan "Mulai kerjakan" saat kembali ke lokasi.');
     }
 
+    /** Simpan foto (sudah dikompres server, maks 1280 px WebP) ke log aksi teknisi terakhir di WO ini. */
+    private function simpanFotoLog(WorkOrder $wo, string $aksi, array $berkas): ?string
+    {
+        try {
+            if (! \Illuminate\Support\Facades\Schema::hasColumn('work_order_log', 'foto')) {
+                return null;
+            }
+            $log = \App\Models\WorkOrderLog::where('work_order_id', $wo->id)->where('aksi', $aksi)
+                ->where('user_id', session('user_id'))->latest('id')->first();
+            if (! $log) {
+                return null;
+            }
+            $path = [];
+            foreach (array_slice($berkas, 0, \App\Models\WorkOrderLog::FOTO_MAKS) as $f) {
+                $hasil = \App\Services\KompresFoto::kompres($f);
+                $p = 'work_order/' . now()->format('Y/m') . '/' . $wo->id . '-' . \Illuminate\Support\Str::random(16) . '.' . $hasil['ext'];
+                \Illuminate\Support\Facades\Storage::disk('public')->put($p, $hasil['biner']);
+                $path[] = $p;
+            }
+            if ($path) {
+                $log->update(['foto' => array_merge($log->foto ?? [], $path)]);
+            }
+
+            return null;
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Foto aksi WO #' . $wo->id . ' gagal disimpan: ' . $e->getMessage());
+
+            return 'Status tersimpan, tetapi foto gagal disimpan: ' . ($e instanceof \InvalidArgumentException ? $e->getMessage() : 'lampirkan lewat laporan kerja.');
+        }
+    }
+
     /** Teknisi mengajukan pengecualian atas catatan disiplin / garansi (alasan + bukti). */
     public function ajukanCatatan(Request $request, \App\Models\WorkOrderCatatan $catatan)
     {
@@ -188,7 +219,9 @@ class TugasTeknisiController extends Controller
             'garansi_penyebab' => ['nullable', Rule::in(array_keys(\App\Models\WorkOrderCatatan::PENYEBAB))],
             'garansi_alasan' => 'nullable|string|max:1000',
             'garansi_bukti' => 'nullable|image|max:8192',
-        ], [], ['garansi_bukti' => 'foto bukti penyebab']);
+            'foto' => 'nullable|array|max:' . \App\Models\WorkOrderLog::FOTO_MAKS,
+            'foto.*' => 'image|max:8192',
+        ], [], ['garansi_bukti' => 'foto bukti penyebab', 'foto' => 'foto', 'foto.*' => 'foto']);
 
         // WO dalam masa garansi: penyebab kendala berulang wajib diisi saat Selesai
         $isiGaransi = $data['aksi'] === 'selesai' && $workOrder->garansi_dari_id && \App\Services\DisiplinWorkOrder::siap()
@@ -217,6 +250,9 @@ class TugasTeknisiController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
+        // foto dari kamera ikut tercatat di riwayat aksi ini (dikompres; gagal simpan foto tidak membatalkan aksi)
+        $fotoGagal = $request->hasFile('foto') ? $this->simpanFotoLog($workOrder, $data['aksi'], $request->file('foto')) : null;
+
         // disiplin: lokasi GPS, status sekaligus, penyebab garansi. Gagal di sini tidak membatalkan aksi.
         $peringatan = [];
         try {
@@ -233,6 +269,7 @@ class TugasTeknisiController extends Controller
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('Disiplin aksi WO gagal: ' . $e->getMessage());
         }
+        $peringatan[] = $fotoGagal;
         $peringatan = array_values(array_filter($peringatan));
         if ($peringatan) {
             session()->flash('warning', implode(' ', $peringatan));

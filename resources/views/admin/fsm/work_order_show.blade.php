@@ -7,12 +7,22 @@
     $dipilih = $wo->penugasan->pluck('user_id')->all();
     $utama = optional($wo->penugasan->firstWhere('utama', true))->user_id;
 @endphp
+@php
+    $komentarWo = \App\Services\KomentarWorkOrder::adaTabel() && \App\Services\KomentarWorkOrder::bolehAkses($wo);
+    $belumKomentarWo = $komentarWo ? \App\Services\KomentarWorkOrder::belumDibaca($wo->id) : 0;
+@endphp
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
         <h4 class="fw-bold mb-1">{{ $wo->nomor }} {!! $wo->badgeStatus() !!}</h4>
         <p class="text-muted mb-0">{{ $wo->jenis->nama ?? '-' }} · prioritas {{ \App\Models\WorkOrder::PRIORITAS[$wo->prioritas] ?? $wo->prioritas }} · dibuat {{ $wo->created_at->format('d-m-Y H:i') }}</p>
     </div>
     <div class="d-flex gap-2">
+        @if ($komentarWo)
+            <button type="button" class="btn btn-outline-primary btn-sm position-relative" data-chat-wo="{{ $wo->id }}" title="Komentar work order">
+                <i class="bx bx-message-rounded-dots me-1"></i> Komentar
+                @if ($belumKomentarWo)<span class="notif-chat badge rounded-pill bg-danger ms-1">{{ $belumKomentarWo }}</span>@endif
+            </button>
+        @endif
         @if ($berjalan)
             <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#ubahWo"><i class="bx bx-edit me-1"></i> Ubah</button>
             <button class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#batalWo"><i class="bx bx-x me-1"></i> Batalkan</button>
@@ -160,6 +170,7 @@
                                 </div>
                                 <div class="small text-muted">{{ $l->user_nama ?? '#' . $l->user_id }} · {{ $l->created_at?->format('d-m-Y H:i') }}</div>
                                 @if ($l->catatan)<div class="small" style="white-space: pre-line">{{ $l->catatan }}</div>@endif
+                                @include('layouts.partials.foto_log', ['log' => $l])
                                 @if ($l->lat !== null)<div class="small"><a href="https://www.google.com/maps/search/?api=1&query={{ urlencode($l->lat . ',' . $l->lng) }}" target="_blank" rel="noopener"><i class="bx bx-current-location"></i> lokasi teknisi</a>@if ($l->jarak_m !== null) · <span class="{{ $l->jarak_m > (int) \App\Services\Kpi\PengaturanKpi::get('kpi_gps_radius_m') && (int) \App\Services\Kpi\PengaturanKpi::get('kpi_gps_radius_m') > 0 ? 'text-danger fw-semibold' : 'text-muted' }}">±{{ \App\Services\DisiplinWorkOrder::teksJarak((int) $l->jarak_m) }} dari titik pekerjaan</span>@endif @if ($l->akurasi_m)<span class="text-muted">(akurasi ±{{ $l->akurasi_m }} m)</span>@endif</div>
                                 @elseif (in_array($l->aksi, ['mulai', 'selesai'], true) && $l->created_at && \App\Services\DisiplinWorkOrder::siap() && $l->created_at->gte(\App\Services\DisiplinWorkOrder::berlakuSejak()))<div class="small text-danger"><i class="bx bx-error"></i> tanpa lokasi GPS</div>@endif
                             </div>

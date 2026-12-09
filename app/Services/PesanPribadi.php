@@ -23,8 +23,6 @@ use Illuminate\Support\Str;
 class PesanPribadi
 {
     public const SISI_MAKS = 1280;          // sisi terpanjang foto (px)
-    public const MUTU_WEBP = 60;
-    public const MUTU_JPEG = 65;
     public const FOTO_MAKS_KB = 8192;       // unggahan mentah sebelum dikompres server
     public const SUARA_MAKS_KB = 1536;      // ±10 menit di 16 kbps; dibatasi juga oleh durasi
     public const SUARA_MAKS_DETIK = 180;
@@ -41,8 +39,16 @@ class PesanPribadi
         return self::$adaTabel ??= Schema::hasTable('pesan_percakapan') && Schema::hasTable('pesan');
     }
 
+    private static ?bool $adaKolomWo = null;
+
+    public static function adaKolomWo(): bool
+    {
+        return self::$adaKolomWo ??= Schema::hasColumn('pesan', 'work_order_id');
+    }
+
     public static function reset(): void
     {
+        self::$adaKolomWo = null;
         self::$adaTabel = null;
         self::$adaKolomAktif = null;
     }
@@ -258,6 +264,15 @@ class PesanPribadi
             }
         }
 
+        // komentar private terkait work order: pengirim & penerima harus bisa membuka WO tersebut
+        $woId = ! $laporanId && ! empty($data['work_order_id']) && self::adaKolomWo() ? (int) $data['work_order_id'] : null;
+        if ($woId) {
+            $wo = \App\Models\WorkOrder::find($woId);
+            if (! $wo || ! KomentarWorkOrder::bolehAkses($wo) || ! KomentarWorkOrder::bolehAkses($wo, $penerimaId, self::roleUser($penerimaId))) {
+                throw new \InvalidArgumentException('Penerima tidak terkait dengan work order ini.');
+            }
+        }
+
         $lampiran = null;
         if ($foto) {
             $lampiran = self::simpanFoto($foto);
@@ -266,7 +281,7 @@ class PesanPribadi
         }
 
         try {
-            $pesan = DB::transaction(function () use ($pengirimId, $penerimaId, $isi, $data, $laporanId, $foto, $suara, $durasi, $lampiran) {
+            $pesan = DB::transaction(function () use ($pengirimId, $penerimaId, $isi, $data, $laporanId, $woId, $foto, $suara, $durasi, $lampiran) {
                 $p = self::percakapan($pengirimId, $penerimaId);
 
                 $replyId = ! empty($data['reply_to_id'])
@@ -283,6 +298,7 @@ class PesanPribadi
                     'lampiran_ukuran' => $lampiran['size'] ?? null,
                     'durasi' => $suara ? max(1, min(self::SUARA_MAKS_DETIK, (int) $durasi)) : null,
                     'laporan_id' => $laporanId,
+                    ...($woId ? ['work_order_id' => $woId] : []),
                     'penting' => ! empty($data['penting']),
                 ]);
 
@@ -300,7 +316,7 @@ class PesanPribadi
 
         // Chat biasa cukup lewat badge di aplikasi. Telegram hanya untuk pesan terkait laporan kerja
         // (komentar private) atau yang sengaja ditandai "penting" oleh pengirim.
-        if ($pesan->laporan_id || $pesan->penting) {
+        if ($pesan->laporan_id || $pesan->work_order_id || $pesan->penting) {
             self::kabariTelegram($pesan, $penerimaId);
         }
 
@@ -318,6 +334,7 @@ class PesanPribadi
             $nama = session('user_name') ?: (self::profil($pesan->pengirim_id)['name'] ?? 'Seseorang');
             $teks = '<b>' . ($pesan->penting ? '❗ Pesan penting' : '💬 Pesan private') . ' dari ' . $esc($nama) . "</b>\n"
                 . ($pesan->laporan_id ? 'Terkait: ' . $esc(NotifikasiService::judulLaporan($pesan->laporan)) . "\n" : '')
+                . ($pesan->work_order_id ? 'Terkait: ' . $esc(($pesan->workOrder->nomor ?? 'WO') . ' · ' . ($pesan->workOrder->jenis->nama ?? '')) . "\n" : '')
                 . "\n<i>" . $esc($pesan->ringkas(300)) . "</i>\n"
                 . "\nBalas: " . $esc(route('pesan.index', ['dengan' => $pesan->pengirim_id]));
             \App\Jobs\SendTelegramNotification::dispatchAfterResponse('message', ['message' => $teks, 'chat_id' => $chatId], session('api_token'), false);
@@ -326,77 +343,14 @@ class PesanPribadi
         }
     }
 
-    /**
-     * Kompres foto di server apa pun yang dikirim browser: sisi terpanjang ≤ 1280 px, WebP q60 (JPEG q65 bila
-     * server tanpa WebP). Re-encode sekaligus membuang EXIF (lokasi GPS kamera ikut terhapus).
-     */
+    /** Foto pesan: dikompres (KompresFoto) lalu disimpan terenkripsi. */
     public static function simpanFoto(UploadedFile $file): array
     {
-        $info = @getimagesize($file->getRealPath());
-        if (! $info || ! in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP, IMAGETYPE_GIF, IMAGETYPE_BMP], true)) {
-            throw new \InvalidArgumentException('Format foto tidak didukung (pakai JPG, PNG, atau WebP).');
-        }
-        [$w, $h] = $info;
-        if ($w * $h > 50_000_000) {
-            throw new \InvalidArgumentException('Resolusi foto terlalu besar.');
-        }
+        $f = KompresFoto::kompres($file, self::SISI_MAKS);
+        $path = 'pesan/' . now()->format('Y/m') . '/' . Str::uuid() . '.' . $f['ext'];
+        Storage::disk('local')->put($path, SandiPesan::enkripsi($f['biner'])); // disimpan terenkripsi
 
-        $lamaMemori = ini_get('memory_limit');
-        @ini_set('memory_limit', '512M');
-        try {
-            $src = match ($info[2]) {
-                IMAGETYPE_JPEG => @imagecreatefromjpeg($file->getRealPath()),
-                IMAGETYPE_PNG => @imagecreatefrompng($file->getRealPath()),
-                IMAGETYPE_WEBP => @imagecreatefromwebp($file->getRealPath()),
-                IMAGETYPE_GIF => @imagecreatefromgif($file->getRealPath()),
-                IMAGETYPE_BMP => @imagecreatefrombmp($file->getRealPath()),
-            };
-            if (! $src) {
-                throw new \InvalidArgumentException('Foto rusak atau tidak bisa dibaca.');
-            }
-
-            // putar sesuai orientasi kamera (EXIF) sebelum metadata dibuang
-            if ($info[2] === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
-                $o = (int) (@exif_read_data($file->getRealPath())['Orientation'] ?? 1);
-                $putar = [3 => 180, 6 => -90, 8 => 90][$o] ?? 0;
-                if ($putar) {
-                    $baru = imagerotate($src, $putar, 0);
-                    imagedestroy($src);
-                    $src = $baru;
-                }
-            }
-
-            $w = imagesx($src);
-            $h = imagesy($src);
-            $skala = min(1, self::SISI_MAKS / max($w, $h));
-            $nw = max(1, (int) round($w * $skala));
-            $nh = max(1, (int) round($h * $skala));
-
-            $webp = function_exists('imagewebp');
-            $dst = imagecreatetruecolor($nw, $nh);
-            if ($webp) {
-                imagealphablending($dst, false);
-                imagesavealpha($dst, true);
-                imagefill($dst, 0, 0, imagecolorallocatealpha($dst, 255, 255, 255, 127));
-            } else {
-                imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
-            }
-            imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
-            imagedestroy($src);
-
-            ob_start();
-            $webp ? imagewebp($dst, null, self::MUTU_WEBP) : imagejpeg($dst, null, self::MUTU_JPEG);
-            $biner = ob_get_clean();
-            imagedestroy($dst);
-        } finally {
-            @ini_set('memory_limit', $lamaMemori);
-        }
-
-        $ext = $webp ? 'webp' : 'jpg';
-        $path = 'pesan/' . now()->format('Y/m') . '/' . Str::uuid() . '.' . $ext;
-        Storage::disk('local')->put($path, SandiPesan::enkripsi($biner)); // disimpan terenkripsi
-
-        return ['path' => $path, 'mime' => $webp ? 'image/webp' : 'image/jpeg', 'size' => strlen($biner)];
+        return ['path' => $path, 'mime' => $f['mime'], 'size' => strlen($f['biner'])];
     }
 
     /** Voice note sudah dikompres di browser (Opus 16 kbps); server hanya memeriksa jenis & ukuran. */
@@ -441,7 +395,11 @@ class PesanPribadi
                 'id' => $m->laporan_id,
                 'judul' => $m->laporan ? NotifikasiService::judulLaporan($m->laporan) : 'Laporan #' . $m->laporan_id,
                 'url' => PusatNotifikasi::urlLaporan($m->laporan_id),
-            ] : null,
+            ] : ($m->work_order_id ? [ // chip yang sama untuk komentar private work order
+                'id' => $m->work_order_id,
+                'judul' => $m->workOrder->nomor ?? ('WO #' . $m->work_order_id),
+                'url' => $m->workOrder ? KomentarWorkOrder::url($m->workOrder, session('user_role')) : '#',
+            ] : null),
             'reply_to' => $reply ? [
                 'id' => $reply->id,
                 'is_me' => (int) $reply->pengirim_id === $userId,

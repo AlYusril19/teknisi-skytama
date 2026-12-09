@@ -1,8 +1,5 @@
 'use strict';
 
-// Ambil variabel global dari Blade
-const apiBaseUrl = window.config.apiBaseUrl;
-const apiToken = window.config.apiToken;
 
 document.addEventListener('DOMContentLoaded', function () {
   // Elemen-elemen penting
@@ -47,47 +44,45 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   };
 
-  // Tombol simpan crop dan upload
+  // Tombol simpan crop dan upload: dikirim ke server web ini (bukan langsung ke API Gudang),
+  // server mengompres ulang ke JPEG < 2 MB lalu meneruskannya ke Gudang.
   cropSaveBtn.onclick = () => {
-  if (!croppieInstance) return;
+    if (!croppieInstance) return;
+    cropSaveBtn.disabled = true;
 
-  croppieInstance.result({
+    croppieInstance.result({
       type: 'blob',
-      size: { width: 400, height: 400 }, // Ukuran output crop persegi 400x400 px
-      format: 'png',
-      quality: 1.0,
-      circle: false, // <-- Ganti dari true menjadi false agar hasil crop persegi (bukan lingkaran)
-  }).then(blob => {
-      const newImageUrl = URL.createObjectURL(blob);
-      accountUserImage.src = newImageUrl;
+      size: { width: 600, height: 600 },
+      format: 'jpeg',
+      quality: 0.85,
+      circle: false // hasil persegi; tampilan bulat diatur CSS
+    }).then(blob => {
+      accountUserImage.src = URL.createObjectURL(blob);
       cropModal.style.display = 'none';
 
-      // Upload file hasil crop
-      let formData = new FormData();
-      formData.append('photo', blob, 'cropped.png');
-      formData.append('_method', 'PUT');
+      const formData = new FormData();
+      formData.append('photo', blob, 'profil.jpg');
+      const token = document.querySelector('#formUploadPhoto input[name="_token"]');
 
-      $.ajax({
-      url: apiBaseUrl + '/api/user/profile-update',
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + apiToken },
-      data: formData,
-      processData: false,
-      contentType: false,
-      success: function (response) {
-          alert(response.message);
-          if (response.photo_url) {
-          let newPhotoUrl = response.photo_url + '?t=' + new Date().getTime();
-          setTimeout(() => { location.reload(); }, 300);
-          }
-      },
-      error: function (xhr) {
-          alert('Gagal mengunggah foto: ' + xhr.responseText);
-          accountUserImage.src = resetImage;
-          fileInput.value = '';
-      }
+      return fetch(fileInput.dataset.url, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': token ? token.value : '' },
+        body: formData,
+        credentials: 'same-origin'
+      }).then(async res => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const err = data.errors ? Object.values(data.errors).flat().join(' ') : '';
+          throw new Error(err || data.message || ('Kode ' + res.status));
+        }
+        alert(data.message || 'Foto profil berhasil diperbarui!');
+        setTimeout(() => { location.reload(); }, 300);
       });
-  });
+    }).catch(e => {
+      alert('Gagal mengunggah foto: ' + e.message);
+      accountUserImage.src = resetImage; // foto lama tetap ditampilkan
+      fileInput.value = '';
+    }).finally(() => { cropSaveBtn.disabled = false; });
   };
 
   // Tombol batal crop
@@ -97,7 +92,7 @@ document.addEventListener('DOMContentLoaded', function () {
   };
 
   // Reset file input dan gambar asli
-  resetFileInput.onclick = () => {
+  if (resetFileInput) resetFileInput.onclick = () => {
   fileInput.value = '';
   accountUserImage.src = resetImage;
   };

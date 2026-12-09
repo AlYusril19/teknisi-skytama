@@ -4,9 +4,21 @@
 @php
     $aksi = $ikut ? collect(\App\Services\AlurWorkOrder::AKSI_TEKNISI)->filter(fn ($a) => in_array($wo->status, $a[0], true))->keys() : collect();
 @endphp
+@php
+    $komentarWo = \App\Services\KomentarWorkOrder::adaTabel() && \App\Services\KomentarWorkOrder::bolehAkses($wo);
+    $belumKomentarWo = $komentarWo ? \App\Services\KomentarWorkOrder::belumDibaca($wo->id) : 0;
+@endphp
 <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
     <h4 class="fw-bold mb-0">{{ $wo->nomor }}</h4>
-    {!! $wo->badgeStatus() !!}
+    <div class="d-flex align-items-center gap-2">
+        @if ($komentarWo)
+            <button type="button" class="btn btn-outline-primary btn-sm position-relative" data-chat-wo="{{ $wo->id }}" title="Komentar work order">
+                <i class="bx bx-message-rounded-dots me-1"></i> Komentar
+                @if ($belumKomentarWo)<span class="notif-chat badge rounded-pill bg-danger ms-1">{{ $belumKomentarWo }}</span>@endif
+            </button>
+        @endif
+        {!! $wo->badgeStatus() !!}
+    </div>
 </div>
 
 <div class="card mb-3">
@@ -150,7 +162,14 @@
                         <input type="file" class="form-control form-control-sm" name="garansi_bukti" accept="image/*" capture="environment">
                     </div>
                 @endif                <label class="form-label" for="catatan">Catatan <span class="text-muted small">(wajib untuk Tunda & Selesai)</span></label>
-                <textarea class="form-control mb-3" id="catatan" name="catatan" rows="3" maxlength="2000" placeholder="mis. Kabel disambung ulang, 12 pelanggan normal kembali">{{ old('catatan') }}</textarea>
+                <textarea class="form-control mb-2" id="catatan" name="catatan" rows="3" maxlength="2000" placeholder="mis. Kabel disambung ulang, 12 pelanggan normal kembali">{{ old('catatan') }}</textarea>
+                {{-- foto dari kamera (opsional), ikut tercatat di riwayat; dikompres di HP & server --}}
+                <div class="mb-3">
+                    <label class="btn btn-sm btn-outline-secondary mb-0" for="fotoAksi"><i class="bx bx-camera me-1"></i> Ambil foto</label>
+                    <input type="file" class="d-none" id="fotoAksi" name="foto[]" accept="image/*" capture="environment" multiple>
+                    <span class="small text-muted ms-1">opsional, maks {{ \App\Models\WorkOrderLog::FOTO_MAKS }} foto (mis. kondisi sebelum / sesudah)</span>
+                    <div class="foto-pratinjau-list mt-2" id="fotoAksiPratinjau"></div>
+                </div>
                 <div class="d-flex flex-wrap gap-2">
                     @foreach ($aksi as $a)
                         <button type="button" data-aksi="{{ $a }}" class="btn btn-aksi {{ $a === 'selesai' ? 'btn-success' : ($a === 'tunda' ? 'btn-outline-warning' : 'btn-primary') }}">
@@ -256,6 +275,7 @@
             <li class="list-group-item">
                 <strong>{{ ucfirst(str_replace('_', ' ', $l->aksi)) }}</strong> · {{ $l->user_nama }} · {{ $l->created_at?->format('d-m H:i') }}
                 @if ($l->catatan)<div class="text-muted" style="white-space: pre-line">{{ $l->catatan }}</div>@endif
+                @include('layouts.partials.foto_log', ['log' => $l])
             </li>
         @endforeach
     </ul>
@@ -263,6 +283,17 @@
 @endsection
 
 @section('js')
+<style>
+    .foto-pratinjau-list { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .foto-pratinjau { position: relative; width: 84px; }
+    .foto-pratinjau img { width: 84px; height: 84px; object-fit: cover; border-radius: .4rem; border: 1px solid #ddd; }
+    .foto-pratinjau .btn-close { position: absolute; top: 2px; right: 2px; background-color: #fff; border-radius: 50%; padding: .3rem; font-size: .6rem; }
+    .foto-pratinjau small { display: block; text-align: center; color: #8592a3; font-size: .7rem; }
+</style>
+<script src="{{ asset('js/kompres-foto.js') }}?v={{ filemtime(public_path('js/kompres-foto.js')) }}"></script>
+<script>
+window.KompresFoto && KompresFoto.pasang(document.getElementById('fotoAksi'), document.getElementById('fotoAksiPratinjau'), {{ \App\Models\WorkOrderLog::FOTO_MAKS }});
+</script>
 <script>
 (function () {
     const form = document.getElementById('formAksi');

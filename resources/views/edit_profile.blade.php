@@ -9,6 +9,7 @@
                 <!-- Account -->
                 <div class="card-body">
                     <form id="formUploadPhoto" enctype="multipart/form-data">
+                        @csrf
                         <div class="d-flex align-items-start align-items-sm-center gap-4">
                             <img
                                 src="{{ $userProfil ? config('api.base_url').'/storage/'.$userProfil : asset('sneat/assets/img/avatars/1.png') }}"
@@ -28,13 +29,13 @@
                                     name="photo"
                                     class="account-file-input"
                                     hidden
-                                    accept="image/*"
+                                    accept="image/*" data-url="{{ route('profil.foto') }}"
                                     />
                                 </label>
 
                                 <button type="button" class="account-image-reset" hidden> </button>
 
-                                <p class="mb-0">Allowed JPG, GIF or PNG. Max size of 2048K</p>
+                                <p class="mb-0">JPG, PNG, WebP atau GIF, ukuran berapa pun: foto otomatis dipotong &amp; dikompres.</p>
                             </div>
                         </div>
                         <hr>

@@ -304,6 +304,13 @@ Route::middleware(['auth.api'])->group(function () {
     Route::get('/chat-reimburse/{reimburse}/fetch', [\App\Http\Controllers\ChatReimburseController::class, 'fetch'])->name('chat-reimburse.fetch');
     Route::post('/chat-reimburse', [\App\Http\Controllers\ChatReimburseController::class, 'store'])->name('chat-reimburse.store');
 
+    // ganti foto profil (semua portal): dikompres di server lalu diteruskan ke Gudang (batas Gudang 2 MB)
+    Route::post('/profil/foto', [\App\Http\Controllers\FotoProfilController::class, 'update'])->name('profil.foto')->middleware('throttle:10,1');
+
+    // komentar work order: tim teknisi WO atau admin berizin work order (dicek di controller)
+    Route::get('/chat-wo/{workOrder}/fetch', [\App\Http\Controllers\ChatWorkOrderController::class, 'fetch'])->whereNumber('workOrder')->name('chat-wo.fetch');
+    Route::post('/chat-wo', [\App\Http\Controllers\ChatWorkOrderController::class, 'store'])->name('chat-wo.store');
+
     // pesan pribadi antar user portal admin & teknisi (akses dicek di controller)
     Route::get('/pesan', [\App\Http\Controllers\PesanController::class, 'index'])->name('pesan.index');
     Route::get('/pesan/daftar', [\App\Http\Controllers\PesanController::class, 'daftar'])->name('pesan.daftar');

@@ -251,6 +251,12 @@
       this.tombolFoto.title = 'Kirim foto'; this.tombolFoto.setAttribute('aria-label', 'Kirim foto');
       this.tombolFoto.appendChild(icon('bx-image-add'));
       this.inputFile = el('input'); this.inputFile.type = 'file'; this.inputFile.accept = 'image/*'; this.inputFile.hidden = true;
+      // kamera: di HP langsung membuka kamera belakang; di laptop memakai webcam (lihat bukaKamera)
+      this.tombolKamera = el('button', 'btn btn-icon btn-text-secondary'); this.tombolKamera.type = 'button';
+      this.tombolKamera.title = 'Ambil foto dengan kamera'; this.tombolKamera.setAttribute('aria-label', 'Ambil foto dengan kamera');
+      this.tombolKamera.appendChild(icon('bx-camera'));
+      this.inputKamera = el('input'); this.inputKamera.type = 'file'; this.inputKamera.accept = 'image/*';
+      this.inputKamera.setAttribute('capture', 'environment'); this.inputKamera.hidden = true;
       this.input = el('textarea', 'form-control'); this.input.rows = 1; this.input.maxLength = 4000;
       this.input.placeholder = 'Tulis pesan...'; this.input.setAttribute('aria-label', 'Tulis pesan');
       this.tombolKirim = el('button', 'btn btn-icon btn-primary'); this.tombolKirim.type = 'submit';
@@ -265,7 +271,7 @@
       this.tombolPenting.setAttribute('aria-label', 'Tandai pesan penting');
       this.tombolPenting.appendChild(icon('bx-error-circle'));
       this.penting = false;
-      this.form.append(this.tombolFoto, this.tombolPenting, this.inputFile, this.input, this.tombolRekam, this.tombolKirim);
+      this.form.append(this.tombolKamera, this.tombolFoto, this.tombolPenting, this.inputFile, this.inputKamera, this.input, this.tombolRekam, this.tombolKirim);
       this.barRekam = el('div', 'pesan-rekam d-none');
       kaki.append(this.info, this.barBalas, this.barFoto, this.form, this.barRekam);
       this.kaki = kaki;
@@ -289,7 +295,9 @@
       this.input.addEventListener('input', () => { this.ukurInput(); this.aturTombol(); });
       this.tombolFoto.addEventListener('click', () => this.inputFile.click());
       this.tombolPenting.addEventListener('click', () => this.aturPenting(!this.penting));
-      this.inputFile.addEventListener('change', () => this.pilihFoto());
+      this.inputFile.addEventListener('change', () => { const f = this.inputFile.files[0]; this.inputFile.value = ''; this.pilihFoto(f); });
+      this.inputKamera.addEventListener('change', () => { const f = this.inputKamera.files[0]; this.inputKamera.value = ''; this.pilihFoto(f); });
+      this.tombolKamera.addEventListener('click', () => this.bukaKamera());
       this.tombolRekam.addEventListener('click', () => this.mulaiRekam());
       this.body.addEventListener('click', e => {
         const b = e.target.closest('.pesan-balas');
@@ -623,9 +631,44 @@
     }
     batalBalas() { this.replyTo = null; this.barBalas.classList.add('d-none'); this.barBalas.textContent = ''; }
 
-    async pilihFoto() {
-      const file = this.inputFile.files[0];
-      this.inputFile.value = '';
+    /** HP / tablet: input capture (kamera bawaan). Laptop: webcam lewat getUserMedia; gagal → pilih file. */
+    async bukaKamera() {
+      if (window.matchMedia('(pointer: coarse)').matches || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        this.inputKamera.click();
+        return;
+      }
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } }, audio: false });
+      } catch (e) {
+        this.setInfo('Kamera tidak bisa dibuka (izin ditolak / tidak ada kamera). Pilih foto dari file.');
+        this.inputFile.click();
+        return;
+      }
+      const o = el('div', 'pesan-kamera');
+      o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Kamera');
+      const video = el('video'); video.autoplay = true; video.playsInline = true; video.muted = true; video.srcObject = stream;
+      const bar = el('div', 'pesan-kamera-bar');
+      const batal = el('button', 'btn btn-label-secondary', 'Batal'); batal.type = 'button';
+      const jepret = el('button', 'btn btn-primary'); jepret.type = 'button';
+      jepret.append(icon('bx-camera'), document.createTextNode(' Ambil foto'));
+      bar.append(batal, jepret);
+      o.append(video, bar);
+      document.body.appendChild(o);
+      const tutup = () => { stream.getTracks().forEach(t => t.stop()); o.remove(); document.removeEventListener('keydown', esc); };
+      const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); tutup(); } };
+      document.addEventListener('keydown', esc);
+      batal.addEventListener('click', tutup);
+      jepret.addEventListener('click', () => {
+        const c = document.createElement('canvas');
+        c.width = video.videoWidth || 1280; c.height = video.videoHeight || 720;
+        c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+        c.toBlob(b => { tutup(); if (b) this.pilihFoto(new File([b], 'kamera.jpg', { type: 'image/jpeg' })); }, 'image/jpeg', 0.9);
+      });
+      jepret.focus();
+    }
+
+    async pilihFoto(file) {
       if (!file) return;
       if (!file.type.startsWith('image/')) { this.setInfo('Pilih file gambar.'); return; }
       this.setInfo('');

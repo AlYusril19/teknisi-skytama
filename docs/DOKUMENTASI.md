@@ -3,6 +3,7 @@
 > Kondisi kode: `master` @ `698e563` (Beta-Version-1.9.0). Laravel 10, database `teknisi_by_claude`.
 > Dokumen ini adalah **peta kerja**: alur bisnis, tabel, file, dan aturan yang harus dijaga saat mengubah web.
 > Riwayat keputusan desain (kenapa sesuatu dibuat begitu) ada di [`RANCANGAN-FSM.md`](RANCANGAN-FSM.md) — indeksnya di §17.
+> Rancangan tracking lokasi teknisi selama WO (untuk aplikasi Android, belum dikerjakan): [`RANCANGAN-TRACKING-ANDROID.md`](RANCANGAN-TRACKING-ANDROID.md).
 
 **Cara memakai dokumen ini saat mau mengubah sesuatu**
 

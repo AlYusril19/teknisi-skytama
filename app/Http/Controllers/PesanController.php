@@ -74,7 +74,7 @@ class PesanController extends Controller
         $pesan = collect();
         $adaLagi = false;
         if ($p) {
-            $q = Pesan::where('percakapan_id', $p->id)->with(['replyTo', 'laporan']);
+            $q = Pesan::where('percakapan_id', $p->id)->with(['replyTo', 'laporan', 'workOrder']);
             if ($after > 0) {
                 $pesan = $q->where('id', '>', $after)->orderBy('id')->limit(200)->get();
             } else {
@@ -107,6 +107,7 @@ class PesanController extends Controller
             'isi' => 'nullable|string|max:4000',
             'reply_to_id' => 'nullable|integer',
             'laporan_id' => 'nullable|integer',
+            'work_order_id' => 'nullable|integer',
             'foto' => 'nullable|file|max:' . PesanPribadi::FOTO_MAKS_KB,
             'suara' => 'nullable|file|max:' . PesanPribadi::SUARA_MAKS_KB,
             'durasi' => 'nullable|integer|min:0|max:3600',
@@ -121,7 +122,7 @@ class PesanController extends Controller
         } catch (\InvalidArgumentException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
-        $pesan->load(['replyTo', 'laporan']);
+        $pesan->load(['replyTo', 'laporan', 'workOrder']);
 
         return response()->json(['success' => true, 'pesan' => PesanPribadi::format($pesan, $this->uid())]);
     }

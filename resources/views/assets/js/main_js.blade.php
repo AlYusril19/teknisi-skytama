@@ -21,13 +21,12 @@
 {{-- cache url api --}}
 <script>
   window.config = {
-    apiBaseUrl: "{{ config('api.base_url') }}",
-    apiToken: "{{ session('api_token') }}"
+    apiBaseUrl: "{{ config('api.base_url') }}"
   };
 </script>
 {{-- crop photo --}}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/croppie/2.6.5/croppie.min.js"></script>
-<script src="{{ asset('js/post_profil.js') }}"></script>
+<script src="{{ asset('js/post_profil.js') }}?v={{ filemtime(public_path('js/post_profil.js')) }}"></script>
 {{-- himbauan biodata --}}
 <script>
   window.idTele = @json($idTele);

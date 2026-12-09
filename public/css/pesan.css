@@ -105,3 +105,8 @@
 
 /* pesan ditandai penting (dikabari juga lewat Telegram) */
 .pesan-bubble .pesan-penting { display: inline-flex; align-items: center; gap: .2rem; font-size: .72rem; font-weight: 600; color: #ffab00; margin-bottom: .2rem; }
+
+/* kamera webcam (laptop) */
+.pesan-kamera { position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, .9); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 1rem; }
+.pesan-kamera video { max-width: 100%; max-height: calc(100vh - 7rem); border-radius: .5rem; background: #000; }
+.pesan-kamera-bar { display: flex; gap: .75rem; }

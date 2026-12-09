@@ -16,6 +16,8 @@
   const JENIS = {
     laporan: { fetch: id => '/chat-laporan/' + id + '/fetch', store: '/chat-laporan', kunci: 'laporan_id', mention: true },
     reimburse: { fetch: id => '/chat-reimburse/' + id + '/fetch', store: '/chat-reimburse', kunci: 'reimburse_id', mention: false },
+    // komentar work order (tim WO + admin); admin bisa memilih Private seperti di laporan
+    wo: { fetch: id => '/chat-wo/' + id + '/fetch', store: '/chat-wo', kunci: 'work_order_id', mention: false, privat: 'work_order_id' },
   };
 
   const state = {
@@ -40,7 +42,7 @@
 
   // ---- komentar private (admin): dikirim sebagai pesan pribadi terkait laporan, tidak tampil di diskusi terbuka ----
   function privatTersedia() {
-    return cfg.portal === 'admin' && window.Pesan && state.jenis === 'laporan' && state.participants.length > 0;
+    return cfg.portal === 'admin' && window.Pesan && ['laporan', 'wo'].includes(state.jenis) && state.participants.length > 0;
   }
 
   function aturPrivat() {
@@ -52,9 +54,10 @@
     document.getElementById(modePrivat ? 'chatModePrivat' : 'chatModeTerbuka').checked = true;
     modalEl.classList.toggle('chat-mode-privat', modePrivat);
     if (mentionBtn) mentionBtn.classList.toggle('d-none', modePrivat);
-    if (inputEl && JENIS[state.jenis].mention) {
+    if (inputEl && (JENIS[state.jenis].mention || JENIS[state.jenis].privat)) {
       const nama = privatSelect.selectedOptions[0] ? privatSelect.selectedOptions[0].dataset.nama : '';
-      inputEl.placeholder = modePrivat ? 'Pesan private untuk ' + nama + ' (hanya dia yang melihat)...' : 'Tulis komentar... ketik @ untuk menyebut user';
+      inputEl.placeholder = modePrivat ? 'Pesan private untuk ' + nama + ' (hanya dia yang melihat)...'
+        : (JENIS[state.jenis].mention ? 'Tulis komentar... ketik @ untuk menyebut user' : 'Tulis komentar...');
     }
   }
 
@@ -92,7 +95,7 @@
     state.sending = true;
     sendBtn.disabled = true;
     try {
-      await window.Pesan.kirimPrivat({ penerima_id: opt.value, laporan_id: state.laporanId, isi: text });
+      await window.Pesan.kirimPrivat({ penerima_id: opt.value, [JENIS[state.jenis].privat || 'laporan_id']: state.laporanId, isi: text });
       inputEl.value = '';
       autoResize();
       catatanPrivat(text, opt.dataset.nama, false, opt.value);
@@ -661,10 +664,13 @@
 
     // tombol "Comment" di halaman mana pun
     document.addEventListener('click', e => {
-      const trigger = e.target.closest('[data-chat-laporan], [data-chat-reimburse]');
+      const trigger = e.target.closest('[data-chat-laporan], [data-chat-reimburse], [data-chat-wo]');
       if (!trigger) return;
       e.preventDefault();
-      if (trigger.dataset.chatReimburse) {
+      if (trigger.dataset.chatWo) {
+        open(trigger.dataset.chatWo, 'wo');
+        trigger.querySelectorAll('.notif-chat').forEach(b => { b.style.display = 'none'; b.textContent = ''; });
+      } else if (trigger.dataset.chatReimburse) {
         open(trigger.dataset.chatReimburse, 'reimburse');
         // badge belum dibaca pada tombol langsung hilang setelah dibuka
         trigger.querySelectorAll('.notif-chat').forEach(b => { b.style.display = 'none'; b.textContent = ''; });
@@ -677,12 +683,14 @@
   // tautan notifikasi komentar: ?diskusi=ID membuka diskusi laporan itu begitu halaman siap
   function bukaDariTautan() {
     const params = new URLSearchParams(window.location.search);
+    const woId = Number(params.get('komentar_wo'));
     const id = Number(params.get('diskusi'));
-    if (!modal || !(id > 0)) return;
+    if (!modal || !(id > 0 || woId > 0)) return;
     params.delete('diskusi');
+    params.delete('komentar_wo');
     const sisa = params.toString();
     window.history.replaceState(null, '', window.location.pathname + (sisa ? '?' + sisa : '') + window.location.hash);
-    open(id);
+    if (woId > 0) open(woId, 'wo'); else open(id);
   }
 
   window.ChatLaporan = { open };

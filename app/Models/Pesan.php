@@ -24,6 +24,11 @@ class Pesan extends Model
         return $this->belongsTo(Pesan::class, 'reply_to_id');
     }
 
+    public function workOrder()
+    {
+        return $this->belongsTo(WorkOrder::class, 'work_order_id');
+    }
+
     public function laporan()
     {
         return $this->belongsTo(LaporanKerja::class, 'laporan_id');

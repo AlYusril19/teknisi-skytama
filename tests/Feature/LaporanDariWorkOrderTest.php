@@ -229,6 +229,34 @@ class LaporanDariWorkOrderTest extends TestCase
         $this->assertSame('pending', LaporanKerja::find($id)->status);
     }
 
+    public function test_foto_kamera_di_aksi_wo_dikompres_dan_tampil_di_riwayat(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $wo = $this->wo();
+        $this->saatnya('08:00');
+        AlurWorkOrder::ambil($wo, self::PIC);
+        $this->saatnya('08:10');
+
+        $this->masuk(self::PIC, 'staff')->post('/tugas/' . $wo->id . '/aksi', [
+            'aksi' => 'mulai',
+            'foto' => [\Illuminate\Http\UploadedFile::fake()->image('a.jpg', 3000, 2000), \Illuminate\Http\UploadedFile::fake()->image('b.png', 800, 600)],
+        ])->assertRedirect(route('tugas.show', $wo->id))->assertSessionHas('success');
+
+        $log = \App\Models\WorkOrderLog::where('work_order_id', $wo->id)->where('aksi', 'mulai')->firstOrFail();
+        $this->assertCount(2, $log->foto);
+        $isi = \Illuminate\Support\Facades\Storage::disk('public')->get($log->foto[0]);
+        $this->assertSame(1280, max(array_slice(getimagesizefromstring($isi), 0, 2)), 'dikompres ke maks 1280 px');
+
+        $this->masuk(self::PIC, 'staff')->get('/tugas/' . $wo->id)->assertOk()->assertSee('storage/' . $log->foto[0], false)->assertSee('Ambil foto');
+        $this->masuk(1, 'superadmin')->get(route('work-order.show', $wo->id))->assertOk()->assertSee('storage/' . $log->foto[1], false);
+
+        // lebih dari 4 foto ditolak, status tidak berubah
+        $this->saatnya('10:30');
+        $this->masuk(self::PIC, 'staff')->post('/tugas/' . $wo->id . '/aksi', ['aksi' => 'selesai', 'catatan' => 'ok',
+            'foto' => array_map(fn ($i) => \Illuminate\Http\UploadedFile::fake()->image("f{$i}.jpg"), range(1, 5))])->assertSessionHasErrors('foto');
+        $this->assertSame('dikerjakan', $wo->fresh()->status);
+    }
+
     public function test_saklar_di_halaman_pengaturan(): void
     {
         $this->assertSame('1', PengaturanTagihan::get('laporan_draf_otomatis_wo'));
