@@ -27,7 +27,7 @@
 </div>
 
 <ul class="nav nav-pills mb-3 flex-wrap gap-1">
-    @foreach (['kalender' => 'Kalender', 'tetap' => 'Jadwal tetap', 'batch' => 'Batch & Excel', 'pengajuan' => 'Pengajuan cuti/izin', 'tanggal' => 'Per tanggal'] as $k => $v)
+    @foreach (array_merge(['kalender' => 'Kalender', 'tetap' => 'Jadwal tetap', 'batch' => 'Batch & Excel', 'pengajuan' => 'Pengajuan cuti/izin'], $hakCuti !== null ? ['hak_cuti' => 'Hak cuti'] : [], ['tanggal' => 'Per tanggal']) as $k => $v)
         <li class="nav-item"><a class="nav-link {{ $tab === $k ? 'active' : '' }}" href="{{ $q($k) }}">{{ $v }}
             @if ($k === 'pengajuan' && $menunggu)<span class="badge rounded-pill bg-danger ms-1">{{ $menunggu }}</span>@endif
             @if ($k === 'pengajuan' && $lewatBatas->isNotEmpty())<span class="badge rounded-pill bg-warning ms-1" title="Bukti menyusul lewat batas">{{ $lewatBatas->count() }}</span>@endif</a></li>
@@ -378,6 +378,54 @@
                 </tr>
             @empty
                 <tr><td colspan="8" class="text-center text-muted">Belum ada pengajuan.</td></tr>
+            @endforelse
+            </tbody>
+        </table>
+    </div>
+</div>
+@endif
+
+@if ($tab === 'hak_cuti' && $hakCuti !== null)
+@php $tahun = now()->year; @endphp
+<div class="card mb-4">
+    <h5 class="card-header">Hak cuti {{ $magang ? 'anggota magang' : 'staf' }}
+        <small class="text-muted d-block fw-normal mt-1">Hanya pengguna yang dicentang bisa mengajukan <strong>cuti</strong>, maksimal jatah hari per tahun (dihitung per hari kalender).
+            Pengajuan cuti yang menunggu & disetujui mengurangi sisa; yang ditolak / dibatalkan tidak. Izin & sakit tetap bisa diajukan semua orang.
+            Mencabut hak tidak membatalkan pengajuan yang sudah ada.</small>
+    </h5>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Nama</th><th>Hak cuti</th><th class="text-center">Terpakai {{ $tahun }}</th><th class="text-center">Sisa</th><th style="min-width: 380px">Atur</th></tr></thead>
+            <tbody>
+            @forelse ($semuaPengguna as $u)
+                @php
+                    $h = $hakCuti[$u->id] ?? null;
+                    $pakai = $h ? \App\Models\HakCuti::terpakai($u->id, $tahun) : null;
+                @endphp
+                <tr>
+                    <td class="small fw-semibold">{{ $u->name }}</td>
+                    <td>{!! $h ? '<span class="badge bg-label-success">' . $h->jatah_hari . ' hari/tahun</span>' : '<span class="badge bg-label-secondary">Belum berhak</span>' !!}
+                        @if ($h?->catatan)<div class="small text-muted">{{ $h->catatan }}</div>@endif</td>
+                    <td class="text-center small">{{ $h ? $pakai . ' hari' : '-' }}</td>
+                    <td class="text-center small {{ $h && $h->jatah_hari - $pakai <= 0 ? 'text-danger fw-semibold' : '' }}">{{ $h ? max(0, $h->jatah_hari - $pakai) . ' hari' : '-' }}</td>
+                    <td>
+                        <form method="POST" action="{{ route($rp . '.hak-cuti', $u->id) }}" class="d-flex flex-wrap align-items-center gap-2 m-0">
+                            @csrf
+                            <div class="form-check m-0">
+                                <input class="form-check-input" type="checkbox" name="berhak" value="1" id="hak{{ $u->id }}" @checked($h)>
+                                <label class="form-check-label small" for="hak{{ $u->id }}">Berhak</label>
+                            </div>
+                            <div class="input-group input-group-sm" style="width: 7.5rem">
+                                <input type="number" name="jatah_hari" class="form-control" min="1" max="{{ \App\Models\HakCuti::JATAH_MAKS }}" value="{{ $h->jatah_hari ?? \App\Models\HakCuti::JATAH_BAWAAN }}" aria-label="Jatah hari {{ $u->name }}">
+                                <span class="input-group-text">hari</span>
+                            </div>
+                            <input type="text" name="catatan" class="form-control form-control-sm" style="max-width: 10rem" maxlength="255" value="{{ $h->catatan ?? '' }}" placeholder="catatan (opsional)">
+                            <button class="btn btn-sm btn-outline-primary">Simpan</button>
+                        </form>
+                    </td>
+                </tr>
+            @empty
+                <tr><td colspan="5" class="text-center text-muted py-3">Belum ada pengguna.</td></tr>
             @endforelse
             </tbody>
         </table>

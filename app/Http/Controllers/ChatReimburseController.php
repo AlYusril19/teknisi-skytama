@@ -46,7 +46,7 @@ class ChatReimburseController extends Controller
         abort_unless(KomentarReimburse::bolehAkses($reimburse), 403);
 
         $k = KomentarReimburse::tambah($reimburse, $data['komentar']);
-        KomentarReimburse::kabari($reimburse, '💬 <b>Komentar baru pada reimburse</b>', $k->isi);
+        KomentarReimburse::kabari($reimburse, '💬 Komentar baru pada reimburse', $k->isi);
 
         return response()->json(['success' => true, 'message' => $this->format($k, session('user_id'))]);
     }

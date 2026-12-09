@@ -376,7 +376,7 @@
 
             {{-- ============ DIVISI MAGANG: dikelola admin magang, terpisah dari manajemen Skytama ============ --}}
             @php
-              $lihatMagang = false; $kelolaMagang = false; $setujuiMagang = false; $jmlMagang = 0;
+              $lihatMagang = false; $kelolaMagang = false; $setujuiMagang = false; $userMagang = false; $jmlMagang = 0;
               try {
                   if (\App\Services\DivisiMagang::siap()) {
                       $superMagang = $superadmin || in_array('*', \App\Services\HakAkses::peran(session('user_role'))['izin'] ?? [], true);
@@ -384,15 +384,16 @@
                       $lihatMagang = punyaIzin('magang.divisi') && (! $superMagang || \App\Services\DivisiMagang::adalahAnggota(session('user_id')));
                       $kelolaMagang = $lihatMagang && \App\Services\DivisiMagang::bolehKelola();
                       $setujuiMagang = punyaIzin('magang.setujui') && ! \App\Services\DivisiMagang::adalahAnggota(session('user_id'));
+                      $userMagang = \App\Services\DivisiMagang::bolehKelolaUser();
                       if ($setujuiMagang) {
                           $jmlMagang = \App\Models\MagangPengelola::where('status', 'menunggu')->count();
                       }
                   }
               } catch (\Throwable $e) {
-                  $lihatMagang = $kelolaMagang = $setujuiMagang = false;
+                  $lihatMagang = $kelolaMagang = $setujuiMagang = $userMagang = false;
               }
             @endphp
-            @if ($lihatMagang || $setujuiMagang)
+            @if ($lihatMagang || $setujuiMagang || $userMagang)
             <li class="menu-header small text-uppercase"><span class="menu-header-text">Divisi Magang</span></li>
             @if ($lihatMagang)
             <li class="menu-item {{ \Route::is('divisi-magang.index') ? 'active' : '' }}">
@@ -408,6 +409,11 @@
             </li>
             <li class="menu-item {{ \Route::is('magang-kpi.catatan*') ? 'active' : '' }}">
               <a href="{{ route('magang-kpi.catatan') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-error-circle"></i><div>Catatan Disiplin Magang</div></a>
+            </li>
+            @endif
+            @if ($userMagang)
+            <li class="menu-item {{ \Route::is('magang-user.*') ? 'active' : '' }}">
+              <a href="{{ route('magang-user.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-user-check"></i><div>User Magang</div></a>
             </li>
             @endif
             @if ($setujuiMagang)

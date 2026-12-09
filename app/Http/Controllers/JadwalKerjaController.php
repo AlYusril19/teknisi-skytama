@@ -54,14 +54,46 @@ class JadwalKerjaController extends Controller
             'tanggal' => JadwalKerjaTanggal::with('shift')->whereIn('user_id', $dalam(User::pluck('id')))->where('tanggal', '>=', $dari->toDateString())->orderBy('tanggal')->orderBy('user_id')->limit(300)->get(),
             'bertugas' => JadwalKerja::bertugas($pengguna->pluck('id')->all()),
             'nama' => User::pluck('name', 'id'),
-            'tab' => in_array($request->query('tab'), ['kalender', 'tetap', 'batch', 'pengajuan', 'tanggal'], true) ? $request->query('tab') : 'kalender',
+            'tab' => in_array($request->query('tab'), ['kalender', 'tetap', 'batch', 'pengajuan', 'hak_cuti', 'tanggal'], true) ? $request->query('tab') : 'kalender',
             'bulan' => $bulan,
             'anggota' => $anggota,
             'kalender' => RosterJadwal::kalender($bulan, $anggota->pluck('id')->all()),
             'pengajuan' => PengajuanIzin::whereIn('user_id', $dalam(PengajuanIzin::distinct()->pluck('user_id')))->orderByRaw("status = 'menunggu' desc")->orderByDesc('id')->limit(100)->get(),
             'rp' => $this->rp($request),
             'magang' => $lingkup === 'magang',
+            'hakCuti' => \App\Models\HakCuti::adaTabel() ? \App\Models\HakCuti::get()->keyBy('user_id') : null,
         ]);
+    }
+
+    /** Beri / ubah / cabut hak cuti satu pengguna. Cabut tidak membatalkan pengajuan yang sudah ada. */
+    public function hakCuti(Request $request, User $user)
+    {
+        abort_unless(\App\Models\HakCuti::adaTabel(), 404);
+        abort_if($user->role === 'mitra' || ! DivisiMagang::dalamLingkup($user->id, $this->lingkup($request)), 404);
+        $data = $request->validate([
+            'berhak' => 'nullable|boolean',
+            'jatah_hari' => ['required_if:berhak,1', 'nullable', 'integer', 'min:1', 'max:' . \App\Models\HakCuti::JATAH_MAKS],
+            'catatan' => 'nullable|string|max:255',
+        ], [], ['jatah_hari' => 'jatah cuti']);
+        $lama = \App\Models\HakCuti::untuk($user->id);
+        $tujuan = redirect()->route($this->rp($request) . '.index', ['tab' => 'hak_cuti']);
+        if (! $request->boolean('berhak')) {
+            if (! $lama) {
+                return $tujuan->with('success', $user->name . ' memang belum punya hak cuti.');
+            }
+            $lama->delete();
+            \App\Services\Audit::catat('jadwal_kerja.hak_cuti', 'User', (int) $user->id, 'Hak cuti ' . $user->name . ' dicabut', ['jatah_hari' => $lama->jatah_hari], null);
+
+            return $tujuan->with('success', 'Hak cuti ' . $user->name . ' dicabut. Pengajuan cuti yang sudah ada tidak berubah.');
+        }
+        $hak = \App\Models\HakCuti::updateOrCreate(['user_id' => $user->id], [
+            'jatah_hari' => (int) $data['jatah_hari'], 'catatan' => $data['catatan'] ?? null, 'diubah_oleh' => session('user_id'),
+        ]);
+        \App\Services\Audit::catat('jadwal_kerja.hak_cuti', 'User', (int) $user->id,
+            'Hak cuti ' . $user->name . ': ' . ($lama ? $lama->jatah_hari . ' → ' : '') . $hak->jatah_hari . ' hari/tahun',
+            $lama ? ['jatah_hari' => $lama->jatah_hari] : null, ['jatah_hari' => $hak->jatah_hari]);
+
+        return $tujuan->with('success', 'Hak cuti ' . $user->name . ': ' . $hak->jatah_hari . ' hari per tahun.');
     }
 
     /** Simpan jadwal tetap mingguan satu pengguna. Semua kosong = kembali ke jam kantor bawaan. */

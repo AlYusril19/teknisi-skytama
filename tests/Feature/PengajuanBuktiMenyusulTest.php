@@ -106,6 +106,7 @@ class PengajuanBuktiMenyusulTest extends TestCase
     public function test_alur_lama_bukti_langsung_tidak_berubah(): void
     {
         $this->ajukan(['bukti' => UploadedFile::fake()->image('surat.jpg')])->assertSessionHas('success');
+        \App\Models\HakCuti::create(['user_id' => self::STAF, 'jatah_hari' => 12]); // cuti hanya untuk pemegang hak cuti
         $this->ajukan(['jenis' => 'cuti', 'mulai' => '2026-12-20', 'selesai' => '2026-12-20'])->assertSessionHas('success');
         foreach (PengajuanIzin::all() as $p) {
             $this->assertNull($p->bukti_tenggat);

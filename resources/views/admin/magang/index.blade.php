@@ -58,7 +58,7 @@
 
 <div class="card">
     <h5 class="card-header">Anggota divisi magang <span class="badge bg-label-secondary">{{ $anggota->count() }}</span>
-        <small class="text-muted d-block fw-normal mt-1">Anggota = pengguna ber-role <strong>Magang</strong> (teknisi) atau <strong>Admin magang</strong>. Role diatur superadmin di Peran & Izin.
+        <small class="text-muted d-block fw-normal mt-1">Anggota = pengguna ber-role <strong>Magang</strong> (teknisi) atau <strong>Admin magang</strong>. Role diatur superadmin di Peran & Izin{!! \App\Services\DivisiMagang::bolehKelolaUser() ? ', atau di <a href="' . e(route('magang-user.index')) . '">User Magang</a>' : '' !!}.
             Admin magang aktif: {{ $pengelola->pluck('name')->implode(', ') ?: 'belum ada' }}.</small></h5>
     <div class="table-responsive">
         <table class="table table-sm mb-0">

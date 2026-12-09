@@ -74,7 +74,7 @@ class ReimburseController extends Controller
             ? 'Disetujui ' . $rp($reimburse->nominal_disetujui) . (filled($data['catatan_admin'] ?? null) ? '. Catatan: ' . $data['catatan_admin'] : '.')
             : 'Ditolak. Alasan: ' . $data['catatan_admin'];
         \App\Services\KomentarReimburse::tambah($reimburse, $isi);
-        \App\Services\KomentarReimburse::kabari($reimburse->load('kendaraan'), $data['aksi'] === 'setujui' ? '✅ <b>Reimburse BBM disetujui</b>' : '❌ <b>Reimburse BBM ditolak</b>', $isi);
+        \App\Services\KomentarReimburse::kabari($reimburse->load('kendaraan'), $data['aksi'] === 'setujui' ? '✅ Reimburse BBM disetujui' : '❌ Reimburse BBM ditolak', $isi);
 
         return back()->with('success', 'Reimburse ' . ($data['aksi'] === 'setujui' ? 'disetujui' : 'ditolak') . '.');
     }

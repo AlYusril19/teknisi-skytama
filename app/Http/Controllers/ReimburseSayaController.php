@@ -48,7 +48,7 @@ class ReimburseSayaController extends Controller
             'foto_nota' => KendaraanLaporan::kompresGambar($request->file('foto_nota'), 'nota_reimburse'),
             'status' => 'diajukan',
         ]);
-        KomentarReimburse::kabari($r->load('kendaraan'), '⛽ <b>Pengajuan reimburse BBM baru</b>', $r->keterangan);
+        KomentarReimburse::kabari($r->load('kendaraan'), '⛽ Pengajuan reimburse BBM baru', $r->keterangan);
 
         return redirect()->route('reimburse-saya.index')->with('success', 'Pengajuan reimburse dikirim. Admin akan memeriksa struk Anda.');
     }
@@ -81,7 +81,7 @@ class ReimburseSayaController extends Controller
         if ($ditolak) {
             KomentarReimburse::tambah($reimburse, 'Pengajuan sudah diperbaiki dan diajukan ulang.');
         }
-        KomentarReimburse::kabari($reimburse->load('kendaraan'), '🔁 <b>Reimburse BBM diperbarui</b>', $reimburse->keterangan);
+        KomentarReimburse::kabari($reimburse->load('kendaraan'), '🔁 Reimburse BBM diperbarui', $reimburse->keterangan);
 
         return redirect()->route('reimburse-saya.index')->with('success', 'Pengajuan diperbarui dan menunggu pemeriksaan admin.');
     }

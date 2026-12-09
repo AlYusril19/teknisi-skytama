@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Log;
  * - Role efektif user = role yang diatur superadmin di web ini (tabel peran_user),
  *   jika tidak ada = role dari API gudang. Role di gudang tidak pernah diubah.
  * - Tiap role punya portal (admin / teknisi / mitra) dan daftar izin menu admin.
- * - superadmin selalu punya semua izin dan satu-satunya yang bisa mengatur role.
+ * - superadmin selalu punya semua izin dan satu-satunya yang bisa mengatur role semua user.
+ *   Pengecualian terbatas: izin magang.user hanya boleh memindah anggota magang antara magang <-> magang_admin.
  * - Jika tabel belum dimigrasi, dipakai BAWAAN (sama dengan aturan lama di kode).
  */
 class HakAkses
@@ -61,6 +62,7 @@ class HakAkses
         'Divisi magang' => [
             'magang.divisi' => 'Kelola divisi magang: jadwal, cuti, KPI & catatan disiplin anak magang (untuk admin magang; aktif setelah disetujui admin Skytama)',
             'magang.setujui' => 'Setujui / cabut admin magang & terima evaluasi garansi divisi magang (admin Skytama)',
+            'magang.user' => 'Kelola user magang: ubah role anggota magang antara Magang (teknisi) dan Admin magang (admin magang perlu disetujui dulu)',
         ],
     ];
 
@@ -82,7 +84,7 @@ class HakAkses
         'operator' => ['nama' => 'Operator', 'portal' => 'admin', 'izin' => ['laporan.lihat', 'laporan.approve', 'tiket', 'pelanggan.lihat']],
         'staff' => ['nama' => 'Staff (teknisi)', 'portal' => 'teknisi', 'izin' => []],
         'magang' => ['nama' => 'Magang', 'portal' => 'teknisi', 'izin' => []],
-        'magang_admin' => ['nama' => 'Admin magang', 'portal' => 'admin', 'izin' => ['magang.divisi']],
+        'magang_admin' => ['nama' => 'Admin magang', 'portal' => 'admin', 'izin' => ['magang.divisi', 'magang.user']],
         'mitra' => ['nama' => 'Mitra', 'portal' => 'mitra', 'izin' => []],
     ];
 
@@ -182,7 +184,7 @@ class HakAkses
                 return route('teknisi.index');
             case 'admin':
                 // admin magang (hanya izin divisi magang): langsung ke halaman Divisi Magang
-                if ($kode !== self::SUPERADMIN && self::punya('magang.divisi', $kode) && ! array_diff(self::peran($kode)['izin'] ?? [], ['magang.divisi', 'magang.setujui'])) {
+                if ($kode !== self::SUPERADMIN && self::punya('magang.divisi', $kode) && ! array_diff(self::peran($kode)['izin'] ?? [], ['magang.divisi', 'magang.setujui', 'magang.user'])) {
                     return route('divisi-magang.index');
                 }
                 // C6 (K-4): Beranda Kerja jadi halaman awal bila saklar aktif dan role punya akses admin apa pun
@@ -209,6 +211,7 @@ class HakAkses
                     'audit.lihat' => 'audit-log.index',
                     'magang.setujui' => 'divisi-magang.evaluasi',
                     'magang.divisi' => 'divisi-magang.index',
+                    'magang.user' => 'magang-user.index',
                 ];
                 foreach ($urutan as $izin => $rute) {
                     if (self::punya($izin, $kode)) {

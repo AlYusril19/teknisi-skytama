@@ -80,8 +80,14 @@
                     <div class="mb-2">
                         <label class="form-label small mb-1">Jenis</label>
                         <select name="jenis" id="pjJenis" class="form-select form-select-sm">
-                            @foreach (\App\Models\PengajuanIzin::JENIS as $k => $v)<option value="{{ $k }}" @selected(old('jenis') === $k)>{{ $v }}</option>@endforeach
+                            @foreach (\App\Models\PengajuanIzin::JENIS as $k => $v)
+                                @php $tutup = $k === 'cuti' && $aturanHakCuti && (! $hakCuti || $sisaCuti <= 0); @endphp
+                                <option value="{{ $k }}" @selected(old('jenis') === $k && ! $tutup) @disabled($tutup)>{{ $v }}{{ $k === 'cuti' && $aturanHakCuti ? (! $hakCuti ? ' (belum punya hak cuti)' : ' (sisa ' . $sisaCuti . ' hari)') : '' }}</option>
+                            @endforeach
                         </select>
+                        @if ($aturanHakCuti)
+                            <div class="form-text">{{ $hakCuti ? 'Jatah cuti ' . now()->year . ': ' . $hakCuti->jatah_hari . ' hari, sisa ' . $sisaCuti . ' hari (pengajuan yang masih menunggu ikut dihitung).' : 'Cuti hanya untuk pengguna yang sudah diberi hak cuti oleh admin. Izin & sakit tetap bisa diajukan.' }}</div>
+                        @endif
                     </div>
                     <div class="row g-2 mb-2">
                         <div class="col-6"><label class="form-label small mb-1">Dari</label><input type="date" name="mulai" class="form-control form-control-sm" value="{{ old('mulai') }}" required></div>

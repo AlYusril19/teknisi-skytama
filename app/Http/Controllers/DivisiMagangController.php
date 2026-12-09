@@ -19,6 +19,7 @@ use InvalidArgumentException;
  * Divisi Magang.
  * - index/ajukan: admin magang (izin magang.divisi) melihat ringkasan divisi atau mengajukan penunjukan.
  * - evaluasi/putuskan: admin Skytama (izin magang.setujui) menyetujui admin magang dan memantau kasus garansi anak magang.
+ * - pengguna/aturPeran: pemegang izin magang.user memindah anggota magang antara Magang (teknisi) dan Admin magang.
  */
 class DivisiMagangController extends Controller
 {
@@ -97,5 +98,43 @@ class DivisiMagangController extends Controller
         $pengelola->loadMissing('user');
 
         return back()->with('success', 'Admin magang ' . ($pengelola->user->name ?? '') . ': ' . MagangPengelola::STATUS[$pengelola->status][0] . '.');
+    }
+
+    public function pengguna(Request $request)
+    {
+        if (! DivisiMagang::siap()) {
+            return back()->with('error', 'Fitur Divisi Magang belum dimigrasi (php artisan migrate).');
+        }
+        if (! DivisiMagang::bolehKelolaUser()) {
+            return redirect()->route('divisi-magang.index')->with('error', 'Kelola user magang aktif setelah penunjukan Anda sebagai admin magang disetujui admin Skytama.');
+        }
+        $tampilNonaktif = $request->boolean('nonaktif');
+        $semua = User::whereIn('id', DivisiMagang::anggota())->orderBy('name')->get(['id', 'name', 'email', 'role', 'status']);
+        $penunjukan = MagangPengelola::whereIn('user_id', $semua->pluck('id'))->get()->keyBy('user_id');
+
+        return view('admin.magang.pengguna', [
+            'anggota' => $tampilNonaktif ? $semua : $semua->filter->isAktif()->values(),
+            'jumlahNonaktif' => $semua->reject->isAktif()->count(),
+            'tampilNonaktif' => $tampilNonaktif,
+            'peran' => $semua->mapWithKeys(fn ($u) => [$u->id => HakAkses::peranUntuk($u->id, $u->role)]),
+            'penunjukan' => $penunjukan,
+            'saya' => (int) session('user_id'),
+            'sayaAnggota' => DivisiMagang::adalahAnggota(session('user_id')),
+        ]);
+    }
+
+    public function aturPeran(Request $request, User $user)
+    {
+        abort_unless(DivisiMagang::siap() && DivisiMagang::bolehKelolaUser(), 403, 'Anda tidak punya akses mengelola user magang.');
+        $data = $request->validate(['peran_kode' => ['required', Rule::in(DivisiMagang::PERAN)]]);
+        try {
+            $pesan = DivisiMagang::aturPeran($user, $data['peran_kode']);
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Role ' . $pesan . ($data['peran_kode'] === DivisiMagang::PERAN_ADMIN
+            ? ' Ia perlu mengajukan diri di menu Divisi Magang dan disetujui admin Skytama sebelum bisa mengelola divisi.'
+            : ''));
     }
 }

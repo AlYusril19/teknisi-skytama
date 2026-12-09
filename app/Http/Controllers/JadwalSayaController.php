@@ -42,6 +42,9 @@ class JadwalSayaController extends Controller
             'pengajuan' => PengajuanIzin::where('user_id', $uid)->orderByDesc('id')->limit(30)->get(),
             'label' => $terdaftar ? JadwalKerja::label($uid) : '',
             'adminMagang' => $magang ? \App\Services\DivisiMagang::pengelolaAktif()->pluck('name')->implode(', ') : null,
+            'aturanHakCuti' => \App\Models\HakCuti::adaTabel(),
+            'hakCuti' => \App\Models\HakCuti::untuk($uid),
+            'sisaCuti' => \App\Models\HakCuti::sisa($uid, now()->year),
         ]);
     }
 
@@ -81,6 +84,10 @@ class JadwalSayaController extends Controller
         ], ['bukti.required' => 'Izin dan sakit wajib melampirkan bukti (foto / PDF surat). Untuk sakit, centang "Bukti menyusul" bila surat dokter belum ada.'], ['mulai' => 'tanggal mulai', 'selesai' => 'tanggal selesai']);
         if (Carbon::parse($data['mulai'])->diffInDays(Carbon::parse($data['selesai'])) > 30) {
             return back()->withInput()->with('error', 'Satu pengajuan paling lama 31 hari.');
+        }
+        // cuti hanya untuk pemegang hak cuti, maksimal sisa jatah tahunan (izin & sakit tidak dibatasi)
+        if ($data['jenis'] === 'cuti' && ($tolak = \App\Models\HakCuti::cekPengajuan($uid, Carbon::parse($data['mulai']), Carbon::parse($data['selesai'])))) {
+            return back()->withInput()->with('error', $tolak);
         }
         $bentrok = PengajuanIzin::where('user_id', $uid)->whereIn('status', ['menunggu', 'disetujui'])
             ->whereDate('mulai', '<=', $data['selesai'])->whereDate('selesai', '>=', $data['mulai'])->exists();

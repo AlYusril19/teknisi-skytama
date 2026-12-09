@@ -156,6 +156,9 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     // admin Skytama: setujui admin magang + evaluasi kasus garansi divisi magang
     Route::get('/divisi-magang-evaluasi', [\App\Http\Controllers\DivisiMagangController::class, 'evaluasi'])->name('divisi-magang.evaluasi')->middleware('izin:magang.setujui');
     Route::post('/divisi-magang-pengelola/{pengelola}/putuskan', [\App\Http\Controllers\DivisiMagangController::class, 'putuskan'])->name('divisi-magang.putuskan')->middleware('izin:magang.setujui');
+    // kelola user magang: pindah role anggota magang (Magang <-> Admin magang) tanpa superadmin
+    Route::get('/divisi-magang-user', [\App\Http\Controllers\DivisiMagangController::class, 'pengguna'])->name('magang-user.index')->middleware('izin:magang.user');
+    Route::put('/divisi-magang-user/{user}', [\App\Http\Controllers\DivisiMagangController::class, 'aturPeran'])->name('magang-user.peran')->middleware('izin:magang.user');
     Route::middleware(['izin:magang.divisi', 'pengelola.magang'])->prefix('magang')->group(function () {
         Route::get('/jadwal', [\App\Http\Controllers\JadwalKerjaController::class, 'index'])->name('magang-jadwal.index');
         Route::post('/jadwal/{user}/pola', [\App\Http\Controllers\JadwalKerjaController::class, 'pola'])->name('magang-jadwal.pola');
@@ -168,6 +171,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/jadwal/impor', [\App\Http\Controllers\JadwalKerjaController::class, 'impor'])->name('magang-jadwal.impor');
         Route::post('/jadwal/pengajuan/{pengajuan}/setujui', [\App\Http\Controllers\JadwalKerjaController::class, 'setujuiPengajuan'])->name('magang-jadwal.pengajuan.setujui');
         Route::post('/jadwal/pengajuan/{pengajuan}/tolak', [\App\Http\Controllers\JadwalKerjaController::class, 'tolakPengajuan'])->name('magang-jadwal.pengajuan.tolak');
+        Route::post('/jadwal/{user}/hak-cuti', [\App\Http\Controllers\JadwalKerjaController::class, 'hakCuti'])->name('magang-jadwal.hak-cuti');
         Route::get('/kpi', [KpiController::class, 'index'])->name('magang-kpi.index');
         Route::post('/kpi/hitung', [KpiController::class, 'hitung'])->name('magang-kpi.hitung');
         Route::get('/kpi/{kpi}', [KpiController::class, 'show'])->name('magang-kpi.show');
@@ -213,6 +217,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/jadwal-kerja/impor', [\App\Http\Controllers\JadwalKerjaController::class, 'impor'])->name('jadwal-kerja.impor');
         Route::post('/jadwal-kerja/pengajuan/{pengajuan}/setujui', [\App\Http\Controllers\JadwalKerjaController::class, 'setujuiPengajuan'])->name('jadwal-kerja.pengajuan.setujui');
         Route::post('/jadwal-kerja/pengajuan/{pengajuan}/tolak', [\App\Http\Controllers\JadwalKerjaController::class, 'tolakPengajuan'])->name('jadwal-kerja.pengajuan.tolak');
+        Route::post('/jadwal-kerja/{user}/hak-cuti', [\App\Http\Controllers\JadwalKerjaController::class, 'hakCuti'])->name('jadwal-kerja.hak-cuti');
         Route::post('/jadwal-kerja/pengajuan/batas-bukti', [\App\Http\Controllers\JadwalKerjaController::class, 'batasBukti'])->name('jadwal-kerja.pengajuan.batas-bukti');
     });
 

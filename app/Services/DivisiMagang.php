@@ -28,6 +28,9 @@ class DivisiMagang
 
     public const IZIN_SETUJUI = 'magang.setujui';
 
+    /** Ubah role anggota magang (magang <-> magang_admin) tanpa harus superadmin. */
+    public const IZIN_USER = 'magang.user';
+
     private static ?array $anggota = null;
 
     private static ?bool $siap = null;
@@ -165,6 +168,75 @@ class DivisiMagang
                 'cabut' => '⚠️ Penunjukan Anda sebagai admin magang dicabut.',
             ][$keputusan] . ($catatan ? "\nCatatan: " . $catatan : ''), route('divisi-magang.index'));
         }
+    }
+
+    // ================================================================ kelola user magang
+
+    /**
+     * Pengguna yang sedang login boleh mengubah role anggota magang (izin magang.user).
+     * Pemegang izin yang dirinya anggota magang (admin magang) harus sudah disetujui admin Skytama.
+     */
+    public static function bolehKelolaUser(): bool
+    {
+        if (! self::siap() || ! HakAkses::punya(self::IZIN_USER)) {
+            return false;
+        }
+
+        return ! self::adalahAnggota(session('user_id')) || self::bolehKelola();
+    }
+
+    /**
+     * Pindahkan anggota magang antara Magang (teknisi) dan Admin magang.
+     * Hanya untuk anggota divisi magang yang aktif; role user lain tetap hanya bisa diubah superadmin.
+     * Turun ke Magang: penunjukan admin magang yang masih menunggu / disetujui ikut ditutup supaya
+     * tidak langsung aktif lagi tanpa persetujuan bila kelak dinaikkan kembali.
+     */
+    public static function aturPeran(User $user, string $kode): string
+    {
+        if (! in_array($kode, self::PERAN, true)) {
+            throw new InvalidArgumentException('Role hanya boleh Magang atau Admin magang.');
+        }
+        if ((int) $user->id === (int) session('user_id')) {
+            throw new InvalidArgumentException('Anda tidak bisa mengubah role Anda sendiri.');
+        }
+        if (! $user->isAktif()) {
+            throw new InvalidArgumentException('Akun ' . $user->name . ' nonaktif, role-nya tidak bisa diubah.');
+        }
+        $lama = HakAkses::peranUntuk($user->id, $user->role);
+        if (! in_array($lama, self::PERAN, true)) {
+            throw new InvalidArgumentException($user->name . ' bukan anggota divisi magang. Role-nya hanya bisa diubah superadmin.');
+        }
+        if ($lama === $kode) {
+            throw new InvalidArgumentException($user->name . ' sudah ber-role ' . HakAkses::peran($kode)['nama'] . '.');
+        }
+        $penunjukan = self::penunjukan((int) $user->id);
+        // admin magang yang sudah disetujui hanya bisa diturunkan admin Skytama (sesama anggota magang tidak boleh)
+        if ($lama === self::PERAN_ADMIN && $penunjukan?->status === 'disetujui' && self::adalahAnggota(session('user_id'))) {
+            throw new InvalidArgumentException('Admin magang yang sudah disetujui hanya bisa diturunkan admin Skytama.');
+        }
+
+        if ($kode === $user->role) {
+            PeranUser::where('user_id', $user->id)->delete(); // sama dengan role gudang: tidak perlu ditimpa
+        } else {
+            PeranUser::updateOrCreate(['user_id' => $user->id], ['peran_kode' => $kode, 'diubah_oleh' => session('user_id')]);
+        }
+        if ($kode === 'magang' && $penunjukan && in_array($penunjukan->status, ['menunggu', 'disetujui'], true)) {
+            $penunjukan->update([
+                'status' => $penunjukan->status === 'menunggu' ? 'ditolak' : 'dicabut',
+                'diputus_oleh' => session('user_id'), 'diputus_at' => now(),
+                'catatan_putus' => 'Role diubah ke Magang oleh ' . (session('user_name') ?: '#' . session('user_id')),
+            ]);
+        }
+        self::reset();
+
+        $namaLama = HakAkses::peran($lama)['nama'] ?? $lama;
+        $namaBaru = HakAkses::peran($kode)['nama'] ?? $kode;
+        Audit::catat('magang.atur_role', 'User', (int) $user->id, 'Role ' . $user->name . ': ' . $lama . ' → ' . $kode . ' (kelola user magang)', ['peran' => $lama], ['peran' => $kode]);
+        self::kabari(collect([$user]), $kode === self::PERAN_ADMIN
+            ? '🎓 Role Anda diubah menjadi Admin magang oleh ' . (session('user_name') ?: 'admin') . ". Buka menu Divisi Magang lalu ajukan persetujuan ke admin Skytama."
+            : 'ℹ️ Role Anda diubah menjadi Magang (teknisi) oleh ' . (session('user_name') ?: 'admin') . '.', $kode === self::PERAN_ADMIN ? route('divisi-magang.index') : null);
+
+        return $user->name . ': ' . $namaLama . ' → ' . $namaBaru . '.';
     }
 
     // ================================================================ notifikasi

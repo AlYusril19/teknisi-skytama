@@ -79,7 +79,8 @@ class KomentarReimburse
             $rp = 'Rp' . number_format((float) $r->nominal, 0, ',', '.');
             $pengirim = session('user_name') ?: 'Seseorang';
             $kePemilik = (string) $r->user_id !== (string) session('user_id');
-            $pesan = $esc($judul) . "\n"
+            // judul = teks biasa, ditebalkan di sini (tag di judul dibuang supaya tidak tampil sebagai teks <b>)
+            $pesan = '<b>' . $esc(strip_tags($judul)) . "</b>\n"
                 . 'Pengajuan: ' . $esc($r->judul()) . ' · ' . $rp . "\n"
                 . 'Oleh: <b>' . $esc($pengirim) . "</b>\n"
                 . ($isi ? "\n<i>" . $esc(Str::limit($isi, 500)) . "</i>\n" : '')
