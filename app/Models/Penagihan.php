@@ -54,6 +54,12 @@ class Penagihan extends Model
         return (float) $this->pembayaran->where('status', '!=', 'cancel')->sum('jumlah_dibayar');
     }
 
+    /** Pembayaran sah (sudah dikonfirmasi / dicatat admin, tidak dibatalkan): dasar status lunas / angsur. */
+    public function totalDikonfirmasi(): float
+    {
+        return (float) $this->pembayaran->whereNotIn('status', Pembayaran::STATUS_BELUM_SAH)->sum('jumlah_dibayar');
+    }
+
     /** Pembayaran mitra yang masih menunggu konfirmasi admin. */
     public function totalMenunggu(): float
     {

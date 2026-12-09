@@ -181,6 +181,10 @@
                         <div class="mb-3" data-khusus-transfer>
                             <label class="form-label" for="nama_pengirim">Nama pengirim <span class="text-muted">(opsional)</span></label>
                             <input type="text" class="form-control" id="nama_pengirim" name="nama_pengirim" maxlength="100" value="{{ old('nama_pengirim', $mitra->nama ?? '') }}">
+                            <details class="mt-2" @if ($errors->hasAny(['nomor_referensi', 'bank_pengirim', 'rekening_pengirim', 'waktu_transfer'])) open @endif>
+                                <summary class="text-primary small" style="cursor: pointer">Detail transfer (opsional)</summary>
+                                <div class="mt-2">@include('partials.isian_pengirim', ['awalan' => 'ml'])</div>
+                            </details>
                         </div>
                         <div class="row g-2 mb-3">
                             <div class="col-sm-7">
@@ -236,13 +240,15 @@
                                     @if ($bayar->caraBayar()) · {{ $bayar->caraBayar() }}@endif
                                     @if ($bayar->nama_pengirim) · dari {{ $bayar->nama_pengirim }}@endif
                                 </small>
+                                @if ($bayar->ringkasanPengirim())<small class="text-muted d-block">{{ $bayar->ringkasanPengirim() }}</small>@endif
                                 @if ($bayar->catatan)<small class="d-block">{{ $bayar->catatan }}</small>@endif
+                                @if ($bayar->status === 'cancel' && ($bayar->dibatalkan_at || $bayar->alasan_batal))
+                                    <small class="text-danger d-block">Dibatalkan{{ $bayar->dibatalkan_at ? ' ' . $bayar->dibatalkan_at->translatedFormat('d M Y H:i') : '' }}{{ $bayar->alasan_batal ? ': ' . $bayar->alasan_batal : '' }}</small>
+                                @endif
                             </div>
                             @if ($bayar->status !== 'cancel')
-                                <form method="POST" action="{{ route('mitra-luar.batal-bayar', $bayar->id) }}" class="m-0" onsubmit="return confirm('Batalkan pembayaran {{ formatRupiah($bayar->jumlah_dibayar) }}?');">
-                                    @csrf
-                                    <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" title="Batalkan pembayaran" aria-label="Batalkan pembayaran"><i class="bx bx-x"></i></button>
-                                </form>
+                                <button type="button" class="btn btn-sm btn-icon btn-outline-danger" title="Batalkan pembayaran" aria-label="Batalkan pembayaran" data-batal-bayar
+                                    data-action="{{ route('mitra-luar.batal-bayar', $bayar->id) }}" data-method="POST" data-nominal="{{ formatRupiah($bayar->jumlah_dibayar) }}"><i class="bx bx-x"></i></button>
                             @endif
                         </div>
                     @endforeach
@@ -251,6 +257,7 @@
         </div>
     </div>
 </div>
+@include('admin.partials.pembayaran_konfirmasi_batal')
 @endsection
 
 @section('js')

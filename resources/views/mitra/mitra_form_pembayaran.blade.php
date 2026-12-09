@@ -107,6 +107,10 @@
                                     <div class="form-text">Opsional, membantu admin mencocokkan transfer di mutasi bank.</div>
                                 </div>
                             @endif
+                            <details class="mt-3" @if (old('nomor_referensi') || old('bank_pengirim') || old('rekening_pengirim') || old('waktu_transfer') || $errors->hasAny(['nomor_referensi', 'bank_pengirim', 'rekening_pengirim', 'waktu_transfer'])) open @endif>
+                                <summary class="text-primary small" style="cursor: pointer">Detail transfer (opsional): no. referensi, bank & jam transfer</summary>
+                                <div class="mt-2">@include('partials.isian_pengirim', ['awalan' => 'mitra'])</div>
+                            </details>
                         </div>
 
                         {{-- 3. nominal & tanggal --}}
@@ -180,10 +184,12 @@
                                 @if ($data->tanggal_konfirmasi && ! in_array($data->status, ['pending', 'cancel']))
                                     <small class="text-success d-block">Dikonfirmasi {{ \Carbon\Carbon::parse($data->tanggal_konfirmasi)->translatedFormat('d M Y') }}</small>
                                 @endif
+                                @if ($data->ringkasanPengirim())<small class="text-muted d-block">{{ $data->ringkasanPengirim() }}</small>@endif
                                 @if ($data->catatan)<small class="d-block">Catatan: {{ $data->catatan }}</small>@endif
+                                @if ($data->status === 'cancel' && $data->alasan_batal)<small class="text-danger d-block">Alasan batal: {{ $data->alasan_batal }}</small>@endif
                             </div>
                             @if ($data->tanggal_konfirmasi === null && $data->status === 'pending')
-                                <form action="{{ route('pembayaran-mitra.destroy', $data->id) }}" method="POST" onsubmit="return confirm('Batalkan pembayaran {{ formatRupiah($data->jumlah_dibayar) }}? Bukti bayar ikut dihapus.');">
+                                <form action="{{ route('pembayaran-mitra.destroy', $data->id) }}" method="POST" onsubmit="return confirm('Batalkan pembayaran {{ formatRupiah($data->jumlah_dibayar) }}? Riwayatnya tetap tersimpan.');">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" title="Batalkan pembayaran" aria-label="Batalkan pembayaran"><i class="bx bx-trash"></i></button>

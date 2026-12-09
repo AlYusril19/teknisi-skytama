@@ -314,7 +314,15 @@ Setiap tahap: satu commit, tes otomatis + manual, aman untuk data production, ca
    perintah `php artisan finance:isi-diskon-tagihan [--coba]`. Baris lama yang diubah manual saat berdiskon memakai nilai
    `rincian.manual.sebelum` (nilai sebelum admin memotong). kolom `tagihan` + `penagihan`, kalkulator mengembalikan nilai sebelum diskon, pembekuan total invoice,
    perintah artisan pengisi data lama.
-2. **Uang masuk rapi:** kolom pembayaran, hapus diganti batal, perbaikan status `angsur`, isian referensi / pengirim, audit log.
+2. ✅ **Uang masuk rapi** (selesai, Beta-Version-1.9.9.15). Kolom `pembayaran` (referensi, bank / rekening pengirim, jam transfer,
+   `dikonfirmasi_*`, `dibatalkan_*`, `alasan_batal`, `deleted_at`), aturan di `App\Services\PembayaranTagihan`:
+   - hapus (admin, mitra, mitra luar) = batal, baris & bukti bayar tetap disimpan; model memakai soft delete sebagai pengaman;
+   - status tagihan dihitung dari pembayaran **sah** (bukan `pending` / `cancel`); status pembayaran lain tidak lagi ditimpa `angsur`;
+   - pembayaran `pending` tidak ikut dihitung lunas: dulu menyetujui satu angsuran saat angsuran lain masih menunggu bisa langsung "lunas";
+   - isian opsional di form bayar mitra, catat manual admin, mitra tidak terdaftar, dan modal konfirmasi admin (admin bisa melengkapi);
+   - audit log: `pembayaran.catat_manual`, `pembayaran.kirim_mitra`, `pembayaran.konfirmasi`, `pembayaran.batal`,
+     `pembayaran.batal_mitra`, `mitra_luar.batal_bayar`.
+   - Catatan: menghapus penagihan yang hanya punya pembayaran batal masih ikut menghapus baris itu (FK `cascade` di database).
 3. **Rekening teknisi:** tabel `rekening_user` terenkripsi, tab Rekening di profil, notifikasi perubahan.
 4. **Pencairan reimburse akhir bulan:** tabel pencairan, draf per teknisi, tandai dicairkan / batal, notifikasi teknisi,
    tombol "sudah dibayar sebelumnya".

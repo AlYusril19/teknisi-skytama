@@ -9,6 +9,7 @@ use App\Models\Penagihan;
 use App\Models\RekeningBank;
 use App\Services\Audit;
 use App\Services\MitraLuarTagihan;
+use App\Services\PembayaranTagihan;
 use App\Services\PengaturanTagihan;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -106,7 +107,7 @@ class MitraLuarController extends Controller
             'nama_pengirim' => 'nullable|string|max:100',
             'catatan' => 'nullable|string|max:255',
             'bukti' => 'nullable|file|mimes:jpg,jpeg,png,webp,gif,heic,heif|max:5120',
-        ], [
+        ] + Pembayaran::aturanPengirim(), Pembayaran::pesanPengirim() + [
             'bank_id.required' => 'Pilih rekening tujuan transfer.',
             'tanggal_bayar.before_or_equal' => 'Tanggal bayar tidak boleh setelah hari ini.',
         ]);
@@ -117,11 +118,15 @@ class MitraLuarController extends Controller
         }
 
         $transfer = $data['metode'] === 'transfer';
-        $pembayaran = Pembayaran::create([
+        $pengirim = Pembayaran::isianPengirim($data);
+        $pembayaran = Pembayaran::create(PembayaranTagihan::kolomDicatatAdmin() + [
             'penagihan_id' => $penagihan->id,
             'customer_id' => null,
             'tanggal_bayar' => $data['tanggal_bayar'],
-            'tanggal_konfirmasi' => now(),
+            'nomor_referensi' => $pengirim['nomor_referensi'],
+            'bank_pengirim' => $transfer ? $pengirim['bank_pengirim'] : null,
+            'rekening_pengirim' => $transfer ? $pengirim['rekening_pengirim'] : null,
+            'waktu_transfer' => $transfer ? $pengirim['waktu_transfer'] : null,
             'jumlah_dibayar' => $data['jumlah_dibayar'],
             'status' => 'manual',
             'metode' => $data['metode'],
@@ -137,16 +142,15 @@ class MitraLuarController extends Controller
         return redirect()->route('mitra-luar.show', $penagihan->id)->with('success', 'Pembayaran ' . formatRupiah($pembayaran->jumlah_dibayar) . ' tercatat.');
     }
 
-    public function batalBayar(int $pembayaran)
+    public function batalBayar(Request $request, int $pembayaran)
     {
         $pembayaran = Pembayaran::findOrFail($pembayaran);
         $penagihan = $this->penagihan($pembayaran->penagihan_id);
         if ($pembayaran->status === 'cancel') {
             return back()->with('error', 'Pembayaran ini sudah dibatalkan.');
         }
-        $pembayaran->update(['status' => 'cancel', 'tanggal_konfirmasi' => null]);
-        MitraLuarTagihan::perbaruiStatus($penagihan);
-        Audit::catat('mitra_luar.batal_bayar', $pembayaran, null, 'Batalkan pembayaran ' . formatRupiah($pembayaran->jumlah_dibayar) . ' tagihan ' . $penagihan->nomorInvoice());
+        $request->validate(['alasan_batal' => 'nullable|string|max:255']);
+        PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'), 'mitra_luar.batal_bayar');
 
         return back()->with('success', 'Pembayaran dibatalkan.');
     }

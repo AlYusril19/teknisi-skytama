@@ -6,6 +6,8 @@ use ApiResponse;
 use App\Models\Pembayaran;
 use App\Models\Penagihan;
 use App\Models\UserApi;
+use App\Services\Audit;
+use App\Services\PembayaranTagihan;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
@@ -60,9 +62,9 @@ class PembayaranController extends Controller
             'bank_id' => ['nullable', \Illuminate\Validation\Rule::exists('rekening_bank', 'id')],
             'penagihan_id' => 'required',
             'tanggal_bayar' => 'required|date',
-            'jumlah_dibayar' => 'required|numeric',
+            'jumlah_dibayar' => 'required|numeric|min:1',
             'bukti_bayar' => 'nullable'
-        ]);
+        ] + Pembayaran::aturanPengirim(), Pembayaran::pesanPengirim());
         $metode = $request->input('metode') ?: null;
         $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')->findOrFail($request->penagihan_id);
         $pembayaran = Pembayaran::where('penagihan_id', $request->penagihan_id)
@@ -85,27 +87,28 @@ class PembayaranController extends Controller
 
         if ($request->jumlah_dibayar > $totalTagihan) { // pembayaran melebihi tagihan
             return redirect()->back()->with('error', 'pembayaran melebihi tagihan');
-        }elseif ($request->jumlah_dibayar < $totalTagihan) { // angsuran
-            $status = 'angsur';
-        }else { // tagihan lunas
-            $status = 'lunas';
         }
 
-        $pembayaran = [
+        $transfer = $metode === 'transfer';
+        $pengirim = Pembayaran::isianPengirim($request->all());
+        $pembayaran = Pembayaran::create([
             'penagihan_id' => $penagihan->id,
             'customer_id' => $penagihan->customer_id,
             'tanggal_bayar' => $request->tanggal_bayar,
-            'tanggal_konfirmasi' => now(),
             'jumlah_dibayar' => $request->jumlah_dibayar,
             'status' => 'manual',
             'metode' => $metode,
-            'bank_id' => $metode === 'transfer' ? ($request->input('bank_id') ?: null) : null,
-        ];
-        Pembayaran::create($pembayaran);
-        if ($status === 'lunas') {
-            $penagihan->update(['tanggal_lunas' => now()]);
-        }
-        $penagihan->update(['status' => $status]);
+            'bank_id' => $transfer ? ($request->input('bank_id') ?: null) : null,
+            'nomor_referensi' => $pengirim['nomor_referensi'],
+            // bank / rekening / jam transfer hanya bermakna untuk transfer
+            'bank_pengirim' => $transfer ? $pengirim['bank_pengirim'] : null,
+            'rekening_pengirim' => $transfer ? $pengirim['rekening_pengirim'] : null,
+            'waktu_transfer' => $transfer ? $pengirim['waktu_transfer'] : null,
+        ] + PembayaranTagihan::kolomDicatatAdmin());
+        // status tagihan dari total pembayaran sah (dulu: dihitung dari nominal input, ikut menghitung yang masih pending)
+        PembayaranTagihan::perbaruiStatus($penagihan);
+        Audit::catat('pembayaran.catat_manual', $pembayaran, null, 'Catat pembayaran manual ' . formatRupiah($pembayaran->jumlah_dibayar)
+            . ' inv ' . $penagihan->nomorInvoice() . ' (' . $custName . ')');
         
         $message = "Admin <b>" . $userName . "</b> Telah melakukan pembayaran manual pelanggan <b>".$custName."</b>\nDengan nominal: " . formatRupiah($request->jumlah_dibayar);
         sendMessageAdmin($message);
@@ -142,97 +145,57 @@ class PembayaranController extends Controller
     public function update(Request $request, string $id)
     {
         $pembayaran = Pembayaran::findOrFail($id);
-        $mitraId = getMitraId($pembayaran->customer_id)->first();
-        $chatIdMitra = UserApi::getUserById($mitraId)['id_telegram'];
-        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')->findOrFail($pembayaran->penagihan_id);
-        $tagihanBarang = $penagihan->laporan_kerja->flatMap->tagihan->sum('total_biaya');
-        $tagihanTeknisi = $penagihan->penjualan->sum('total_biaya');
-        $totalTagihan = $tagihanBarang + $tagihanTeknisi;
-
-        // jika ada angsuran tagihan dikurangi angsuran
-        $pembayarans = Pembayaran::where('penagihan_id', $pembayaran->penagihan_id)
-            ->where('status', '<>', 'cancel')
-            ->get();
-        if ($pembayarans->count() > 0) {
-            $totalBayar = $pembayarans->sum('jumlah_dibayar');
-        }
-        // dd($totalBayar);
 
         if ($request->input('action') === 'cancel') {
-            if ($totalBayar - $pembayaran->jumlah_dibayar == 0) {
-                $status = 'baru';
-            } else {
-                $status = 'angsur';
+            if ($pembayaran->status === 'cancel') {
+                return redirect()->back()->with('error', 'Pembayaran ini sudah dibatalkan.');
             }
-            $pembayaran->update([
-                'status' => 'cancel',
-                'tanggal_konfirmasi' => null
-            ]);
-            $penagihan->update([
-                'status' => $status,
-                'tanggal_lunas' => null
-            ]);
+            $request->validate(['alasan_batal' => 'nullable|string|max:255']);
+            PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'));
+
             return redirect()->back()->with('success', 'Tagihan dibatalkan');
         }
 
-        if ($totalTagihan > $totalBayar) { // angsuran
-            $status = 'angsur';
-        }else { // tagihan lunas
-            $status = 'lunas';
-        }
-
         if ($request->input('action') === 'accept') {
-            $pembayaran->update([
-                'tanggal_konfirmasi' => now(),
-                'status' => 'transfer',
-            ]);
-            if ($status === 'lunas') {
-                $penagihan->update(['tanggal_lunas' => now()]);
+            if ($pembayaran->status !== 'pending') {
+                return redirect()->back()->with('error', 'Pembayaran ini tidak sedang menunggu konfirmasi.');
             }
-            $penagihan->update(['status' => $status]);
-            $message = "Tagihan anda telah disetujui oleh Admin " . session('user_name') . "\nTerimakasih";
-            sendMessage($message, $chatIdMitra);
+            $data = $request->validate(Pembayaran::aturanPengirim(), Pembayaran::pesanPengirim());
+            PembayaranTagihan::konfirmasi($pembayaran, $data);
+
+            $mitraId = getMitraId($pembayaran->customer_id)->first();
+            $chatIdMitra = $mitraId ? (UserApi::getUserById($mitraId)['id_telegram'] ?? null) : null;
+            if ($chatIdMitra) {
+                $message = "Tagihan anda telah disetujui oleh Admin " . session('user_name') . "\nTerimakasih";
+                sendMessage($message, $chatIdMitra);
+            }
+
             return redirect()->back()->with('success', 'Tagihan di setujui');
         }
+
         return redirect()->back()->with('error', 'request failure');
     }
 
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(string $id)
+    public function destroy(Request $request, string $id)
     {
-        $pembayaran = Pembayaran::with('penagihan.laporan_kerja.tagihan', 'penagihan.penjualan')->findOrFail($id);
-        
-        $tagihanBarang = $pembayaran->penagihan->laporan_kerja->flatMap->tagihan->sum('total_biaya');
-        $tagihanTeknisi = $pembayaran->penagihan->penjualan->sum('total_biaya');
+        // "hapus" = batal: baris tetap ada (untuk finance & riwayat), tidak lagi menimpa status pembayaran lain
+        $pembayaran = Pembayaran::with('penagihan.laporan_kerja.tagihan', 'penagihan.penjualan', 'penagihan.pembayaran')->findOrFail($id);
+        if ($pembayaran->status === 'cancel') {
+            return redirect()->back()->with('error', 'Pembayaran ini sudah dibatalkan.');
+        }
+        $request->validate(['alasan_batal' => 'nullable|string|max:255']);
 
-        $totalBayar = Pembayaran::where('penagihan_id', $pembayaran->penagihan_id)
-            ->whereNotNull('tanggal_konfirmasi')
-            ->sum('jumlah_dibayar');
-        $totalTagihan = $tagihanBarang + $tagihanTeknisi;
-
-        if ($pembayaran->status === 'lunas' || $totalTagihan == $totalBayar) {
-            if (session('user_role') != 'superadmin') {
-                return redirect()->back()->with('error', 'Tagihan lunas dan Anda tidak diizinkan');
-            }
-            Pembayaran::where('penagihan_id', $pembayaran->penagihan_id)
-                ->update(['status' => 'angsur']);
+        $penagihan = $pembayaran->penagihan;
+        $lunas = $penagihan && $penagihan->totalNominal() == $penagihan->totalDikonfirmasi();
+        if (($pembayaran->status === 'lunas' || $lunas) && session('user_role') != 'superadmin') {
+            return redirect()->back()->with('error', 'Tagihan lunas dan Anda tidak diizinkan');
         }
 
-        // update status dan tanggal_lunas penagihan
-        if ($totalBayar - $pembayaran->jumlah_dibayar === 0) {
-            $status = 'baru';
-        }else {
-            $status = 'angsur';
-        }
+        PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'));
 
-        $pembayaran->penagihan->update([  
-            'status' => $status,  
-            'tanggal_lunas' => null  
-        ]);
-
-        $pembayaran->delete();
-        return redirect()->back()->with('success', 'Data Pembayaran dihapus');
+        return redirect()->back()->with('success', 'Pembayaran dibatalkan (data tetap tersimpan)');
     }
 }

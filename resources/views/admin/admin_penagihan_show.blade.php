@@ -184,28 +184,28 @@
                                 @if ($data->caraBayar()) · {{ $data->caraBayar() }}@endif
                                 @if ($data->nama_pengirim) · dari {{ $data->nama_pengirim }}@endif
                             </small>
+                            @if ($data->ringkasanPengirim())<small class="text-muted d-block">{{ $data->ringkasanPengirim() }}</small>@endif
                             @if ($data->catatan)<small class="d-block">NB: {{ $data->catatan }}</small>@endif
+                            @if ($data->status === 'cancel' && ($data->dibatalkan_at || $data->alasan_batal))
+                                <small class="text-danger d-block">Dibatalkan{{ $data->dibatalkan_at ? ' ' . $data->dibatalkan_at->translatedFormat('d M Y H:i') : '' }}{{ $data->alasan_batal ? ': ' . $data->alasan_batal : '' }}</small>
+                            @endif
                         </div>
                         <div class="d-flex gap-2">
-                            @if ($data->status === 'pending' || $data->status === 'transfer')
-                                @if ($data->status === 'pending')
-                                    <form action="{{ route('pembayaran-admin.update', $data->id) }}" method="POST" class="m-0" onsubmit="return confirm('Setujui pembayaran {{ formatRupiah($data->jumlah_dibayar) }}?');">
-                                        @csrf
-                                        @method('PUT')
-                                        <button type="submit" class="btn btn-sm btn-success" name="action" value="accept"><i class="bx bx-check me-1"></i> Setujui</button>
-                                    </form>
-                                @endif
-                                <form action="{{ route('pembayaran-admin.update', $data->id) }}" method="POST" class="m-0" onsubmit="return confirm('Batalkan pembayaran {{ formatRupiah($data->jumlah_dibayar) }}?');">
-                                    @csrf
-                                    @method('PUT')
-                                    <button type="submit" class="btn btn-sm btn-outline-danger" name="action" value="cancel" title="Batalkan pembayaran"><i class="bx bx-x"></i><span class="d-none d-md-inline ms-1">Batalkan</span></button>
-                                </form>
-                            @else
-                                <form action="{{ route('pembayaran-admin.destroy', $data->id) }}" method="POST" class="m-0" onsubmit="return confirm('Hapus data pembayaran ini?');">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" title="Hapus pembayaran" aria-label="Hapus pembayaran"><i class="bx bx-trash"></i></button>
-                                </form>
+                            @if ($data->status === 'pending')
+                                <button type="button" class="btn btn-sm btn-success" data-konfirmasi-bayar
+                                    data-action="{{ route('pembayaran-admin.update', $data->id) }}" data-nominal="{{ formatRupiah($data->jumlah_dibayar) }}"
+                                    data-nomor_referensi="{{ $data->nomor_referensi }}" data-bank_pengirim="{{ $data->bank_pengirim }}"
+                                    data-rekening_pengirim="{{ $data->rekening_pengirim }}" data-waktu_transfer="{{ $data->waktu_transfer?->format('Y-m-d\TH:i') }}">
+                                    <i class="bx bx-check me-1"></i> Setujui
+                                </button>
+                            @endif
+                            @if ($data->status !== 'cancel')
+                                {{-- pending / transfer: aksi cancel lama; lainnya (manual, data lama): lewat destroy yang kini juga membatalkan --}}
+                                <button type="button" class="btn btn-sm btn-outline-danger" title="Batalkan pembayaran" data-batal-bayar
+                                    data-action="{{ in_array($data->status, ['pending', 'transfer']) ? route('pembayaran-admin.update', $data->id) : route('pembayaran-admin.destroy', $data->id) }}"
+                                    data-method="{{ in_array($data->status, ['pending', 'transfer']) ? 'PUT' : 'DELETE' }}" data-nominal="{{ formatRupiah($data->jumlah_dibayar) }}">
+                                    <i class="bx bx-x"></i><span class="d-none d-md-inline ms-1">Batalkan</span>
+                                </button>
                             @endif
                         </div>
                     </div>
@@ -262,6 +262,10 @@
                             </select>
                         </div>
                     </div>
+                    <details class="mb-3" @if ($errors->hasAny(['nomor_referensi', 'bank_pengirim', 'rekening_pengirim', 'waktu_transfer'])) open @endif>
+                        <summary class="text-primary small" style="cursor: pointer">Detail transfer (opsional)</summary>
+                        <div class="mt-2">@include('partials.isian_pengirim', ['awalan' => 'manual'])</div>
+                    </details>
                     <button type="submit" class="btn btn-primary w-100"><i class="bx bx-check me-1"></i> Simpan pembayaran</button>
                 </form>
             </div>
@@ -327,6 +331,8 @@
     </div>
   </div>
 </div>
+
+@include('admin.partials.pembayaran_konfirmasi_batal')
 
 <!-- Modal untuk menampilkan gambar -->
 <div class="modal fade" id="imageModal" tabindex="-1" aria-labelledby="imageModalLabel" aria-hidden="true">

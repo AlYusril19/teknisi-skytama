@@ -6,6 +6,8 @@ use App\Models\Galeri;
 use App\Models\Pembayaran;
 use App\Models\Penagihan;
 use App\Models\RekeningBank;
+use App\Services\Audit;
+use App\Services\PembayaranTagihan;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\Storage;
@@ -49,7 +51,7 @@ class PembayaranMitraController extends Controller
             'nama_pengirim' => 'nullable|string|max:100',
             'catatan' => 'nullable|string|max:255',
             'foto' => 'required|file|mimes:jpg,jpeg,png,webp,gif,heic,heif|max:5120',
-        ], [
+        ] + Pembayaran::aturanPengirim(), Pembayaran::pesanPengirim() + [
             'metode.required' => 'Pilih cara pembayaran.',
             'bank_id.required' => 'Pilih rekening tujuan transfer.',
             'bank_id.exists' => 'Rekening tujuan tidak tersedia, pilih rekening lain.',
@@ -86,6 +88,8 @@ class PembayaranMitraController extends Controller
         $rekening = $metode === 'transfer' && $request->filled('bank_id') ? RekeningBank::find($request->bank_id) : null;
 
         $path = $request->file('foto')->store('bukti_bayar', 'public');
+        $pengirim = Pembayaran::isianPengirim($request->all());
+        $transfer = $metode === 'transfer';
 
         $pembayaran = [
             'penagihan_id' => $penagihan->id,
@@ -97,9 +101,15 @@ class PembayaranMitraController extends Controller
             'bank_id' => $rekening?->id,
             'nama_pengirim' => $metode === 'transfer' ? ($request->input('nama_pengirim') ?: null) : null,
             'bukti_bayar' => $path,
-            'catatan' => $request->catatan
+            'catatan' => $request->catatan,
+            // isian opsional untuk pencocokan mutasi bank
+            'nomor_referensi' => $pengirim['nomor_referensi'],
+            'bank_pengirim' => $transfer ? $pengirim['bank_pengirim'] : null,
+            'rekening_pengirim' => $transfer ? $pengirim['rekening_pengirim'] : null,
+            'waktu_transfer' => $transfer ? $pengirim['waktu_transfer'] : null,
         ];
-        Pembayaran::create($pembayaran);
+        $dibuat = Pembayaran::create($pembayaran);
+        Audit::catat('pembayaran.kirim_mitra', $dibuat, null, 'Mitra mengirim pembayaran ' . formatRupiah($dibuat->jumlah_dibayar) . ' inv ' . $penagihan->nomorInvoice());
         $message = "Mitra <b>" . e($userName) . "</b> Telah melakukan pembayaran dengan nominal: " . formatRupiah($request->jumlah_dibayar)
             . ($metode === 'tunai' ? "\nMetode: Tunai" : '')
             . ($rekening ? "\nTransfer ke: " . e($rekening->label()) : '')
@@ -170,13 +180,13 @@ class PembayaranMitraController extends Controller
         if (! getCustomerId($userId)->contains($pembayaran->customer_id)) {
             return redirect()->back()->with('error', 'Anda tidak diizinkan');
         }
-        if ($pembayaran->tanggal_konfirmasi != null) {
-            return redirect()->back()->with('error', 'pembayaran gagal dihapus (telah di konfirmasi)');
+        if ($pembayaran->tanggal_konfirmasi != null || $pembayaran->status !== 'pending') {
+            return redirect()->back()->with('error', 'pembayaran gagal dibatalkan (telah di konfirmasi atau dibatalkan)');
         }
-        Storage::disk('public')->delete($pembayaran->bukti_bayar);
-        $pembayaran->delete();
+        // dulu dihapus permanen beserta bukti bayarnya; kini dibatalkan dan tetap tersimpan
+        PembayaranTagihan::batalkan($pembayaran, 'Dibatalkan mitra', 'pembayaran.batal_mitra');
         $message = "Mitra " . $userName . " Membatalkan pembayaran";
         sendMessageAdmin($message);
-        return redirect()->back()->with('success', 'pembayaran berhasil dihapus');
+        return redirect()->back()->with('success', 'pembayaran berhasil dibatalkan');
     }
 }
