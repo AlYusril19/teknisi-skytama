@@ -205,6 +205,11 @@ class PesanPribadiTest extends TestCase
         $this->assertStringNotContainsString('isi-audio-asli', $disk);
         $this->assertSame("Eß£isi-audio-asli", $this->masuk(self::ADMIN, 'admin')->get($res->json('pesan.lampiran'))->getContent());
 
+        // pesan lama yang tersimpan polos (sebelum enkripsi) tetap terbaca, percakapan tidak gagal dimuat
+        DB::table('pesan')->where('id', Pesan::first()->id)->update(['isi' => 'pesan lama tanpa enkripsi']);
+        $this->masuk(self::ADMIN, 'admin')->getJson(route('pesan.fetch', self::STAF))->assertOk()
+            ->assertJsonPath('pesan.0.isi', 'pesan lama tanpa enkripsi');
+
         // berkas yang diubah orang lain ditolak (GCM)
         $p = Pesan::latest('id')->first()->lampiran;
         Storage::disk('local')->put($p, substr($disk, 0, -1) . chr(ord(substr($disk, -1)) ^ 1));

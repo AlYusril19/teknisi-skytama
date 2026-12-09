@@ -12,7 +12,7 @@ class Pesan extends Model
     protected $guarded = ['id'];
 
     // isi pesan disimpan terenkripsi (AES-256 dengan APP_KEY); di database hanya terlihat sandi acak
-    protected $casts = ['isi' => 'encrypted', 'lampiran_ukuran' => 'integer', 'durasi' => 'integer', 'penting' => 'boolean'];
+    protected $casts = ['isi' => \App\Casts\TeksTerenkripsi::class, 'lampiran_ukuran' => 'integer', 'durasi' => 'integer', 'penting' => 'boolean'];
 
     public function percakapan()
     {
