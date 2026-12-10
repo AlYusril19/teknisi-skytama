@@ -96,6 +96,20 @@ class Pembayaran extends Model
         return $bagian ? implode(' · ', $bagian) : null;
     }
 
+    protected static function booted(): void
+    {
+        // invoice ikut "berubah" bagi API finance (terbayar / sisa berubah), tanpa mengubah isinya
+        static::saved(function (Pembayaran $b) {
+            try {
+                if ($b->penagihan_id) {
+                    \Illuminate\Support\Facades\DB::table('penagihan')->where('id', $b->penagihan_id)->update(['updated_at' => now()]);
+                }
+            } catch (\Throwable $e) {
+                // hanya penanda waktu, tidak boleh menggagalkan pembayaran
+            }
+        });
+    }
+
     /** Metode bayar. Data lama: null (tidak dicatat). */
     public const METODE = ['transfer' => 'Transfer bank', 'tunai' => 'Tunai'];
 

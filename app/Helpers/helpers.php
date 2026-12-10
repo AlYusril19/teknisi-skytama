@@ -18,7 +18,13 @@ class ApiResponse
         $urlApi = config('api.base_url');
         $token = $token ?? session('api_token');
 
-        return Http::withToken($token)->get($urlApi . $endpoint);
+        $response = Http::withToken($token)->get($urlApi . $endpoint);
+        // salinan nama pelanggan untuk API finance (tanpa sesi Gudang); tidak pernah menggagalkan pemanggil
+        if ($endpoint === '/api/get-customer') {
+            \App\Services\ApiFinance::simpanPelanggan($response);
+        }
+
+        return $response;
     }
     public static function post($endpoint, $data = [], $token = null)
     {

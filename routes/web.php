@@ -290,6 +290,10 @@ Route::middleware(['auth.api', 'role:superadmin'])->group(function () {
     Route::put('/peran/{peran}', [PeranController::class, 'update'])->name('peran.update');
     Route::delete('/peran/{peran}', [PeranController::class, 'destroy'])->name('peran.destroy');
     Route::put('/peran-user/{userId}', [PeranController::class, 'aturUser'])->name('peran.atur-user');
+    // token API finance v1 (integrasi finance tahap 5)
+    Route::get('/integrasi-finance', [\App\Http\Controllers\IntegrasiFinanceController::class, 'index'])->name('integrasi-finance.index');
+    Route::post('/integrasi-finance', [\App\Http\Controllers\IntegrasiFinanceController::class, 'store'])->name('integrasi-finance.store');
+    Route::post('/integrasi-finance/{klien}/cabut', [\App\Http\Controllers\IntegrasiFinanceController::class, 'cabut'])->whereNumber('klien')->name('integrasi-finance.cabut');
 });
 
 // Komentar laporan & notifikasi: semua role yang login, akses per laporan dicek di controller

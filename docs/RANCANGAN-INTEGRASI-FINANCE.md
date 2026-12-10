@@ -1,6 +1,6 @@
 # Rancangan: Integrasi Data Transaksi ke Web Finance
 
-> Status: **RANCANGAN FINAL, belum dikerjakan.** Ditulis 10 Desember 2026, mengacu ke kode Beta-Version-1.9.9.12.
+> Status: **SELESAI DIKERJAKAN** (tahap 1–5, Beta-Version-1.9.9.14 s/d 1.9.9.18). Ditulis 10 Desember 2026, mengacu ke kode Beta-Version-1.9.9.12.
 > Semua keputusan pemilik sudah lengkap (bagian 1).
 > Prinsip production: hanya **menambah** kolom / tabel yang boleh kosong. Data lama tidak diubah, alur lama tetap berjalan,
 > dan rumus tagihan tidak diubah.
@@ -345,7 +345,14 @@ Setiap tahap: satu commit, tes otomatis + manual, aman untuk data production, ca
      atau lewat form laporan (`Reimburse::TERKUNCI`). Teknisi melihat "Dicairkan … ke BRI ****8812".
    - Notifikasi teknisi saat dicairkan / dibatalkan; audit log `pencairan_reimburse.cairkan` / `.batal`;
      tanda "rekening baru diubah" (2 hari) di draf.
-5. **API finance v1:** token integrasi, endpoint baca, parameter tanggal & kursor, ringkasan, dokumentasi untuk tim finance.
+5. ✅ **API finance v1** (selesai, Beta-Version-1.9.9.18). Panduan untuk tim finance: `docs/API-FINANCE-V1.md`.
+   - Token: model `KlienIntegrasi` + Sanctum (ter-hash, kemampuan `finance:baca`), dibuat / dicabut superadmin di
+     **Pengaturan → Integrasi Finance**, allowlist IP opsional, middleware `token.finance`, HTTPS wajib di production
+     (`FINANCE_API_WAJIB_HTTPS`), batas 120/menit per token (`throttle:finance`). Tarikan dicatat di `log_api_finance`.
+   - Endpoint `/invoice`, `/uang-masuk`, `/uang-keluar`, `/rekening`, `/ringkasan`, `/{jenis}/{id}` + `/berkas` (URL bertanda tangan
+     10 menit). Bentuk data di `App\Services\ApiFinance`; kursor `updated_at, id`; filter `dari`/`sampai`/`diubah_sejak`.
+   - Pelengkap: nama pelanggan mitra disalin ke cache saat `/api/get-customer` Billing dipanggil halaman admin (API tidak punya
+     sesi Gudang); invoice ikut berubah `updated_at` saat pembayarannya disimpan.
 
 ## 8. Keputusan
 

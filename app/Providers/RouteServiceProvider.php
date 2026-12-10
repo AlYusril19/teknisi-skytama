@@ -27,6 +27,12 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
+        // API finance: per token (bukan per IP), lihat config/finance.php
+        RateLimiter::for('finance', function (Request $request) {
+            $token = $request->attributes->get('finance_token');
+
+            return Limit::perMinute(config('finance.batas_per_menit', 120))->by($token ? 'finance-token-' . $token->id : 'finance-ip-' . $request->ip());
+        });
 
         $this->routes(function () {
             Route::middleware('api')

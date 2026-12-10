@@ -485,6 +485,12 @@
                 <div>Role &amp; Akses</div>
               </a>
             </li>
+            <li class="menu-item {{ \Route::is('integrasi-finance.*') ? 'active' : '' }}">
+              <a href="{{ route('integrasi-finance.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-plug"></i>
+                <div>Integrasi Finance</div>
+              </a>
+            </li>
             @endif
             @if (punyaIzin('audit.lihat'))
             <li class="menu-item {{ \Route::is('audit-log.*') ? 'active' : '' }}">
