@@ -188,6 +188,7 @@
                                 @if ($data->catatan)<small class="d-block">Catatan: {{ $data->catatan }}</small>@endif
                                 @if ($data->status === 'cancel' && $data->alasan_batal)<small class="text-danger d-block">Alasan batal: {{ $data->alasan_batal }}</small>@endif
                             </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" title="Detail pembayaran" aria-label="Detail pembayaran" data-detail-bayar='@json($data->detailTampil(false))'><i class="bx bx-detail"></i><span class="d-none d-md-inline ms-1">Detail</span></button>
                             @if ($data->tanggal_konfirmasi === null && $data->status === 'pending')
                                 <form action="{{ route('pembayaran-mitra.destroy', $data->id) }}" method="POST" onsubmit="return confirm('Batalkan pembayaran {{ formatRupiah($data->jumlah_dibayar) }}? Riwayatnya tetap tersimpan.');">
                                     @csrf
@@ -203,6 +204,7 @@
     </div>
 </div>
 
+@include('partials.pembayaran_detail')
 <!-- Modal bukti bayar -->
 <div class="modal fade" id="imageModal" tabindex="-1" aria-labelledby="imageModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">

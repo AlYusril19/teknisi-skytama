@@ -223,4 +223,29 @@ class PembayaranFinanceTest extends TestCase
         $this->assertSame('cancel', $lama->fresh()->status);
         $this->assertSame('baru', $this->statusTagihan($id));
     }
+
+    public function test_popup_detail_pembayaran_menampilkan_bank_tujuan_dan_pengirim(): void
+    {
+        $rek = \App\Models\RekeningBank::create(['nama_bank' => 'Mandiri', 'kode_bank' => '008', 'nomor_rekening' => '1400019174383',
+            'atas_nama' => 'PT Skytama', 'cabang' => 'Surabaya', 'aktif' => true]);
+        $id = $this->tagihan();
+        $this->kirimMitra($id, ['metode' => 'transfer', 'bank_id' => $rek->id, 'nama_pengirim' => 'BUDI', 'bank_pengirim' => 'BRI',
+            'rekening_pengirim' => '****8812', 'nomor_referensi' => 'TRF77'])->assertSessionHasNoErrors();
+        $b = Pembayaran::firstOrFail();
+        $b->update(['status' => 'transfer', 'dikonfirmasi_oleh' => 1, 'dikonfirmasi_at' => now(), 'tanggal_konfirmasi' => now()]);
+        DB::table('users')->insert(['id' => 1, 'name' => 'Admin Andi', 'email' => 'a@uji.test', 'password' => 'x', 'created_at' => now(), 'updated_at' => now()]);
+
+        $baris = collect($b->fresh()->detailTampil(true)['grup'])->flatMap(fn ($g) => collect($g['baris'])->mapWithKeys(fn ($r) => [$g['judul'] . '.' . $r[0] => $r[1]]));
+        $this->assertSame('Mandiri (kode 008)', $baris['Ditransfer ke.Bank']);
+        $this->assertSame('1400019174383', $baris['Ditransfer ke.No. rekening']);
+        $this->assertSame('PT Skytama', $baris['Ditransfer ke.Atas nama']);
+        $this->assertSame('BRI', $baris['Pengirim.Bank / e-wallet']);
+        $this->assertSame('TRF77', $baris['Pengirim.No. referensi']);
+        $this->assertStringContainsString('oleh Admin Andi', $baris['Status.Dikonfirmasi']);
+        // versi mitra tanpa nama admin
+        $this->assertStringNotContainsString('Admin Andi', json_encode($b->fresh()->detailTampil(false)));
+
+        $this->su()->get(route('penagihan-admin.show', self::CUSTOMER))->assertOk()->assertSee('modalDetailBayar', false)->assertSee('data-detail-bayar', false)->assertSee('1400019174383');
+        $this->mitra()->get(route('pembayaran-mitra.show', $id))->assertOk()->assertSee('data-detail-bayar', false)->assertSee('Mandiri (kode 008)');
+    }
 }

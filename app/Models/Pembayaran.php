@@ -132,6 +132,69 @@ class Pembayaran extends Model
         return null;
     }
 
+    /**
+     * Isi popup "Detail pembayaran": kelompok baris [label, nilai] siap tampil (teks polos, di-escape di JS).
+     * $untukAdmin = tampilkan nama admin yang mengonfirmasi / membatalkan.
+     */
+    public function detailTampil(bool $untukAdmin = true): array
+    {
+        $fmt = fn ($t, $pola = 'd M Y H:i') => $t ? \Carbon\Carbon::parse($t)->translatedFormat($pola) : null;
+        $nama = fn ($id) => $untukAdmin && $id ? \Illuminate\Support\Facades\DB::table('users')->where('id', $id)->value('name') : null;
+        [$label, $warna] = $this->statusTampil();
+        $transfer = $this->metode === 'transfer' || $this->bank_id;
+        $rek = $this->rekening;
+
+        $grup = [
+            ['judul' => 'Pembayaran', 'baris' => [
+                ['Invoice', $this->penagihan_id ? optional(Penagihan::find($this->penagihan_id))->nomorInvoice() : null],
+                ['Tanggal bayar', $fmt($this->tanggal_bayar, 'd M Y')],
+                ['Cara bayar', $this->metode === 'tunai' ? 'Tunai' : ($transfer ? 'Transfer' : 'Tidak dicatat')],
+                ['Dikirim / dicatat', $fmt($this->created_at)],
+                ['Catatan', $this->catatan],
+            ]],
+        ];
+        if ($transfer || $this->metode === null) {
+            $grup[] = ['judul' => 'Ditransfer ke', 'baris' => $rek ? [
+                ['Bank', $rek->nama_bank . ($rek->kode_bank ? ' (kode ' . $rek->kode_bank . ')' : '')],
+                ['No. rekening', $rek->nomor_rekening],
+                ['Atas nama', $rek->atas_nama],
+                ['Cabang', $rek->cabang],
+            ] : [['Rekening tujuan', $transfer ? 'Tidak dicatat' : null]]];
+            $grup[] = ['judul' => 'Pengirim', 'baris' => [
+                ['Nama', $this->nama_pengirim],
+                ['Bank / e-wallet', $this->bank_pengirim],
+                ['Rekening', $this->rekening_pengirim],
+                ['No. referensi', $this->nomor_referensi],
+                ['Jam transfer', $fmt($this->waktu_transfer)],
+            ]];
+        }
+        $riwayat = [];
+        if ($this->sudahSah() && ($this->dikonfirmasi_at || $this->tanggal_konfirmasi)) {
+            $riwayat[] = ['Dikonfirmasi', trim($fmt($this->dikonfirmasi_at ?? $this->tanggal_konfirmasi, $this->dikonfirmasi_at ? 'd M Y H:i' : 'd M Y')
+                . ($nama($this->dikonfirmasi_oleh) ? ' oleh ' . $nama($this->dikonfirmasi_oleh) : ''))];
+        }
+        if ($this->status === 'cancel') {
+            $riwayat[] = ['Dibatalkan', trim(($fmt($this->dibatalkan_at) ?? '') . ($nama($this->dibatalkan_oleh) ? ' oleh ' . $nama($this->dibatalkan_oleh) : '')) ?: 'Ya'];
+            $riwayat[] = ['Alasan batal', $this->alasan_batal];
+        }
+        $grup[] = ['judul' => 'Status', 'baris' => $riwayat];
+
+        // buang baris kosong dan kelompok yang kosong
+        $grup = array_values(array_filter(array_map(function ($g) {
+            $g['baris'] = array_values(array_filter($g['baris'], fn ($b) => $b[1] !== null && $b[1] !== ''));
+
+            return $g;
+        }, $grup), fn ($g) => $g['baris']));
+
+        return [
+            'nominal' => formatRupiah($this->jumlah_dibayar),
+            'status' => $label,
+            'warna' => $warna,
+            'grup' => $grup,
+            'bukti' => $this->bukti_bayar ? asset('storage/' . $this->bukti_bayar) : null,
+        ];
+    }
+
     /** [label, warna] status pembayaran untuk badge. */
     public function statusTampil(): array
     {

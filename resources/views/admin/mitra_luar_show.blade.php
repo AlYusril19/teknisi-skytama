@@ -246,6 +246,7 @@
                                     <small class="text-danger d-block">Dibatalkan{{ $bayar->dibatalkan_at ? ' ' . $bayar->dibatalkan_at->translatedFormat('d M Y H:i') : '' }}{{ $bayar->alasan_batal ? ': ' . $bayar->alasan_batal : '' }}</small>
                                 @endif
                             </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" title="Detail pembayaran" aria-label="Detail pembayaran" data-detail-bayar='@json($bayar->detailTampil(true))'><i class="bx bx-detail"></i><span class="d-none d-md-inline ms-1">Detail</span></button>
                             @if ($bayar->status !== 'cancel')
                                 <button type="button" class="btn btn-sm btn-icon btn-outline-danger" title="Batalkan pembayaran" aria-label="Batalkan pembayaran" data-batal-bayar
                                     data-action="{{ route('mitra-luar.batal-bayar', $bayar->id) }}" data-method="POST" data-nominal="{{ formatRupiah($bayar->jumlah_dibayar) }}"><i class="bx bx-x"></i></button>
@@ -258,6 +259,7 @@
     </div>
 </div>
 @include('admin.partials.pembayaran_konfirmasi_batal')
+@include('partials.pembayaran_detail')
 @endsection
 
 @section('js')

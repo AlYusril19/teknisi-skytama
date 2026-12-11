@@ -191,6 +191,7 @@
                             @endif
                         </div>
                         <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" title="Detail pembayaran" aria-label="Detail pembayaran" data-detail-bayar='@json($data->detailTampil(true))'><i class="bx bx-detail"></i><span class="d-none d-md-inline ms-1">Detail</span></button>
                             @if ($data->status === 'pending')
                                 <button type="button" class="btn btn-sm btn-success" data-konfirmasi-bayar
                                     data-action="{{ route('pembayaran-admin.update', $data->id) }}" data-nominal="{{ formatRupiah($data->jumlah_dibayar) }}"
@@ -318,7 +319,7 @@
                                     <div class="small text-muted">inv {{ getInv($data->penagihan_id) }}</div>
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    {{ formatRupiah($data->jumlah_dibayar) }}
+                                    <a href="#" data-detail-bayar='@json($data->detailTampil(true))' title="Detail pembayaran">{{ formatRupiah($data->jumlah_dibayar) }}</a>
                                     @if ($data->caraBayar())<div class="small text-muted">{{ $data->caraBayar() }}</div>@endif
                                 </td>
                                 <td class="text-end"><span class="badge bg-label-{{ $warnaBayar }}">{{ $labelBayar }}</span></td>
@@ -333,6 +334,7 @@
 </div>
 
 @include('admin.partials.pembayaran_konfirmasi_batal')
+@include('partials.pembayaran_detail')
 
 <!-- Modal untuk menampilkan gambar -->
 <div class="modal fade" id="imageModal" tabindex="-1" aria-labelledby="imageModalLabel" aria-hidden="true">

@@ -65,6 +65,7 @@
                                         <i class="bx bx-dots-vertical-rounded"></i>
                                     </button>
                                     <div class="dropdown-menu">
+                                        <button type="button" class="dropdown-item" data-detail-bayar='@json($data->detailTampil(true))'><i class="bx bx-detail me-2"></i> Detail pembayaran</button>
                                         <!-- Tombol untuk membuka modal -->
                                         <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#modalTagihan" onclick="loadTagihan({{ $data->penagihan->id }})">
                                             <i class="bx bx-show-alt me-2"></i> Show
@@ -106,6 +107,7 @@
         </div>
     </div>
 </div>
+@include('partials.pembayaran_detail')
 @endsection
 
 @section('js')
