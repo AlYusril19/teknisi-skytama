@@ -5,6 +5,23 @@ use App\Models\UserApi;
 use Carbon\Carbon;
 // Daftarkan helper di composer.json
 // dan jalankan menggunakan composer dump-autoload
+/**
+ * Customer (dari Gudang /api/get-customer) boleh ditampilkan di pilihan/select?
+ * Customer berstatus 'arsip' di gudang disembunyikan, kecuali yang sedang terpilih ($tetap) supaya data lama
+ * tetap tampil benar. Gudang lama tanpa field `status` = semua tampil (perilaku lama).
+ */
+function pelangganDipilih($customer, $tetap = null): bool
+{
+    if (! is_array($customer)) {
+        return false;
+    }
+    if (($customer['status'] ?? null) !== 'arsip') {
+        return true;
+    }
+
+    return $tetap !== null && $tetap !== '' && (string) $tetap === (string) ($customer['id'] ?? '');
+}
+
 // Helper function untuk mendapatkan data pengguna dari session
 function getUserRole()
 {
@@ -106,7 +123,11 @@ class BarangHelper
                         'nama' => $barangDetail['nama_barang'], // Asumsikan nama barang ada di field 'nama_barang'  
                         'satuan' => $barangDetail['kategori']['satuan'] ?? '', // Asumsikan kategori barang ada di field 'kategori'
                         'oleh' => isset($barang['user_id']) ? (string) $barang['user_id'] : null, // dikeluarkan oleh (null = pembuat laporan)
+                        'kondisi' => $barang['kondisi'] ?? null, // Gudang v1.8; null = normal
                     ];
+                    if (! empty($barang['kondisi']) && $barang['kondisi'] !== 'normal') {
+                        $result[count($result) - 1]['nama'] .= ' (' . $barang['kondisi'] . ')'; // tampil di semua daftar barang laporan
+                    }
                 }  
             }
         }

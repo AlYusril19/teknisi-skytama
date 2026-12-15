@@ -20,14 +20,14 @@ use InvalidArgumentException;
  */
 class BookingMitraService
 {
-    /** Nama pelanggan (Gudang) milik mitra: [id => nama]. */
-    public static function pelangganMitra($mitraId): array
+    /** Nama pelanggan (Gudang) milik mitra: [id => nama]. $aktifSaja: tanpa customer arsip (untuk pilihan booking baru). */
+    public static function pelangganMitra($mitraId, bool $aktifSaja = false): array
     {
         try {
             $ids = getCustomerId($mitraId)->map(fn ($v) => (int) $v)->all();
             $semua = collect(\ApiResponse::get('/api/get-customer')->json() ?: []);
 
-            return $semua->whereIn('id', $ids)->mapWithKeys(fn ($c) => [(int) $c['id'] => $c['nama'] ?? ('Pelanggan #' . $c['id'])])->all();
+            return $semua->whereIn('id', $ids)->when($aktifSaja, fn ($c) => $c->filter(fn ($x) => pelangganDipilih($x)))->mapWithKeys(fn ($c) => [(int) $c['id'] => $c['nama'] ?? ('Pelanggan #' . $c['id'])])->all();
         } catch (\Throwable $e) {
             Log::info('Daftar pelanggan mitra gagal: ' . $e->getMessage());
 

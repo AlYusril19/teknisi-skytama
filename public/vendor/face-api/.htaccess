@@ -1,0 +1,4 @@
+# file pengenal wajah (absensi) tidak pernah berubah per versi: simpan di cache browser 30 hari agar absen tidak mengunduh ulang ~8 MB
+<IfModule mod_headers.c>
+    Header set Cache-Control "public, max-age=2592000"
+</IfModule>

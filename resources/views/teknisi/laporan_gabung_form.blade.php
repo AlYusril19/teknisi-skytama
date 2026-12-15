@@ -79,8 +79,12 @@
             <div id="barang-keluar" class="d-flex flex-column gap-2 mb-1"></div>
             <button type="button" class="btn btn-sm btn-outline-info mb-3" data-tambah="keluar"><i class="bx bx-plus"></i> Barang keluar</button>
 
+            @if ($laporan->jenis_kegiatan !== 'mitra') {{-- kegiatan mitra tidak memakai barang kembali --}}
             <div id="barang-kembali" class="d-flex flex-column gap-2 mb-1"></div>
             <button type="button" class="btn btn-sm btn-outline-warning mb-4" data-tambah="kembali"><i class="bx bx-plus"></i> Barang kembali</button>
+            @else
+            <div class="mb-4"></div>
+            @endif
 
             <div>
                 <button type="submit" class="btn btn-primary">Gabung</button>
@@ -97,6 +101,14 @@
             @foreach ($barangs as $b)
                 <option value="{{ $b['id'] }}">{{ $b['nama_barang'] }}{{ isset($b['stok']) ? ' (stok ' . $b['stok'] . ')' : '' }}</option>
             @endforeach
+            @if (config('api.kondisi_barang') && ! empty($barangsSecond))
+                {{-- Gudang v1.8: nilai "second:ID" dipecah GabungLaporanController::barang --}}
+                <optgroup label="Barang second (bekas layak pakai)">
+                    @foreach ($barangsSecond as $b)
+                        <option value="second:{{ $b['id'] }}">{{ $b['nama_barang'] }} (second, stok {{ $b['stok_second'] ?? 0 }})</option>
+                    @endforeach
+                </optgroup>
+            @endif
         </select>
         <input type="number" name="jumlah[]" class="form-control" value="1" min="1" style="max-width: 80px;">
         <button type="button" class="btn btn-outline-danger hapus-baris">×</button>
@@ -110,6 +122,13 @@
                 <option value="{{ $b['id'] }}">{{ $b['nama_barang'] }}</option>
             @endforeach
         </select>
+        @if (config('api.kondisi_barang'))
+            <select name="barang_kembali_kondisi[]" class="form-select" style="max-width: 190px;" aria-label="Kondisi barang kembali">
+                @foreach (\App\Services\KehadiranLaporan::KONDISI_KEMBALI as $nilai => $label)
+                    <option value="{{ $nilai }}">{{ $label }}</option>
+                @endforeach
+            </select>
+        @endif
         <input type="number" name="jumlah_kembali[]" class="form-control" value="1" min="1" style="max-width: 80px;">
         <button type="button" class="btn btn-outline-danger hapus-baris">×</button>
     </div>

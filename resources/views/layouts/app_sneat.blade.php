@@ -34,6 +34,11 @@
 
     <!-- Favicon -->
     <link rel="icon" type="image/x-icon" href="{{ asset('sneat') }}/assets/img/favicon/favicon.ico" />
+    {{-- web bisa ditambahkan ke layar utama HP (wajib di iPhone untuk notifikasi push absensi) --}}
+    <link rel="manifest" href="{{ asset('manifest.json') }}" />
+    <link rel="apple-touch-icon" href="{{ asset('img/pwa-192.png') }}" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#696cff" />
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -189,6 +194,15 @@
                 <div>KPI Saya</div>
               </a>
             </li>
+            @php try { $absenSaya = \App\Services\Absensi::aktif() && \App\Services\Absensi::wajib((int) session('user_id')); } catch (\Throwable $e) { $absenSaya = false; } @endphp
+            @if ($absenSaya)
+            <li class="menu-item {{ \Route::is('absen-saya.*') ? 'active' : '' }}">
+              <a href="{{ route('absen-saya.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-fingerprint"></i>
+                <div>Absen Saya</div>
+              </a>
+            </li>
+            @endif
             @if (\App\Services\JadwalKerja::punyaJadwal((int) session('user_id')))
             <li class="menu-item {{ \Route::is('jadwal-saya.*') ? 'active' : '' }}">
               <a href="{{ route('jadwal-saya.index') }}" class="menu-link">

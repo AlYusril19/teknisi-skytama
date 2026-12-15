@@ -52,6 +52,7 @@ class GabungLaporanController extends Controller
             'jamAwal' => $sudahIkut ? [$mulai, $selesai] : null,
             'barangs' => ApiResponse::get('/api/get-barang')->json() ?: [],
             'barangsKembali' => ApiResponse::get('/api/get-barang-kembali')->json() ?: [],
+            'barangsSecond' => KehadiranLaporan::barangSecond(), // saklar mati = [] tanpa request
             'teknisi' => ApiResponse::get('/api/get-teknisi/' . $userId)->json() ?: [],
             'helper' => ApiResponse::get('/api/get-helper/' . $userId)->json() ?: [],
             'kendaraans' => $laporan->kendaraan_per_orang ? Kendaraan::where('aktif', true)->orderBy('nama')->get() : collect(),
@@ -102,8 +103,9 @@ class GabungLaporanController extends Controller
         }
         unset($rekan[$userId]);
 
-        $barangKeluar = $this->barang($request->barang_ids, $request->jumlah, $userId);
-        $barangKembali = $this->barang($request->barang_kembali_ids, $request->jumlah_kembali, $userId);
+        $barangKeluar = $this->barang($request->barang_ids, $request->jumlah, $userId, null, KehadiranLaporan::KONDISI_KELUAR);
+        // laporan mitra tidak punya barang kembali (tombolnya tidak tampil): kiriman yang tetap ada diabaikan
+        $barangKembali = $laporan->jenis_kegiatan === 'mitra' ? [] : $this->barang($request->barang_kembali_ids, $request->jumlah_kembali, $userId, (array) $request->input('barang_kembali_kondisi', []), KehadiranLaporan::KONDISI_KEMBALI);
 
         try {
             DB::transaction(function () use ($laporan, $userId, $rekan, $mulai, $selesai, $request, $barangKeluar, $barangKembali) {
@@ -155,28 +157,45 @@ class GabungLaporanController extends Controller
         return null;
     }
 
-    private function barang($ids, $jumlah, string $userId): array
+    /**
+     * Baris barang penggabung. Saklar api.kondisi_barang (Gudang v1.8): id "second:ID" (barang keluar dari daftar
+     * barang second) atau $kondisi[] sejajar (barang kembali) → `kondisi`; normal tidak ditulis (format lama).
+     * Saklar mati = kondisi diabaikan, hasil persis seperti dulu.
+     */
+    private function barang($ids, $jumlah, string $userId, ?array $kondisi = null, array $kondisiBoleh = []): array
     {
         $hasil = [];
+        $aktif = (bool) config('api.kondisi_barang');
         $jumlah = array_values((array) $jumlah);
+        $kondisi = array_values((array) $kondisi);
         foreach (array_values((array) $ids) as $i => $id) {
             if ($id === null || $id === '') {
                 continue;
             }
-            $hasil[] = ['id' => $id, 'jumlah' => (int) ($jumlah[$i] ?? 1) ?: 1, 'user_id' => $userId];
+            $k = strtolower(trim((string) ($kondisi[$i] ?? '')));
+            if (str_starts_with((string) $id, 'second:')) {
+                $id = substr((string) $id, 7);
+                $k = 'second';
+            }
+            $baris = ['id' => $id, 'jumlah' => (int) ($jumlah[$i] ?? 1) ?: 1, 'user_id' => $userId];
+            if ($aktif && $k !== '' && $k !== 'normal' && array_key_exists($k, $kondisiBoleh)) {
+                $baris['kondisi'] = $k;
+            }
+            $hasil[] = $baris;
         }
 
         return $hasil;
     }
 
-    /** Barang lama + barang baru penggabung; baris id+pemilik yang sama dijumlahkan. */
+    /** Barang lama + barang baru penggabung; baris id+pemilik+kondisi yang sama dijumlahkan. */
     private function gabungBarang($json, array $baru): array
     {
         $lama = json_decode((string) $json, true) ?: [];
         foreach ($baru as $b) {
             $ketemu = false;
             foreach ($lama as &$l) {
-                if ((string) $l['id'] === (string) $b['id'] && (string) ($l['user_id'] ?? '') === (string) $b['user_id']) {
+                if ((string) $l['id'] === (string) $b['id'] && (string) ($l['user_id'] ?? '') === (string) $b['user_id']
+                    && ($l['kondisi'] ?? 'normal') === ($b['kondisi'] ?? 'normal')) {
                     $l['jumlah'] = (int) $l['jumlah'] + (int) $b['jumlah'];
                     $ketemu = true;
                     break;

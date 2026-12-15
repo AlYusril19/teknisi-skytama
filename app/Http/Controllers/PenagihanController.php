@@ -172,11 +172,15 @@ class PenagihanController extends Controller
         
         $penjualans = ApiResponse::get('/api/get-penjualan-mitra/'. $id . '?bulan='. $bulanDipilih .'&tahun=' . $tahunDipilih)->json();
         $tagihansBarang = [];
+        // penjualan yang sudah masuk penagihan dicek sekali (dulu 1 query per penjualan),
+        // detail sisanya diambil sekaligus dari Gudang (dulu 1 request HTTP per penjualan)
+        $idGudang = collect(is_iterable($penjualans) ? $penjualans : [])->pluck('id');
+        $sudahDitagih = Penjualan::whereIn('penjualan_id', $idGudang)->pluck('penjualan_id')->map(fn ($id) => (string) $id)->flip();
+        $detailGudang = \App\Services\PenjualanGudang::ambilBanyak($idGudang->reject(fn ($id) => isset($sudahDitagih[(string) $id])));
         foreach ($penjualans as $penjualan) {
             $penjualanId = $penjualan['id'];
-            $existingRecord = Penjualan::where('penjualan_id', $penjualanId)->first();
-            if (!$existingRecord) {
-                $tagihansBarang[] = ApiResponse::get('/api/get-penjualan-by-id/' . $penjualanId)->json();
+            if (! isset($sudahDitagih[(string) $penjualanId])) {
+                $tagihansBarang[] = $detailGudang[(int) $penjualanId] ?? ApiResponse::get('/api/get-penjualan-by-id/' . $penjualanId)->json();
             }
         };
 

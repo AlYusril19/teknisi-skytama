@@ -123,9 +123,10 @@ class PenagihanMitraController extends Controller
         abort_unless(Penagihan::whereKey($request->penagihan_id)->whereIn('customer_id', getCustomerId(session('user_id')))->exists(), 404);
         $penjualans = Penjualan::where('penagihan_id', $request->penagihan_id)->get();
         $tagihanBarang = [];
+        // detail diambil sekaligus dari Gudang (dulu 1 request HTTP per penjualan), urutan tetap
+        $detailGudang = \App\Services\PenjualanGudang::ambilBanyak($penjualans->pluck('penjualan_id'));
         foreach ($penjualans as $penjualan) {
-            $id = $penjualan->penjualan_id;
-            $tagihanBarang[] = ApiResponse::get('/api/get-penjualan-by-id/' . $id)->json();
+            $tagihanBarang[] = $detailGudang[(int) $penjualan->penjualan_id] ?? ApiResponse::get('/api/get-penjualan-by-id/' . $penjualan->penjualan_id)->json();
         }
         return view('mitra.mitra_penagihan_show_barang', compact('tagihanBarang'));
     }

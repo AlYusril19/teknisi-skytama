@@ -57,6 +57,10 @@ Route::get('/invoice/{penagihan}', [\App\Http\Controllers\MitraLuarController::c
 
 // role didaftarkan di kernel dan middleware
 
+// foto absensi: pemiliknya sendiri, atau admin yang berwenang atas divisinya (dicek di controller)
+Route::get('/absensi-foto/{absensi}/{jenis}', [\App\Http\Controllers\AbsensiController::class, 'foto'])->whereIn('jenis', ['masuk', 'pulang'])->name('absensi.foto')->middleware('auth.api');
+Route::get('/absensi-wajah-foto/{wajah}', [\App\Http\Controllers\AbsensiController::class, 'fotoWajah'])->name('absensi.foto-wajah')->middleware('auth.api');
+
 Route::middleware(['auth.api', 'portal:mitra'])->group(function () {
     Route::resource('/mitra', MitraBerandaController::class);
     Route::resource('/laporan-mitra', LaporanKerjaMitraController::class);
@@ -98,6 +102,18 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::post('/jadwal-saya/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya.ajukan');
     Route::post('/jadwal-saya/pengajuan/{pengajuan}/batal', [\App\Http\Controllers\JadwalSayaController::class, 'batal'])->name('jadwal-saya.batal');
     Route::post('/jadwal-saya/pengajuan/{pengajuan}/bukti', [\App\Http\Controllers\JadwalSayaController::class, 'unggahBukti'])->name('jadwal-saya.bukti');
+    // absensi (selfie + lokasi), hanya bila saklar absensi aktif
+    Route::get('/absen-saya', [\App\Http\Controllers\AbsenSayaController::class, 'index'])->name('absen-saya.index');
+    Route::post('/absen-saya/{jenis}', [\App\Http\Controllers\AbsenSayaController::class, 'kirim'])->whereIn('jenis', ['masuk', 'pulang'])->name('absen-saya.kirim')->middleware('throttle:absen-kirim');
+    Route::get('/absen-saya-wajah', [\App\Http\Controllers\AbsenSayaController::class, 'wajah'])->name('absen-saya.wajah');
+    Route::post('/absen-saya-wajah', [\App\Http\Controllers\AbsenSayaController::class, 'daftarWajah'])->name('absen-saya.wajah.daftar')->middleware('throttle:absen-wajah');
+    Route::post('/absen-saya-izin', [\App\Http\Controllers\AbsenSayaController::class, 'ajukanIzin'])->name('absen-saya.izin.store')->middleware('throttle:absen-izin');
+    Route::post('/absen-saya-izin/{izin}/batal', [\App\Http\Controllers\AbsenSayaController::class, 'batalIzin'])->name('absen-saya.izin.batal');
+    Route::post('/absen-saya-catatan/{catatan}', [\App\Http\Controllers\AbsenSayaController::class, 'ajukanCatatan'])->name('absen-saya.catatan.ajukan');
+    Route::post('/absen-saya-push', [\App\Http\Controllers\AbsenSayaController::class, 'langganPush'])->name('absen-saya.push.langgan')->middleware('throttle:absen-push');
+    Route::post('/absen-saya-push/henti', [\App\Http\Controllers\AbsenSayaController::class, 'hentiPush'])->name('absen-saya.push.henti')->middleware('throttle:absen-push');
+    Route::post('/absen-saya-lewati', [\App\Http\Controllers\AbsenSayaController::class, 'lewati'])->name('absen-saya.lewati');
+    Route::post('/absen-saya-push/uji', [\App\Http\Controllers\AbsenSayaController::class, 'ujiPush'])->name('absen-saya.push.uji')->middleware('throttle:absen-push-uji');
     // reimburse BBM yang diajukan sendiri (kendaraan kantor / mandiri), tanpa harus lewat laporan kerja
     Route::get('/reimburse-saya', [\App\Http\Controllers\ReimburseSayaController::class, 'index'])->name('reimburse-saya.index');
     Route::post('/reimburse-saya', [\App\Http\Controllers\ReimburseSayaController::class, 'store'])->name('reimburse-saya.store');
@@ -151,6 +167,38 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::post('/jadwal-saya-admin/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya-admin.ajukan');
     Route::post('/jadwal-saya-admin/pengajuan/{pengajuan}/batal', [\App\Http\Controllers\JadwalSayaController::class, 'batal'])->name('jadwal-saya-admin.batal');
     Route::post('/jadwal-saya-admin/pengajuan/{pengajuan}/bukti', [\App\Http\Controllers\JadwalSayaController::class, 'unggahBukti'])->name('jadwal-saya-admin.bukti');
+    Route::get('/absen-saya-admin', [\App\Http\Controllers\AbsenSayaController::class, 'index'])->name('absen-saya-admin.index');
+    Route::post('/absen-saya-admin/{jenis}', [\App\Http\Controllers\AbsenSayaController::class, 'kirim'])->whereIn('jenis', ['masuk', 'pulang'])->name('absen-saya-admin.kirim')->middleware('throttle:absen-kirim');
+    Route::get('/absen-saya-admin-wajah', [\App\Http\Controllers\AbsenSayaController::class, 'wajah'])->name('absen-saya-admin.wajah');
+    Route::post('/absen-saya-admin-wajah', [\App\Http\Controllers\AbsenSayaController::class, 'daftarWajah'])->name('absen-saya-admin.wajah.daftar')->middleware('throttle:absen-wajah');
+    Route::post('/absen-saya-admin-izin', [\App\Http\Controllers\AbsenSayaController::class, 'ajukanIzin'])->name('absen-saya-admin.izin.store')->middleware('throttle:absen-izin');
+    Route::post('/absen-saya-admin-izin/{izin}/batal', [\App\Http\Controllers\AbsenSayaController::class, 'batalIzin'])->name('absen-saya-admin.izin.batal');
+    Route::post('/absen-saya-admin-catatan/{catatan}', [\App\Http\Controllers\AbsenSayaController::class, 'ajukanCatatan'])->name('absen-saya-admin.catatan.ajukan');
+    Route::post('/absen-saya-admin-push', [\App\Http\Controllers\AbsenSayaController::class, 'langganPush'])->name('absen-saya-admin.push.langgan')->middleware('throttle:absen-push');
+    Route::post('/absen-saya-admin-push/henti', [\App\Http\Controllers\AbsenSayaController::class, 'hentiPush'])->name('absen-saya-admin.push.henti')->middleware('throttle:absen-push');
+    Route::post('/absen-saya-admin-lewati', [\App\Http\Controllers\AbsenSayaController::class, 'lewati'])->name('absen-saya-admin.lewati');
+    Route::post('/absen-saya-admin-push/uji', [\App\Http\Controllers\AbsenSayaController::class, 'ujiPush'])->name('absen-saya-admin.push.uji')->middleware('throttle:absen-push-uji');
+
+    // Absensi staf Skytama: rekap & persetujuan (absen.setujui), area kerja & pengaturan (absen.kelola). docs/RANCANGAN-ABSENSI.md
+    Route::get('/absensi', [\App\Http\Controllers\AbsensiController::class, 'index'])->name('absensi.index')->middleware('izin:absen.setujui,absen.kelola');
+    Route::post('/absensi/{absensi}/{jenis}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskan'])->whereIn('jenis', ['masuk', 'pulang'])->name('absensi.putuskan')->middleware('izin:absen.setujui');
+    Route::post('/absensi-wajah/{wajah}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanWajah'])->name('absensi.wajah.putuskan')->middleware('izin:absen.setujui');
+    Route::delete('/absensi-wajah/{wajah}', [\App\Http\Controllers\AbsensiController::class, 'hapusWajah'])->name('absensi.wajah.hapus')->middleware('izin:absen.setujui');
+    Route::post('/absensi-izin/{izin}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanIzin'])->name('absensi.izin.putuskan')->middleware('izin:absen.setujui');
+    Route::post('/absensi-izin-telepon', [\App\Http\Controllers\AbsensiController::class, 'izinTelepon'])->name('absensi.izin.telepon')->middleware('izin:absen.setujui');
+    Route::post('/absensi-catatan/{catatan}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanCatatan'])->name('absensi.catatan.putuskan')->middleware('izin:absen.setujui');
+    Route::post('/absensi/{absensi}/urgensi', [\App\Http\Controllers\AbsensiController::class, 'urgensi'])->name('absensi.urgensi')->middleware('izin:absen.urgensi');
+    Route::middleware('izin:absen.kelola')->group(function () {
+        Route::post('/absensi-area', [\App\Http\Controllers\AbsensiController::class, 'simpanArea'])->name('absensi.area.store');
+        Route::put('/absensi-area/{area}', [\App\Http\Controllers\AbsensiController::class, 'ubahArea'])->name('absensi.area.update');
+        Route::delete('/absensi-area/{area}', [\App\Http\Controllers\AbsensiController::class, 'hapusArea'])->name('absensi.area.destroy');
+        Route::post('/absensi-pengaturan', [\App\Http\Controllers\AbsensiController::class, 'simpanPengaturan'])->name('absensi.pengaturan');
+        Route::post('/absensi-sapaan', [\App\Http\Controllers\AbsensiController::class, 'simpanSapaan'])->name('absensi.sapaan.store');
+        Route::put('/absensi-sapaan/{sapaan}', [\App\Http\Controllers\AbsensiController::class, 'ubahSapaan'])->name('absensi.sapaan.update');
+        Route::delete('/absensi-sapaan/{sapaan}', [\App\Http\Controllers\AbsensiController::class, 'hapusSapaan'])->name('absensi.sapaan.destroy');
+    });
+    // admin Skytama memantau absensi divisi magang (hanya baca)
+    Route::get('/absensi-magang', [\App\Http\Controllers\AbsensiController::class, 'index'])->name('pantau-absensi-magang.index')->middleware('izin:absen.pantau_magang');
 
     // catatan disiplin & garansi KPI teknisi: pemegang izin gaji (KPI) atau work order
     Route::get('/kpi-catatan', [\App\Http\Controllers\KpiCatatanController::class, 'index'])->name('kpi.catatan')->middleware('izin:gaji,work_order');
@@ -185,6 +233,17 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/kpi-nilai/{nilai}/koreksi', [KpiController::class, 'koreksi'])->name('magang-kpi.koreksi');
         Route::get('/catatan', [\App\Http\Controllers\KpiCatatanController::class, 'index'])->name('magang-kpi.catatan');
         Route::post('/catatan/{catatan}/putuskan', [\App\Http\Controllers\KpiCatatanController::class, 'putuskan'])->name('magang-kpi.catatan.putuskan');
+        Route::get('/absensi', [\App\Http\Controllers\AbsensiController::class, 'index'])->name('magang-absensi.index');
+        Route::post('/absensi/{absensi}/{jenis}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskan'])->whereIn('jenis', ['masuk', 'pulang'])->name('magang-absensi.putuskan');
+        Route::post('/absensi-wajah/{wajah}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanWajah'])->name('magang-absensi.wajah.putuskan');
+        Route::delete('/absensi-wajah/{wajah}', [\App\Http\Controllers\AbsensiController::class, 'hapusWajah'])->name('magang-absensi.wajah.hapus');
+        Route::post('/absensi-izin/{izin}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanIzin'])->name('magang-absensi.izin.putuskan');
+        Route::post('/absensi-izin-telepon', [\App\Http\Controllers\AbsensiController::class, 'izinTelepon'])->name('magang-absensi.izin.telepon');
+        Route::post('/absensi-catatan/{catatan}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanCatatan'])->name('magang-absensi.catatan.putuskan');
+        Route::post('/absensi/{absensi}/urgensi', [\App\Http\Controllers\AbsensiController::class, 'urgensi'])->name('magang-absensi.urgensi');
+        Route::post('/absensi-area', [\App\Http\Controllers\AbsensiController::class, 'simpanArea'])->name('magang-absensi.area.store');
+        Route::put('/absensi-area/{area}', [\App\Http\Controllers\AbsensiController::class, 'ubahArea'])->name('magang-absensi.area.update');
+        Route::delete('/absensi-area/{area}', [\App\Http\Controllers\AbsensiController::class, 'hapusArea'])->name('magang-absensi.area.destroy');
     });
 
     Route::middleware('izin:gaji')->group(function () {

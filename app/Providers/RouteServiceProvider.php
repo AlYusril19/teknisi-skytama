@@ -34,6 +34,15 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(config('finance.batas_per_menit', 120))->by($token ? 'finance-token-' . $token->id : 'finance-ip-' . $request->ip());
         });
 
+        // absensi: batas per pengguna (login memakai sesi, bukan auth Laravel; tanpa ini semua staf satu IP kantor berbagi jatah)
+        foreach (['absen-kirim' => 12, 'absen-wajah' => 6, 'absen-izin' => 10, 'absen-push' => 10, 'absen-push-uji' => 3] as $nama => $jatah) {
+            RateLimiter::for($nama, function (Request $request) use ($jatah) {
+                $uid = $request->hasSession() ? $request->session()->get('user_id') : null;
+
+                return Limit::perMinute($jatah)->by($uid ? 'u' . $uid : 'ip' . $request->ip());
+            });
+        }
+
         $this->routes(function () {
             Route::middleware('api')
                 ->prefix('api')

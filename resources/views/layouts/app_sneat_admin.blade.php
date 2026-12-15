@@ -34,6 +34,11 @@
 
     <!-- Favicon -->
     <link rel="icon" type="image/x-icon" href="{{ asset('sneat') }}/assets/img/favicon/favicon.ico" />
+    {{-- web bisa ditambahkan ke layar utama HP (wajib di iPhone untuk notifikasi push absensi) --}}
+    <link rel="manifest" href="{{ asset('manifest.json') }}" />
+    <link rel="apple-touch-icon" href="{{ asset('img/pwa-192.png') }}" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#696cff" />
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -150,7 +155,7 @@
             @php
               $lihatOperasional = punyaIzin('work_order', 'tiket', 'laporan.approve', 'laporan.lihat', 'pelanggan.lihat');
               $lihatKeuangan = punyaIzin('penagihan', 'pembayaran', 'reimburse', 'rekening_bank');
-              $lihatSdm = punyaIzin('gaji', 'shift', 'hari_libur');
+              $lihatSdm = punyaIzin('gaji', 'shift', 'hari_libur', 'absen.setujui', 'absen.kelola');
               $superadmin = session('user_role') === 'superadmin';
               $lihatPengaturan = punyaIzin('biaya', 'kendaraan', 'jenis_pekerjaan', 'pengaturan_tagihan', 'audit.lihat', 'sistem.status') || $superadmin;
               $gangguanBelum = null;
@@ -163,6 +168,9 @@
               }
               try { $kpiSaya = \App\Services\Kpi\SkemaKpi::dinilai(session('user_id')); } catch (\Throwable $e) { $kpiSaya = false; }
               try { $jadwalSaya = \App\Services\JadwalKerja::punyaJadwal((int) session('user_id')); } catch (\Throwable $e) { $jadwalSaya = false; }
+              // absensi: menu staf hanya saat saklar aktif; menu admin tetap tampil agar area & saklar bisa disiapkan
+              try { $absenAktif = \App\Services\Absensi::aktif(); $absenSiap = \App\Services\Absensi::siap(); } catch (\Throwable $e) { $absenAktif = $absenSiap = false; }
+              try { $absenSaya = $absenAktif && \App\Services\Absensi::wajib((int) session('user_id')); } catch (\Throwable $e) { $absenSaya = false; }
             @endphp
 
             {{-- C6: Beranda Kerja untuk semua role admin; Dashboard (ringkasan keuangan) tetap untuk izin dashboard --}}
@@ -387,6 +395,15 @@
               </ul>
             </li>
             @endif
+            @if ($absenSiap && punyaIzin('absen.setujui', 'absen.kelola'))
+            @php try { $jmlAbsenTunggu = punyaIzin('absen.setujui') ? \App\Models\Absensi::where(fn ($q) => $q->where('masuk_sah', 'menunggu')->orWhere('pulang_sah', 'menunggu'))->where('divisi', '!=', 'magang')->count() : 0; } catch (\Throwable $e) { $jmlAbsenTunggu = 0; } @endphp
+            @php try { $jmlAbsenTunggu += punyaIzin('absen.setujui') && \App\Services\AbsenWajah::siap() ? \App\Models\AbsenWajah::where('status', 'menunggu')->where('divisi', '!=', 'magang')->count() : 0; } catch (\Throwable $e) { } @endphp
+            @php try { if (punyaIzin('absen.setujui') && \App\Services\CatatanAbsen::siap()) { $jmlAbsenTunggu += \App\Models\AbsenIzin::where('status', 'menunggu')->where('divisi', '!=', 'magang')->count() + \App\Models\AbsenCatatan::where('status', 'diajukan')->where('divisi', '!=', 'magang')->count(); } } catch (\Throwable $e) { } @endphp
+            <li class="menu-item {{ \Route::is('absensi.*') ? 'active' : '' }}">
+              <a href="{{ route('absensi.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-fingerprint"></i><div>Absensi</div>
+                @if ($jmlAbsenTunggu)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlAbsenTunggu }}</span>@endif</a>
+            </li>
+            @endif
             @endif
 
             {{-- ============ DIVISI MAGANG: dikelola admin magang, terpisah dari manajemen Skytama ============ --}}
@@ -408,7 +425,8 @@
                   $lihatMagang = $kelolaMagang = $setujuiMagang = $userMagang = false;
               }
             @endphp
-            @if ($lihatMagang || $setujuiMagang || $userMagang)
+            @php $pantauAbsenMagang = ($absenSiap ?? false) && \App\Services\DivisiMagang::siap() && punyaIzin('absen.pantau_magang') && ! \App\Services\DivisiMagang::adalahAnggota(session('user_id')); @endphp
+            @if ($lihatMagang || $setujuiMagang || $userMagang || $pantauAbsenMagang)
             <li class="menu-header small text-uppercase"><span class="menu-header-text">Divisi Magang</span></li>
             @if ($lihatMagang)
             <li class="menu-item {{ \Route::is('divisi-magang.index') ? 'active' : '' }}">
@@ -425,6 +443,11 @@
             <li class="menu-item {{ \Route::is('magang-kpi.catatan*') ? 'active' : '' }}">
               <a href="{{ route('magang-kpi.catatan') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-error-circle"></i><div>Catatan Disiplin Magang</div></a>
             </li>
+            @if ($absenSiap)
+            <li class="menu-item {{ \Route::is('magang-absensi.*') ? 'active' : '' }}">
+              <a href="{{ route('magang-absensi.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-fingerprint"></i><div>Absensi Magang</div></a>
+            </li>
+            @endif
             @endif
             @if ($userMagang)
             <li class="menu-item {{ \Route::is('magang-user.*') ? 'active' : '' }}">
@@ -435,6 +458,11 @@
             <li class="menu-item {{ \Route::is('divisi-magang.evaluasi') ? 'active' : '' }}">
               <a href="{{ route('divisi-magang.evaluasi') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-check-shield"></i><div>Persetujuan & Evaluasi</div>
                 @if ($jmlMagang)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlMagang }}</span>@endif</a>
+            </li>
+            @endif
+            @if ($pantauAbsenMagang)
+            <li class="menu-item {{ \Route::is('pantau-absensi-magang.*') ? 'active' : '' }}">
+              <a href="{{ route('pantau-absensi-magang.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-show"></i><div>Pantau Absensi Magang</div></a>
             </li>
             @endif
             @endif
@@ -517,6 +545,14 @@
               <a href="{{ route('kpi-saya-admin.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-trophy"></i>
                 <div>KPI Saya</div>
+              </a>
+            </li>
+            @endif
+            @if ($absenSaya)
+            <li class="menu-item {{ \Route::is('absen-saya-admin.*') ? 'active' : '' }}">
+              <a href="{{ route('absen-saya-admin.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-fingerprint"></i>
+                <div>Absen Saya</div>
               </a>
             </li>
             @endif

@@ -4,6 +4,7 @@
 > Dokumen ini adalah **peta kerja**: alur bisnis, tabel, file, dan aturan yang harus dijaga saat mengubah web.
 > Riwayat keputusan desain (kenapa sesuatu dibuat begitu) ada di [`RANCANGAN-FSM.md`](RANCANGAN-FSM.md) — indeksnya di §17.
 > Rancangan tracking lokasi teknisi selama WO (untuk aplikasi Android, belum dikerjakan): [`RANCANGAN-TRACKING-ANDROID.md`](RANCANGAN-TRACKING-ANDROID.md).
+> Absensi karyawan (selfie + lokasi, terhubung ke jadwal shift; tahap A1 dikerjakan, A2–A5 belum): [`RANCANGAN-ABSENSI.md`](RANCANGAN-ABSENSI.md).
 > Rancangan integrasi data transaksi ke web finance (API, uang masuk & reimburse keluar, belum dikerjakan): [`RANCANGAN-INTEGRASI-FINANCE.md`](RANCANGAN-INTEGRASI-FINANCE.md).
 
 **Cara memakai dokumen ini saat mau mengubah sesuatu**
@@ -67,8 +68,18 @@ flowchart LR
 | **DB lokal** | Semua data operasional web ini (laporan, tagihan, WO, KPI, jadwal, dll.) | — | `app/Models/*` |
 
 - Tabel `users` lokal adalah **cermin** user Gudang (`UserMirror::sync` saat login), dipakai untuk join/daftar nama. Sumber kebenaran tetap Gudang.
+- **Aturan di sisi Gudang sejak Gudang v1.7 (Des 2026)**, tanpa perubahan kode di web ini (rincian: `gudang-by-claude/docs/CHANGES_v1.7.md` §C):
+  - Token akun Gudang berstatus selain `aktif` ditolak **401** `Akun tidak aktif.` di semua endpoint (kecuali `/api/auth/logout`). Akun yang dinonaktifkan saat sedang login langsung tidak bisa mengubah data Gudang, sebelum `TolakAkunNonaktif` memutus sesinya.
+  - Akun ber-role **`mitra` di Gudang** ditolak **403** di `penjualan`, `pembelian`, `penjualan-destroy`, `pembelian-destroy`. Portal mitra tidak memakainya. **Jangan beri role berportal admin kepada akun yang di Gudang ber-role `mitra`**: Accept/Cancel laporannya akan gagal.
+  - `POST /api/penjualan` & `/api/pembelian` dicatat **sekali per `laporan_id`**: Accept yang terkirim ulang dengan barang sama dibalas sukses tanpa memotong stok lagi; barang berbeda dibalas 409 (pesannya tampil seperti error stok). Cancel tetap menghapus dulu, jadi Accept ulang setelah Cancel tercatat baru.
+  - **Kondisi barang (Gudang v1.8)**, saklar `.env` `GUDANG_KONDISI_BARANG` (`config('api.kondisi_barang')`, default `false` = perilaku lama). Bila aktif (keputusan owner 13 Des 2026):
+    - **Barang kembali** punya pilihan kondisi `second` (**bawaan**: barang kembali biasa masuk Gudang sebagai stok second), `rusak` (barang rusak dari perbaikan, masuk `stok_rusak`, tidak menambah stok jual) dan `normal` ("Baru, belum terpakai"). Urutan/label: `KehadiranLaporan::KONDISI_KEMBALI`.
+    - **Barang keluar** bisa diambil dari stok second: daftar `GET /api/get-barang-second` (`KehadiranLaporan::barangSecond`, cache 60 detik satu kunci untuk semua user karena throttle Gudang; gagal/429 = daftar kosong, form tetap jalan) tampil sebagai optgroup "Barang second" dengan nilai `second:ID`, dipecah JS `daftarBarang` (form laporan) atau `GabungLaporanController::barang` (form gabung) menjadi id + `kondisi: second`.
+    - Kondisi disimpan di JSON `barang`/`barang_kembali` (`kondisi`, hanya bila bukan normal; `KehadiranLaporan::barangDariForm`) dan dikirim ke Gudang saat Accept lewat `barangUntukGudang`. Stok second dicek Gudang (400 bila kurang), bukan `cekStok`. Laporan lama tanpa `kondisi` tetap terkirim normal. Form gabung laporan ikut mendukung (barang kembali dengan select kondisi, barang keluar second). Tes: `KondisiBarangGudangTest`. Nyalakan saklar hanya setelah Gudang v1.8 terpasang. Detail: `gudang-by-claude/docs/CHANGES_v1.8.md`.
+  - Token yang tidak dipakai > 60 hari dihapus Gudang (`token:prune-idle`); sesi web ini berakhir jauh sebelum itu.
+  - **Customer arsip (Des 2026):** `/api/get-customer` tetap mengembalikan semua customer, ditambah field `status` (`aktif`/`arsip`). Di web ini select customer (form laporan kerja, filter mitra daftar laporan admin, tambah biaya, booking mitra admin & portal mitra) menyaring `arsip` lewat helper `pelangganDipilih($c, $terpilih)`; nilai yang sedang terpilih tetap tampil. Untuk tampilan riwayat/nama jangan disaring. Customer yang sudah dipakai di sini tidak bisa dihapus permanen di Gudang (Gudang membaca tabel `laporan_kerja`, `penagihan`, `pembayaran`, `biaya`, `booking_mitra`).
 - **Billing tidak pernah ditulis** oleh web ini. Folder `billing - by Claude` hanya dibaca.
-- `.env` penting: `APP_URL_API`, `BILLING_API_URL`, `BILLING_API_KEY`, `DB_*`, `SESSION_IDLE_TIMEOUT` (opsional), `FSM_*` (opsional, lihat `config/fsm.php`). Jangan pernah menyalin isi `.env` ke repo.
+- `.env` penting: `APP_URL_API`, `BILLING_API_URL`, `BILLING_API_KEY`, `DB_*`, `SESSION_IDLE_TIMEOUT` (opsional), `FSM_*` (opsional, lihat `config/fsm.php`), `GUDANG_KONDISI_BARANG` (opsional, default `false`). Jangan pernah menyalin isi `.env` ke repo.
 
 ---
 
@@ -135,6 +146,8 @@ sequenceDiagram
     L->>H: role efektif = peran_user (lokal) ?? role Gudang
     H-->>U: redirect ke halamanAwal(role) sesuai portal
 ```
+
+- **Logout mencabut token Gudang (Beta 1.9.9.20):** `LoginController::clearSession` (logout manual, idle, akun nonaktif, token ditolak, role tanpa akses) memanggil `POST /api/auth/logout` dengan token sesi, batas 2 detik koneksi + 3 detik respons, gagal diabaikan (`rescue`). Dulu setiap login membuat token Gudang baru yang berlaku selamanya. Gudang mati tidak menahan logout.
 
 - **Halaman awal admin (C6, Beta 1.9.8):** bila saklar `beranda_kerja_awal` = `1` (bawaan, keputusan K-4), semua role berportal admin yang punya minimal satu izin (dan superadmin) masuk ke **Beranda Kerja** (`/beranda-kerja`). Saklar `0` = urutan lama (`dashboard` → `admin.index`, `laporan.approve` → antrean, dst.). `halamanAwal` juga dipakai `IzinMiddleware` & `PortalMiddleware` sebagai tujuan pengalihan.
 
@@ -299,6 +312,7 @@ stateDiagram-v2
    - `jenis_kegiatan = mitra` → `customer_id` wajib dan **`jenis_pekerjaan_mitra` wajib** (`perbaikan | pemasangan | migrasi | pemutusan`, `LaporanKerja::JENIS_MITRA`). Kolom nullable: laporan lama tetap `null` dan tampil "Belum diisi".
    - `barang` / `barang_kembali` disimpan sebagai JSON `[{id, jumlah, user_id?}]` — **belum** mengurangi stok; stok baru dipotong saat admin Accept.
    - Foto ke `storage/app/public/dokumentasi_foto` + tabel `galeri`.
+   - Kegiatan `mitra` tidak memakai barang kembali: bagian form disembunyikan, dan baris barang kembali yang tertinggal dari pilihan kegiatan sebelumnya **diabaikan server** (`store`/`update`, juga form gabung untuk laporan mitra), dengan peringatan di form. Dulu baris itu ikut tersimpan dan terkirim ke Gudang (`pembelian`) saat Accept.
    - Tag rekan → tabel `teknisi`. Rekan dengan jam berbeda dicentang "Beda jam" → baris `laporan_kehadiran` (`KehadiranLaporan::simpanDariForm`).
    - Kendaraan per orang & reimburse nota BBM (`KendaraanLaporan::simpanDariForm`, §9).
 3. `index` menampilkan laporan milik user atau yang men-tag user, urutan `reject → draft → pending → selesai`.
@@ -399,6 +413,7 @@ Usulan perubahan rumus yang belum dikerjakan: `docs/USULAN-REVISI-TAGIHAN.md`.
 
 - `index`: per customer, sisa = Σ tagihan laporan + Σ penjualan barang − Σ pembayaran (selain cancel), untuk penagihan yang belum `lunas`.
 - `show` (pilih bulan): laporan `selesai` tanpa `penagihan_id` + penjualan barang Gudang yang belum tercatat.
+  - **Beta 1.9.9.20:** detail penjualan diambil lewat `App\Services\PenjualanGudang::ambilBanyak` → `GET /api/get-penjualan-by-ids` (1 request per 200 penjualan; dulu `get-penjualan-by-id` 1 request per penjualan) dan cek "sudah ditagih" satu query. Id yang tidak ada di hasil (Gudang < v1.7, request gagal, data terhapus) otomatis diambil cara lama per id, jadi tampilan identik. Dipakai juga di `PenagihanMitraController@showBarang` (portal mitra).
 - `store` (generate): buat `penagihan` status `baru`, set `penagihan_id` ke laporan, salin penjualan Gudang ke tabel `penjualan`.
 - Nomor invoice: `getInv($id)`.
 
@@ -664,6 +679,8 @@ flowchart LR
 | kantor | respon | Gangguan/tiket ditindak ≤ target (menit jam kerja) |
 | kantor | volume | Jumlah tindakan dibanding tertinggi |
 | kantor | kualitas_op | Tanpa aduan terbukti & tiket tutup-buka ulang |
+| kehadiran | kehadiran | Hari hadir ÷ hari wajib absensi (`Services/Kpi/HitungKpiAbsen`, docs/RANCANGAN-ABSENSI.md §9e) |
+| kehadiran | ketepatan | Hari masuk tanpa telat ÷ hari hadir; pengurangan & bonus `kpi_absen_*` |
 
 Aturan nilai per skema (`SkemaKpi::NILAI`) menimpa pengaturan global bila diisi; kosong = ikut *Pengaturan KPI* (`PengaturanKpi::DEFAULTS`, label di `PengaturanKpi::LABEL`).
 
@@ -869,6 +886,6 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 1. ~~`env()` di runtime~~ — **selesai (P0)**: semua memakai `config('api.base_url')`.
 2. ~~`deleteImage` tanpa cek pemilik~~ — **selesai (P0)**: hanya pembuat / rekan yang di-tag atau gabung, dan hanya saat laporan `draft` / `reject` (403 / 422 selain itu). Akses laporan di portal teknisi juga dibatasi sejak C1 (lihat §6.1).
 3. **Folder `app/Http/Controllers/backup/`** berisi salinan controller lama; tidak di-route, aman dihapus (riwayat ada di git).
-4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat.
+4. **Panggilan API berulang**: `/api/get-customer` dan data user dipanggil di dalam loop di beberapa halaman; pertimbangkan cache singkat. Detail penjualan di halaman penagihan sudah satu request (Beta 1.9.9.20, §8.1).
 5. **Tes PHPUnit baru sebagian** (§16.3): tagihan lama, hapus foto, alur WO, akses laporan teknisi, deteksi WO di tiket, riwayat pelanggan, draf laporan dari WO, panel approval. Modul lain menyusul.
 6. Rencana belum dibuat: pelacakan teknisi di peta, aplikasi mobile, GIS jaringan, QC, inventaris teknisi (RANCANGAN §4.3–§4.7, §11.2–§11.3), dan menautkan laporan ke work order (RANCANGAN §12.6).

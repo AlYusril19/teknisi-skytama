@@ -77,13 +77,15 @@ class HitungKpi
             return $divisi === 'magang' ? ['kpi_rupiah_per_poin' => 0] + $hasil : $hasil;
         };
         $piket = collect($peta)->filter(fn ($x) => in_array('kantor', SkemaKpi::keluarga($x['skema']), true))->keys()->all();
+        $hadir = collect($peta)->filter(fn ($x) => in_array('kehadiran', SkemaKpi::keluarga($x['skema']), true))->keys()->all();
 
         $hasil = self::nilaiSkema(
             $peta,
             self::kumpulkan($awal, $akhir, $p, $param),
             HitungKpiOperator::kumpulkan($awal, $akhir, $p, $param, $piket),
             self::aduan($awal, $akhir),
-            $param
+            $param,
+            HitungKpiAbsen::kumpulkan($awal, $akhir, $hadir, $param)
         );
 
         return DB::transaction(function () use ($periode, $hasil, $p, $olehId, $pisah, $divisi) {
@@ -491,11 +493,11 @@ class HitungKpi
      * Nilai tiap pengguna menurut skema-nya. Hanya data keluarga tanggung jawab skema yang ikut dinilai;
      * pembanding "tertinggi" (poin WO, jumlah tindakan) diambil dari sesama pengguna skema yang sama.
      */
-    private static function nilaiSkema(array $peta, array $lap, array $kan, array $aduan, callable $param): array
+    private static function nilaiSkema(array $peta, array $lap, array $kan, array $aduan, callable $param, array $abs = []): array
     {
         $kantor = $kan['data'] ?? [];
         $calon = [];
-        foreach (array_unique(array_merge(array_keys($lap), array_keys($kantor), array_keys($aduan))) as $uid) {
+        foreach (array_unique(array_merge(array_keys($lap), array_keys($kantor), array_keys($aduan), array_keys($abs))) as $uid) {
             $s = $peta[$uid]['skema'] ?? null;
             if (! $s) {
                 continue; // tidak dibebani KPI
@@ -503,8 +505,9 @@ class HitungKpi
             $kel = SkemaKpi::keluarga($s);
             $adaLap = in_array('lapangan', $kel, true) && isset($lap[$uid]);
             $adaKan = in_array('kantor', $kel, true) && isset($kantor[$uid]);
-            if ($adaLap || $adaKan || isset($aduan[$uid])) {
-                $calon[$uid] = ['skema' => $s, 'lap' => $adaLap ? $lap[$uid] : null, 'kan' => $adaKan ? $kantor[$uid] : null];
+            $adaAbs = in_array('kehadiran', $kel, true) && isset($abs[$uid]);
+            if ($adaLap || $adaKan || $adaAbs || isset($aduan[$uid])) {
+                $calon[$uid] = ['skema' => $s, 'lap' => $adaLap ? $lap[$uid] : null, 'kan' => $adaKan ? $kantor[$uid] : null, 'abs' => $adaAbs ? $abs[$uid] : null];
             }
         }
         if (! $calon) {
@@ -524,6 +527,7 @@ class HitungKpi
             $p = $param($uid);
             $L = $c['lap'];
             $K = $c['kan'];
+            $A = $c['abs'] ?? null;
             $jmlAduan = $aduan[$uid] ?? 0;
             $bobot = array_map('floatval', (array) $s->komponen);
             $mP = $maks[$s->id]['poin'];
@@ -538,6 +542,8 @@ class HitungKpi
                 'respon' => $K && ($K['tindakan'] + $K['terlewat']) > 0 ? $K['tepat'] / ($K['tindakan'] + $K['terlewat']) : 1,
                 'volume' => $mT > 0 ? ($K['tindakan'] ?? 0) / $mT : 1,
                 'kualitas_op' => 1 - (($K['tutup_ulang'] ?? 0) + ($aduanDiKualitas === 'kualitas_op' ? $jmlAduan : 0)) / max(1, $K['tindakan'] ?? 0),
+                'kehadiran' => $A && $A['wajib'] ? ($A['wajib'] - $A['alpa']) / $A['wajib'] : 1,
+                'ketepatan' => $A && $A['hadir'] ? ($A['hadir'] - $A['telat']) / $A['hadir'] : 1,
             ];
             $komp = [];
             foreach ($bobot as $k => $b) {
@@ -545,8 +551,10 @@ class HitungKpi
             }
 
             $maksBonus = (float) $p['kpi_bonus_maks'];
+            $bonusAwal = $A ? min((float) $p['kpi_absen_bonus_awal_maks'], $A['awal'] * (float) $p['kpi_absen_bonus_awal']) : 0;
             $bonus = round(min($maksBonus, ($L['unit_bonus'] ?? 0) * (float) $p['kpi_bonus_luar_jam']
-                + ($K['luar_kantor'] ?? 0) * (float) $p['kpi_op_bonus_luar_kantor']), 2);
+                + ($K['luar_kantor'] ?? 0) * (float) $p['kpi_op_bonus_luar_kantor'] + $bonusAwal), 2);
+            $bonusLuar = $A ? round($A['urgensi'] * (float) $p['kpi_absen_bonus_urgensi'], 2) : 0.0; // urgensi: di luar batas bonus
             $kurang = [];
             if ($L) {
                 $kurang += [
@@ -568,8 +576,18 @@ class HitungKpi
                     'tutup_ulang' => $K['tutup_ulang'] * (float) $p['kpi_op_kurang_tutup_ulang'],
                 ];
             }
+            if ($A) {
+                $kurang += array_filter([
+                    'absen_telat' => $A['telat'] * (float) $p['kpi_absen_kurang_telat'],
+                    'absen_telat_menit' => round($A['menit_telat'] * (float) $p['kpi_absen_kurang_telat_menit'], 2),
+                    'absen_telat_ringan' => $A['telat_ringan'] * (float) $p['kpi_absen_kurang_telat_ringan'],
+                    'absen_alpa' => $A['alpa'] * (float) $p['kpi_absen_kurang_alpa'],
+                    'absen_lupa_pulang' => $A['lupa_pulang'] * (float) $p['kpi_absen_kurang_lupa_pulang'],
+                    'absen_pulang_cepat' => $A['pulang_cepat'] * (float) $p['kpi_absen_kurang_pulang_cepat'],
+                ], fn ($v) => $v > 0);
+            }
             $kurang['aduan'] = $jmlAduan * (float) $p['kpi_kurang_aduan'];
-            $total = array_sum($komp) + $bonus - array_sum($kurang);
+            $total = array_sum($komp) + $bonus + $bonusLuar - array_sum($kurang);
 
             $rincian = [
                 'skema' => ['id' => $s->id, 'kode' => $s->kode, 'nama' => $s->nama],
@@ -597,6 +615,11 @@ class HitungKpi
                     $rincian['jadwal_ulang_daftar'] = $L['ju'];
                 }
             }
+            if ($A) {
+                $rincian['bonus_luar_batas'] = $bonusLuar;
+                $rincian['hitungan_absen'] = array_diff_key($A, ['daftar' => 1]) + ['bonus_awal' => round($bonusAwal, 2)];
+                $rincian['absen_daftar'] = $A['daftar'];
+            }
             if ($K) {
                 $rincian['hitungan_op'] = [
                     'tindakan' => $K['tindakan'], 'tepat' => $K['tepat'], 'telat' => $K['telat'], 'luar_kantor' => $K['luar_kantor'],
@@ -615,7 +638,7 @@ class HitungKpi
                 'peran' => $user[$uid]->role ?? '-',
                 'kelompok' => mb_substr($s->kode, 0, 20),
                 'skema_id' => $s->id,
-                'nilai' => round(max(0, min(100 + $maksBonus, $total)), 2),
+                'nilai' => round(max(0, min(100 + $maksBonus + $bonusLuar, $total)), 2),
                 'rincian' => $rincian,
             ];
         }
@@ -633,10 +656,11 @@ class HitungKpi
         return (int) SkemaKpi::param($n->kpi_skema_id ? KpiSkema::find($n->kpi_skema_id) : null)['kpi_rupiah_per_poin'];
     }
 
-    /** Batas atas nilai (100 + bonus maksimal skema). */
+    /** Batas atas nilai (100 + bonus maksimal skema + bonus di luar batas, mis. urgensi absensi). */
     public static function maks(KpiNilai $n): float
     {
-        return 100 + (float) SkemaKpi::param($n->kpi_skema_id ? KpiSkema::find($n->kpi_skema_id) : null)['kpi_bonus_maks'];
+        return 100 + (float) SkemaKpi::param($n->kpi_skema_id ? KpiSkema::find($n->kpi_skema_id) : null)['kpi_bonus_maks']
+            + (float) ($n->rincian['bonus_luar_batas'] ?? 0);
     }
 
     private static function akhiri(KpiNilai $n, int $rupiah): void

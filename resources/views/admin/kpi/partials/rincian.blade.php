@@ -5,6 +5,7 @@
     $b = $r['bobot'] ?? [];
     $h = $r['hitungan'] ?? [];
     $o = $r['hitungan_op'] ?? [];
+    $ha = $r['hitungan_absen'] ?? [];
     $kurang = $r['pengurangan'] ?? [];
     $komp = \App\Services\Kpi\SkemaKpi::KOMPONEN;
     $dasar = [
@@ -15,6 +16,8 @@
         'respon' => ($o['tepat'] ?? 0) . ' tepat dari ' . ($o['tindakan'] ?? 0) . ' tindakan' . (($o['terlewat'] ?? 0) > 0 ? ' + ' . $o['terlewat'] . ' bagian tugas terlewat' : ''),
         'volume' => ($o['tindakan'] ?? 0) . ' dari tertinggi ' . ($o['tindakan_tertinggi'] ?? 0) . ' (sesama skema)',
         'kualitas_op' => 'tiket ditutup lalu dibuka kembali ' . ($o['tutup_ulang'] ?? 0) . (isset($b['kualitas']) ? '' : ', aduan mitra terbukti ' . ($r['aduan'] ?? 0)),
+        'kehadiran' => $ha ? ($ha['wajib'] - $ha['alpa']) . ' dari ' . $ha['wajib'] . ' hari wajib (tidak hadir ' . $ha['alpa'] . ')' . ($ha['menunggu'] ? ', ' . $ha['menunggu'] . ' absen masih menunggu persetujuan' : '') : 'tidak ada hari wajib absen (nilai penuh)',
+        'ketepatan' => $ha ? ($ha['hadir'] - $ha['telat']) . ' dari ' . $ha['hadir'] . ' hari hadir tanpa telat' : 'tidak ada data (nilai penuh)',
     ];
     $labelKurang = [
         'telat' => 'telat ambil WO (' . ($h['telat'] ?? 0) . ')', 'telat_urgen' => 'telat WO urgen (' . ($h['telat_urgen'] ?? 0) . ')',
@@ -24,10 +27,14 @@
         'garansi' => 'keluhan berulang / garansi (' . ($h['garansi'] ?? 0) . ')', 'telat_mulai' => 'terlambat mulai (' . ($h['telat_mulai'] ?? 0) . ')',
         'lama_kerja' => 'status tidak diperbarui (' . ($h['lama_kerja'] ?? 0) . ')', 'sekaligus' => 'status dibuat sekaligus (' . ($h['sekaligus'] ?? 0) . ')',
         'lokasi' => 'di luar lokasi / tanpa GPS (' . ($h['lokasi'] ?? 0) . ')', 'laporan' => 'laporan terlambat (' . ($h['laporan'] ?? 0) . ')',
+        'absen_telat' => 'telat absen (' . ($ha['telat'] ?? 0) . ')', 'absen_telat_menit' => 'menit telat absen (' . ($ha['menit_telat'] ?? 0) . ')',
+        'absen_telat_ringan' => 'izin telat potongan ringan (' . ($ha['telat_ringan'] ?? 0) . ')', 'absen_alpa' => 'tidak hadir (' . ($ha['alpa'] ?? 0) . ')',
+        'absen_lupa_pulang' => 'lupa absen pulang (' . ($ha['lupa_pulang'] ?? 0) . ')', 'absen_pulang_cepat' => 'pulang cepat (' . ($ha['pulang_cepat'] ?? 0) . ')',
     ];
     $bonusDasar = collect([
         isset($r['hitungan']) ? ($h['luar_jam'] ?? 0) . ' kali ambil / gabung di luar jam kerja' : null,
         isset($r['hitungan_op']) ? ($o['luar_kantor'] ?? 0) . ' tindakan di luar jam kerja / shift' : null,
+        ! empty($ha['awal']) ? $ha['awal'] . ' hari datang lebih awal (+' . ($ha['bonus_awal'] ?? 0) . ')' : null,
     ])->filter()->implode(', ');
 @endphp
 @if (! empty($r['kosong']))
@@ -48,6 +55,9 @@
                 <td class="text-end">{{ $nilai }}@isset($b[$kode]) / {{ $b[$kode] + 0 }}@endisset</td></tr>
         @endforeach
         <tr class="table-success"><td>Bonus</td><td class="small">{{ $bonusDasar ?: '-' }}@isset($r['bonus_maks']) (maks {{ $r['bonus_maks'] + 0 }})@endisset</td><td class="text-end">+{{ $r['bonus'] ?? 0 }}</td></tr>
+        @if (! empty($r['bonus_luar_batas']))
+            <tr class="table-success"><td>Bonus urgensi</td><td class="small">{{ $ha['urgensi'] ?? 0 }} kali diminta datang (urgensi), di luar batas bonus</td><td class="text-end">+{{ $r['bonus_luar_batas'] }}</td></tr>
+        @endif
         <tr class="table-danger"><td>Pengurangan</td>
             <td class="small">{{ collect($kurang)->map(fn ($v, $x) => ($labelKurang[$x] ?? $x) . ' −' . $v)->implode(', ') }}</td>
             <td class="text-end">−{{ array_sum($kurang) }}</td></tr>
@@ -79,6 +89,14 @@
     <div class="small fw-semibold">Catatan disiplin & garansi (mengurangi nilai; bisa diajukan pengecualian di halaman tugas)</div>
     <ul class="small mb-3">@foreach ($r['disiplin_daftar'] as $t)
         <li>{{ $t['tanggal'] }} · {{ $t['nomor'] }} · <strong>{{ $t['jenis'] }}</strong>@if ($t['bobot'] != 1) (porsi {{ $t['bobot'] * 100 }}%)@endif @if ($t['status'] === 'diajukan')<span class="badge bg-label-warning">pengecualian diajukan</span>@endif<div class="text-muted">{{ $t['ket'] }}</div></li>
+    @endforeach</ul>
+@endif
+
+@if (! empty($r['absen_daftar']))
+    <div class="small fw-semibold">Catatan absensi (yang dikecualikan admin tidak dihitung; alasan diajukan di halaman Absen Saya)</div>
+    <ul class="small mb-3">@foreach ($r['absen_daftar'] as $t)
+        <li>{{ $t['tanggal'] }} · <strong>{{ $t['jenis'] }}</strong>@if ($t['status'] === 'diajukan') <span class="badge bg-label-warning">alasan diajukan</span>@endif
+            @if (! empty($t['ket']))<div class="text-muted">{{ $t['ket'] }}</div>@endif</li>
     @endforeach</ul>
 @endif
 

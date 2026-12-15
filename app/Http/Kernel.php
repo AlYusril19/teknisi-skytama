@@ -38,6 +38,7 @@ class Kernel extends HttpKernel
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             \App\Http\Middleware\IdleTimeout::class,
             \App\Http\Middleware\TolakAkunNonaktif::class,
+            \App\Http\Middleware\ArahkanAbsen::class, // absensi: arahkan ke Absen Saya bila belum absen masuk (saklar absen_arahkan)
         ],
 
         'api' => [

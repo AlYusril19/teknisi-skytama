@@ -84,7 +84,7 @@
                     @endforeach
                     <div class="mt-3">Jumlah bobot: <strong id="jumlahBobot">0</strong> / 100</div>
                     <div class="form-text">Pengurangan & bonus mengikuti tanggung jawab yang dipilih: pekerjaan lapangan (telat ambil, dibuka kembali, revisi, kerja luar jam kerja),
-                        tugas kantor (telat menindak, tugas terlewat dibagi ke yang bertugas kantor, kerja luar jam kantor). Aduan mitra yang terbukti selalu mengurangi.</div>
+                        tugas kantor (telat menindak, tugas terlewat dibagi ke yang bertugas kantor, kerja luar jam kantor), kehadiran (telat absen, tidak hadir, lupa pulang, pulang cepat, bonus datang awal & urgensi). Aduan mitra yang terbukti selalu mengurangi.</div>
                 </div>
             </div>
 

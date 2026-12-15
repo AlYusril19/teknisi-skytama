@@ -19,6 +19,9 @@
         'Garansi perbaikan (keluhan berulang)' => ['kpi_garansi_hari', 'kpi_kurang_garansi'],
         'Disiplin status WO & laporan' => ['kpi_batas_mulai_menit', 'kpi_batas_kerja_persen', 'kpi_batas_laporan_jam', 'kpi_batas_toleransi_persen', 'kpi_sekaligus_menit', 'kpi_gps_radius_m'],
         'Pengurangan disiplin (poin)' => ['kpi_kurang_telat_mulai', 'kpi_kurang_lama_kerja', 'kpi_kurang_sekaligus', 'kpi_kurang_lokasi', 'kpi_kurang_laporan'],
+        'Kehadiran / absensi (dinilai bila skema memuat Kehadiran / Ketepatan waktu)' => ['kpi_absen_toleransi_menit', 'kpi_absen_kurang_telat', 'kpi_absen_kurang_telat_menit',
+            'kpi_absen_kurang_telat_ringan', 'kpi_absen_kurang_alpa', 'kpi_absen_kurang_lupa_pulang', 'kpi_absen_kurang_pulang_cepat',
+            'kpi_absen_bonus_awal', 'kpi_absen_awal_min', 'kpi_absen_awal_maks', 'kpi_absen_bonus_awal_maks', 'kpi_absen_bonus_urgensi'],
     ];
     $hariNama = [1 => 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 @endphp

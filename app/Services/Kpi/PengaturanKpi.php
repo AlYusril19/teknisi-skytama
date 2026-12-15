@@ -91,6 +91,20 @@ class PengaturanKpi
         'kpi_kurang_sekaligus' => '2',
         'kpi_kurang_lokasi' => '1',
         'kpi_kurang_laporan' => '1',
+
+        // KPI kehadiran (absensi tahap A5): dinilai hanya bila skema memuat komponen kehadiran / ketepatan
+        'kpi_absen_toleransi_menit' => '10', // telat absen di bawah ini tidak dihitung telat KPI
+        'kpi_absen_kurang_telat' => '1', // per kejadian telat
+        'kpi_absen_kurang_telat_menit' => '0.1', // per menit lewat toleransi
+        'kpi_absen_kurang_telat_ringan' => '0.5', // izin telat disetujui dengan potongan ringan
+        'kpi_absen_kurang_alpa' => '5', // per hari tidak hadir
+        'kpi_absen_kurang_lupa_pulang' => '0.5',
+        'kpi_absen_kurang_pulang_cepat' => '0.5', // 0 = mati
+        'kpi_absen_bonus_awal' => '0.5', // per hari datang lebih awal (di dalam batas bonus periode)
+        'kpi_absen_awal_min' => '10', // rentang menit lebih awal yang dapat bonus
+        'kpi_absen_awal_maks' => '30',
+        'kpi_absen_bonus_awal_maks' => '5',
+        'kpi_absen_bonus_urgensi' => '3', // per kejadian urgensi, di luar batas bonus periode
     ];
 
     /** Kunci yang bukan angka biasa. */
@@ -171,6 +185,18 @@ class PengaturanKpi
         'kpi_wo_ingat_ulang' => 'Ulangi pengingat tiap (menit)',
         'kpi_wo_ingat_mulai' => 'Pengingat aktif mulai jam',
         'kpi_wo_ingat_selesai' => 'Pengingat aktif sampai jam',
+        'kpi_absen_toleransi_menit' => 'Toleransi telat absen untuk KPI (menit)',
+        'kpi_absen_kurang_telat' => 'Pengurangan per kejadian telat absen',
+        'kpi_absen_kurang_telat_menit' => 'Pengurangan per menit telat (lewat toleransi)',
+        'kpi_absen_kurang_telat_ringan' => 'Pengurangan izin telat potongan ringan',
+        'kpi_absen_kurang_alpa' => 'Pengurangan per hari tidak hadir',
+        'kpi_absen_kurang_lupa_pulang' => 'Pengurangan lupa absen pulang',
+        'kpi_absen_kurang_pulang_cepat' => 'Pengurangan pulang cepat',
+        'kpi_absen_bonus_awal' => 'Bonus per hari datang lebih awal',
+        'kpi_absen_awal_min' => 'Bonus awal: datang minimal (menit sebelum shift)',
+        'kpi_absen_awal_maks' => 'Bonus awal: datang maksimal (menit sebelum shift)',
+        'kpi_absen_bonus_awal_maks' => 'Bonus datang awal maksimal per periode',
+        'kpi_absen_bonus_urgensi' => 'Bonus per urgensi (di luar batas bonus)',
     ];
 
     /** Daftar dipisah koma / baris baru → huruf kecil, tanpa duplikat. */

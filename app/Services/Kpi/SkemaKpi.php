@@ -33,11 +33,16 @@ class SkemaKpi
             'ket' => 'Jumlah gangguan / tiket yang ditindak dibanding tertinggi'],
         'kualitas_op' => ['label' => 'Kualitas administrasi', 'keluarga' => 'kantor',
             'ket' => 'Tanpa aduan mitra terbukti & tiket ditutup lalu dibuka kembali'],
+        'kehadiran' => ['label' => 'Kehadiran', 'keluarga' => 'kehadiran',
+            'ket' => 'Hari hadir ÷ hari wajib menurut absensi (izin / cuti / sakit disetujui tidak dihitung wajib)'],
+        'ketepatan' => ['label' => 'Ketepatan waktu masuk', 'keluarga' => 'kehadiran',
+            'ket' => 'Hari masuk tanpa telat (lewat toleransi) ÷ hari hadir'],
     ];
 
     public const KELUARGA = [
         'lapangan' => 'Pekerjaan lapangan (work order)',
         'kantor' => 'Tugas kantor (gangguan jaringan & tiket)',
+        'kehadiran' => 'Kehadiran (absensi)',
     ];
 
     /** Aturan nilai yang boleh diatur per skema (kosong = ikut pengaturan global). */
@@ -48,6 +53,9 @@ class SkemaKpi
         'Pengurangan' => ['kpi_kurang_telat', 'kpi_kurang_telat_urgen', 'kpi_kurang_buka_ulang', 'kpi_kurang_revisi',
             'kpi_op_kurang_telat', 'kpi_op_kurang_terlewat', 'kpi_op_kurang_tutup_ulang', 'kpi_kurang_aduan',
             'kpi_kurang_garansi', 'kpi_kurang_telat_mulai', 'kpi_kurang_lama_kerja', 'kpi_kurang_sekaligus', 'kpi_kurang_lokasi', 'kpi_kurang_laporan'],
+        'Absensi (kehadiran)' => ['kpi_absen_toleransi_menit', 'kpi_absen_kurang_telat', 'kpi_absen_kurang_telat_menit', 'kpi_absen_kurang_telat_ringan',
+            'kpi_absen_kurang_alpa', 'kpi_absen_kurang_lupa_pulang', 'kpi_absen_kurang_pulang_cepat', 'kpi_absen_bonus_awal', 'kpi_absen_awal_min',
+            'kpi_absen_awal_maks', 'kpi_absen_bonus_awal_maks', 'kpi_absen_bonus_urgensi'],
     ];
 
     private static ?Collection $aktif = null;

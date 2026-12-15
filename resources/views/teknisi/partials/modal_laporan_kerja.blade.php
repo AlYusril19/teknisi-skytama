@@ -1,7 +1,7 @@
 {{--
     Modal barang keluar, barang kembali, tag teknisi, tag helper untuk form laporan (buat & edit).
     Variabel: $barangs, $barangsKembali, $teknisi, $helper; opsional (edit) $laporan, $barangKeluarView,
-    $barangKembaliView, $existingTeknisi, $existingHelper.
+    $barangKembaliView, $existingTeknisi, $existingHelper, $barangsSecond (saklar api.kondisi_barang).
     Nama field & id elemen dipakai JS form dan partial jam_per_orang / kendaraan_per_orang: jangan diubah.
 --}}
 @php
@@ -12,16 +12,20 @@
             'tambah' => 'btn-tambah-barang', 'simpan' => 'btn-simpan-barang', 'tabel' => 'daftar-barang',
             'isi' => $barangKeluarView ?? [], 'input' => 'jumlah-barang-input', 'kurang' => 'btn-kurang-barang',
             'plus' => 'btn-tambah-barang', 'hapus' => 'btn-hapus-barang',
-            'nama' => ['ids' => 'barang_ids[]', 'jumlah' => 'jumlah[]', 'oleh' => 'barang_oleh[]'],
+            'nama' => ['ids' => 'barang_ids[]', 'jumlah' => 'jumlah[]', 'oleh' => 'barang_oleh[]', 'kondisi' => 'barang_kondisi[]'],
+            // barang keluar second dipilih dari daftar Gudang (optgroup), bukan select kondisi
+            'kondisi' => [], 'second' => $barangsSecond ?? [],
         ],
         [
             'modal' => 'barangKembaliModal', 'judul' => 'Barang Kembali', 'select' => 'barang_kembali_id', 'pilihan' => $barangsKembali ?? [],
             'tambah' => 'btn-tambah-barang-kembali', 'simpan' => 'btn-simpan-barang-kembali', 'tabel' => 'daftar-barang-kembali',
             'isi' => $barangKembaliView ?? [], 'input' => 'jumlah-barang-input-kembali', 'kurang' => 'btn-kurang-barang-kembali',
             'plus' => 'btn-tambah-barang-kembali', 'hapus' => 'btn-hapus-barang-kembali',
-            'nama' => ['ids' => 'barang_kembali_ids[]', 'jumlah' => 'jumlah_kembali[]', 'oleh' => 'barang_kembali_oleh[]'],
+            'nama' => ['ids' => 'barang_kembali_ids[]', 'jumlah' => 'jumlah_kembali[]', 'oleh' => 'barang_kembali_oleh[]', 'kondisi' => 'barang_kembali_kondisi[]'],
+            'kondisi' => \App\Services\KehadiranLaporan::KONDISI_KEMBALI, 'second' => [],
         ],
     ];
+    $pakaiKondisi = (bool) config('api.kondisi_barang'); // saklar Gudang v1.8; mati = modal seperti dulu
     $modalOrang = [
         ['modal' => 'teknisiModal', 'judul' => 'Tag Teknisi', 'label' => 'Teknisi', 'select' => 'teknisi_id', 'pilihan' => $teknisi ?? [],
          'tambah' => 'btn-tambah-teknisi', 'simpan' => 'btn-simpan-teknisi', 'tabel' => 'daftar-teknisi', 'data' => 'teknisi-id',
@@ -49,8 +53,23 @@
                             @foreach ($m['pilihan'] as $b)
                                 <option value="{{ $b['id'] }}">{{ $b['nama_barang'] }}</option>
                             @endforeach
+                            @if ($pakaiKondisi && ! empty($m['second']))
+                                {{-- nilai "second:ID": JS memecahnya jadi barang_ids[] = ID + kondisi second --}}
+                                <optgroup label="Barang second (bekas layak pakai)">
+                                    @foreach ($m['second'] as $b)
+                                        <option value="second:{{ $b['id'] }}" data-nama="{{ $b['nama_barang'] }}">{{ $b['nama_barang'] }} (second, stok {{ $b['stok_second'] ?? 0 }})</option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
                         </select>
                     </div>
+                    @if ($pakaiKondisi && ! empty($m['kondisi']))
+                        <select id="{{ $m['select'] }}_kondisi" class="form-select flex-shrink-0" style="width: auto" aria-label="Kondisi barang">
+                            @foreach ($m['kondisi'] as $nilai => $label)
+                                <option value="{{ $nilai }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    @endif
                     <button type="button" id="{{ $m['tambah'] }}" class="btn btn-primary flex-shrink-0" title="Tambah"><i class="bx bx-plus"></i><span class="d-none d-sm-inline"> Tambah</span></button>
                 </div>
                 <table class="table table-sm align-middle mt-3 mb-0 lk-daftar" id="{{ $m['tabel'] }}">
@@ -63,7 +82,7 @@
                     </thead>
                     <tbody>
                         @foreach ($m['isi'] as $barang)
-                            <tr data-barang-id="{{ $barang['id'] }}">
+                            <tr data-barang-id="{{ $barang['id'] }}" data-kondisi="{{ $barang['kondisi'] ?? 'normal' }}">
                                 <td>{{ $barang['nama'] }}@if (! empty($barang['oleh']) && (string) $barang['oleh'] !== $pemilikBarang)<br><small class="text-muted">oleh {{ \App\Services\KehadiranLaporan::nama($barang['oleh']) }}</small>@endif</td>
                                 <td>
                                     <div class="input-group lk-qty">
@@ -74,6 +93,9 @@
                                     <input type="hidden" name="{{ $m['nama']['ids'] }}" value="{{ $barang['id'] }}">
                                     <input type="hidden" name="{{ $m['nama']['jumlah'] }}" value="{{ $barang['jumlah'] ?? 1 }}">
                                     <input type="hidden" name="{{ $m['nama']['oleh'] }}" value="{{ $barang['oleh'] ?? '' }}">
+                                    @if ($pakaiKondisi)
+                                        <input type="hidden" name="{{ $m['nama']['kondisi'] }}" value="{{ $barang['kondisi'] ?? 'normal' }}">
+                                    @endif
                                 </td>
                                 <td><button type="button" class="btn btn-sm btn-outline-danger {{ $m['hapus'] }}"><i class="bx bx-trash"></i><span class="d-none d-sm-inline"> Hapus</span></button></td>
                             </tr>

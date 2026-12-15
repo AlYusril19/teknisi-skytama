@@ -20,6 +20,12 @@ class Kernel extends ConsoleKernel
         // riwayat pusat notifikasi lebih dari 90 hari dihapus
         $schedule->call(fn () => \App\Services\PusatNotifikasi::bersihkan())->dailyAt('02:30')->name('bersihkan-notifikasi')->withoutOverlapping();
         $schedule->command('fsm:ingat-jadwal')->everyFifteenMinutes()->withoutOverlapping(10);
+        // absensi: selfie lewat batas simpan (bawaan 60 hari) & data wajah akun nonaktif dihapus
+        $schedule->command('absen:bersihkan')->dailyAt('02:45')->withoutOverlapping(30);
+        // absensi: catatan disiplin (tidak hadir / lupa absen pulang) yang muncul karena waktu berjalan
+        $schedule->command('absen:catatan')->hourlyAt(5)->withoutOverlapping(30);
+        // absensi: pengingat / teguran absen, tidak hadir & lupa absen pulang (tiap pesan sekali per orang per shift)
+        $schedule->command('absen:jalankan')->everyMinute()->withoutOverlapping(10);
         // pengingat rekening pencairan reimburse yang belum diisi (integrasi finance), sekali per bulan menjelang akhir bulan
         $schedule->command('finance:ingat-rekening')->monthlyOn(25, '08:00')->withoutOverlapping(10);
     }

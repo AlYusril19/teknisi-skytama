@@ -99,12 +99,27 @@ class LoginController extends Controller
     /** Hapus data login dari session (dipakai logout manual & logout otomatis karena idle). */
     public static function clearSession(): void
     {
+        self::cabutTokenGudang((string) session('api_token'));
         Auth::logout();
         session()->forget([
             'api_token', 'user_id', 'user_name', 'user_role', 'user_role_gudang', 'user_email',
             'user_photo', 'id_telegram', 'nohp', 'last_activity_at',
         ]);
         session()->regenerateToken();
+    }
+
+    /**
+     * Cabut token Gudang milik sesi ini (POST /api/auth/logout) agar token sesi yang sudah berakhir tidak
+     * bisa dipakai lagi. Dulu token tetap berlaku selamanya. Gudang lambat / mati tidak menahan logout.
+     */
+    public static function cabutTokenGudang(string $token): void
+    {
+        if ($token === '') {
+            return;
+        }
+
+        rescue(fn () => Http::withToken($token)->acceptJson()->connectTimeout(2)->timeout(3)
+            ->post(config('api.base_url') . '/api/auth/logout'), report: false);
     }
 
     public const PESAN_NONAKTIF = 'Akun Anda nonaktif, tidak bisa login ke web ini. Hubungi admin.';

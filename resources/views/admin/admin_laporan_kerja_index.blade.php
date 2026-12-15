@@ -26,7 +26,7 @@
                     </select>
                     <select name="mitra" class="form-select" onchange="this.form.submit()">
                         <option value="">Pilih Mitra</option>
-                        @foreach ($customers as $cust)
+                        @foreach (collect($customers)->filter(fn ($c) => pelangganDipilih($c, request('mitra'))) as $cust)
                             <option value="{{ $cust['id'] }}" {{ request('mitra') == $cust['id'] ? 'selected' : '' }}>{{ $cust['nama'] }}</option>
                         @endforeach
                         @if (\App\Models\LaporanKerja::adaKolomMitraLuar())

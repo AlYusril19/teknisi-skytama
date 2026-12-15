@@ -431,7 +431,7 @@ class LaporanKerjaAdminController extends Controller
                     $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
                     // Jika barang ditemukan, tambahkan ke array hasil dengan nama
                     if ($barangDetail) {
-                        $pesanWhatsApp .= "\n- " . $barangDetail['nama_barang'] . " (" . $barang['jumlah'] . "x)" . $this->labelPemilik($barang, $laporan);
+                        $pesanWhatsApp .= "\n- " . $barangDetail['nama_barang'] . " (" . $barang['jumlah'] . "x)" . (! empty($barang['kondisi']) ? ' [' . $barang['kondisi'] . ']' : '') . $this->labelPemilik($barang, $laporan);
                     }
                 }
                 $message .= 'barang keluar ';
@@ -451,7 +451,7 @@ class LaporanKerjaAdminController extends Controller
                     $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
                     // Jika barang ditemukan, tambahkan ke array hasil dengan nama
                     if ($barangDetail) {
-                        $pesanWhatsApp .= "\n- " . $barangDetail['nama_barang'] . " (" . $barang['jumlah'] . "x)";
+                        $pesanWhatsApp .= "\n- " . $barangDetail['nama_barang'] . " (" . $barang['jumlah'] . "x)" . (! empty($barang['kondisi']) ? ' [' . $barang['kondisi'] . ']' : ''); // kondisi: Gudang v1.8
                     }
                 }
                 $message .= 'dan barang kembali ';

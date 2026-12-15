@@ -318,27 +318,82 @@ class KehadiranLaporan
             'id' => $b['id'],
             'jumlah' => $b['jumlah'],
             'user_id' => (string) ($b['user_id'] ?? $pembuatId),
+            'kondisi' => $b['kondisi'] ?? null, // null = normal (data lama)
         ], array_filter($daftar, fn ($b) => is_array($b) && isset($b['id']))));
     }
 
-    /** Payload untuk API Gudang: hanya id & jumlah (persis seperti format lama). */
+    /**
+     * Payload untuk API Gudang: id & jumlah (persis seperti format lama). `kondisi` (Gudang v1.8) hanya
+     * ikut bila baris memang punya kondisi selain normal, jadi laporan lama terkirim sama persis.
+     */
     public static function barangUntukGudang($json): array
     {
         $daftar = is_array($json) ? $json : (json_decode((string) $json, true) ?: []);
 
-        return array_values(array_map(fn ($b) => ['id' => $b['id'], 'jumlah' => $b['jumlah']], array_filter($daftar, fn ($b) => is_array($b) && isset($b['id']))));
+        return array_values(array_map(function ($b) {
+            $baris = ['id' => $b['id'], 'jumlah' => $b['jumlah']];
+            if (! empty($b['kondisi']) && $b['kondisi'] !== 'normal') {
+                $baris['kondisi'] = $b['kondisi'];
+            }
+
+            return $baris;
+        }, array_filter($daftar, fn ($b) => is_array($b) && isset($b['id']))));
+    }
+
+    /**
+     * Kondisi yang boleh dipilih di form (Gudang v1.8): barang keluar & barang kembali.
+     * Urutan = urutan pilihan; pilihan pertama = bawaan. Keputusan owner 13 Des 2026: barang kembali biasa masuk
+     * Gudang sebagai **second** (bawaan), barang rusak dicatat terpisah, "baru" hanya untuk barang yang belum terpakai.
+     * Barang keluar second dipilih dari daftar `GET /api/get-barang-second` (bukan select kondisi).
+     */
+    public const KONDISI_KELUAR = ['normal' => 'Normal (baru)', 'second' => 'Second'];
+    public const KONDISI_KEMBALI = ['second' => 'Second (bekas pakai)', 'rusak' => 'Rusak', 'normal' => 'Baru (belum terpakai)'];
+
+    /**
+     * Barang dengan stok second dari Gudang (`GET /api/get-barang-second`, Gudang v1.8), untuk pilihan barang keluar.
+     * Hanya dipanggil bila saklar api.kondisi_barang aktif. Disimpan 60 detik (satu kunci untuk semua user) karena
+     * Gudang membatasi 60 request/menit per IP server. Gagal/429/Gudang lama = [] (form tetap jalan, tanpa barang second).
+     */
+    public static function barangSecond(): array
+    {
+        if (! config('api.kondisi_barang')) {
+            return [];
+        }
+        try {
+            $data = \Illuminate\Support\Facades\Cache::get('gudang:barang-second');
+            if (is_array($data)) {
+                return $data;
+            }
+            $res = \ApiResponse::get('/api/get-barang-second');
+            $data = $res->successful() ? $res->json() : null;
+            if (! is_array($data)) {
+                \Illuminate\Support\Facades\Log::info('get-barang-second gagal: HTTP ' . $res->status());
+
+                return [];
+            }
+            $data = array_values(array_filter($data, fn ($b) => is_array($b) && isset($b['id'], $b['nama_barang'])));
+            \Illuminate\Support\Facades\Cache::put('gudang:barang-second', $data, 60);
+
+            return $data;
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::info('get-barang-second gagal: ' . $e->getMessage());
+
+            return [];
+        }
     }
 
     /**
      * Bentuk barang dari input form: barang_ids[], jumlah[], opsional barang_oleh[] (sejajar).
      * barang_oleh kosong/tidak sejajar = pembuat laporan (tidak ditulis, sama seperti format lama).
      */
-    public static function barangDariForm(?array $ids, ?array $jumlah, ?array $oleh, $pembuatId): ?array
+    public static function barangDariForm(?array $ids, ?array $jumlah, ?array $oleh, $pembuatId, ?array $kondisi = null, array $kondisiBoleh = []): ?array
     {
         if (! $ids) {
             return null;
         }
         $oleh = is_array($oleh) && count($oleh) === count($ids) ? array_values($oleh) : [];
+        // kondisi[] (opsional, saklar api.kondisi_barang): normal/tidak dikenal tidak ditulis = format lama
+        $kondisi = is_array($kondisi) && count($kondisi) === count($ids) ? array_values($kondisi) : [];
         $jumlah = array_values((array) $jumlah);
         $hasil = [];
         foreach (array_values($ids) as $i => $id) {
@@ -346,6 +401,10 @@ class KehadiranLaporan
             $pemilik = trim((string) ($oleh[$i] ?? ''));
             if ($pemilik !== '' && $pemilik !== (string) $pembuatId) {
                 $baris['user_id'] = $pemilik;
+            }
+            $k = strtolower(trim((string) ($kondisi[$i] ?? '')));
+            if ($k !== '' && $k !== 'normal' && array_key_exists($k, $kondisiBoleh)) {
+                $baris['kondisi'] = $k;
             }
             $hasil[] = $baris;
         }
@@ -365,6 +424,9 @@ class KehadiranLaporan
         $butuh = [];
         $oleh = [];
         foreach (self::barangDenganPemilik($barangJson, $pembuatId) as $b) {
+            if (($b['kondisi'] ?? null) === 'second') {
+                continue; // stok second dicek Gudang sendiri saat dicatat (master ini hanya punya stok normal)
+            }
             $butuh[$b['id']] = ($butuh[$b['id']] ?? 0) + (int) $b['jumlah'];
             $oleh[$b['id']][$b['user_id']] = true;
         }

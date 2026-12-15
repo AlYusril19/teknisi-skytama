@@ -131,6 +131,19 @@ class LaporanKerjaController extends Controller
     }
 
     /**
+     * Argumen kondisi untuk barangDariForm (Gudang v1.8). Saklar api.kondisi_barang mati → kondisi diabaikan,
+     * hasil JSON persis seperti dulu.
+     */
+    private static function kondisiForm(Request $request, string $field, string $jenis): array
+    {
+        if (! config('api.kondisi_barang')) {
+            return [null, []];
+        }
+
+        return [(array) $request->input($field, []), $jenis === 'keluar' ? \App\Services\KehadiranLaporan::KONDISI_KELUAR : \App\Services\KehadiranLaporan::KONDISI_KEMBALI];
+    }
+
+    /**
      * Show the form for creating a new resource.
      */
     public function create()
@@ -139,6 +152,7 @@ class LaporanKerjaController extends Controller
         // Ambil data barang dari web lama via API
         $barangs = ApiResponse::get('/api/get-barang')->json();
         $barangsKembali = ApiResponse::get('/api/get-barang-kembali')->json();
+        $barangsSecond = \App\Services\KehadiranLaporan::barangSecond(); // saklar mati = [] tanpa request
         $customers = ApiResponse::get('/api/get-customer')->json();
         $teknisi = ApiResponse::get('/api/get-teknisi/'.$userId)->json();
         $helper = ApiResponse::get('/api/get-helper/'.$userId)->json();
@@ -150,6 +164,7 @@ class LaporanKerjaController extends Controller
             'barangs',
             'customers',
             'barangsKembali',
+            'barangsSecond',
             'teknisi',
             'helper',
             'kendaraans',
@@ -184,13 +199,13 @@ class LaporanKerjaController extends Controller
         // Format data barang keluar untuk dikirim ke web lama
         if ($request->barang_ids != null) {
             // barang_oleh[] (opsional) = siapa yang mengeluarkan barang; kosong = pembuat laporan
-            $barangKeluar = \App\Services\KehadiranLaporan::barangDariForm($request->barang_ids, $request->jumlah, $request->barang_oleh, $userId);
+            $barangKeluar = \App\Services\KehadiranLaporan::barangDariForm($request->barang_ids, $request->jumlah, $request->barang_oleh, $userId, ...self::kondisiForm($request, 'barang_kondisi', 'keluar'));
             foreach ($barangKeluar as $barang) {
                 // Cari data barang berdasarkan ID di array $barangs
                 $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
                 // Jika barang ditemukan, tambahkan ke array hasil dengan nama
                 if ($barangDetail) {
-                    $pesanWhatsApp .= "\n- " . $barangDetail['nama_barang'] . " (x" . $barang['jumlah'] . ")";
+                    $pesanWhatsApp .= "\n- " . $barangDetail['nama_barang'] . " (x" . $barang['jumlah'] . ")" . (! empty($barang['kondisi']) ? ' [' . $barang['kondisi'] . ']' : '');
                 }
             }
             $message .= 'dan barang keluar ';
@@ -200,14 +215,16 @@ class LaporanKerjaController extends Controller
         }
 
         // Format data barang kembali untuk dikirim ke web lama
-        if ($request->barang_kembali_ids != null) {
-            $barangKembali = \App\Services\KehadiranLaporan::barangDariForm($request->barang_kembali_ids, $request->jumlah_kembali, $request->barang_kembali_oleh, $userId);
+        // Kegiatan mitra tidak punya barang kembali (bagian form disembunyikan): baris yang tertinggal dari pilihan
+        // kegiatan sebelumnya diabaikan supaya tidak tersimpan & terkirim ke Gudang saat Accept.
+        if ($request->barang_kembali_ids != null && $request->jenis_kegiatan !== 'mitra') {
+            $barangKembali = \App\Services\KehadiranLaporan::barangDariForm($request->barang_kembali_ids, $request->jumlah_kembali, $request->barang_kembali_oleh, $userId, ...self::kondisiForm($request, 'barang_kembali_kondisi', 'kembali'));
             foreach ($barangKembali as $barang) {
                 // Cari data barang berdasarkan ID di array $barangs
                 $barangDetail = collect($barangs)->firstWhere('id', $barang['id']);
                 // Jika barang ditemukan, tambahkan ke array hasil dengan nama
                 if ($barangDetail) {
-                    $pesanWhatsApp .= "\n+ " . $barangDetail['nama_barang'] . " (x" . $barang['jumlah'] . ") [Kembali]";
+                    $pesanWhatsApp .= "\n+ " . $barangDetail['nama_barang'] . " (x" . $barang['jumlah'] . ") [Kembali" . (! empty($barang['kondisi']) ? ' ' . $barang['kondisi'] : '') . "]";
                 }
             }
             $message .= 'dan barang kembali ';
@@ -383,6 +400,7 @@ class LaporanKerjaController extends Controller
         // Ambil data barang dari web lama via API
         $barangs = ApiResponse::get('/api/get-barang')->json();
         $barangsKembali = ApiResponse::get('/api/get-barang-kembali')->json();
+        $barangsSecond = \App\Services\KehadiranLaporan::barangSecond(); // saklar mati = [] tanpa request
         $customers = ApiResponse::get('/api/get-customer')->json();
         $teknisi = ApiResponse::get('/api/get-teknisi/'.$userId)->json();
         $helper = ApiResponse::get('/api/get-helper/'.$userId)->json();
@@ -404,6 +422,7 @@ class LaporanKerjaController extends Controller
             'woAsal',
             'barangs', 
             'barangsKembali', 
+            'barangsSecond',
             'laporan', 
             'barangKeluarView', 
             'barangKembaliView', 
@@ -443,15 +462,17 @@ class LaporanKerjaController extends Controller
         // Format data barang keluar untuk dikirim ke web lama
         if ($request->barang_ids != null) {
             // pemilik barang dari tim yang bergabung ikut terbawa lewat barang_oleh[]
-            $barangKeluar = \App\Services\KehadiranLaporan::barangDariForm($request->barang_ids, $request->jumlah, $request->barang_oleh, $laporan->user_id);
+            $barangKeluar = \App\Services\KehadiranLaporan::barangDariForm($request->barang_ids, $request->jumlah, $request->barang_oleh, $laporan->user_id, ...self::kondisiForm($request, 'barang_kondisi', 'keluar'));
             $message .= 'dan barang keluar ';
         } else {
             $barangKeluar = null;
         }
 
         // Format data barang kembali untuk dikirim ke web lama
-        if ($request->barang_kembali_ids != null) {
-            $barangKembali = \App\Services\KehadiranLaporan::barangDariForm($request->barang_kembali_ids, $request->jumlah_kembali, $request->barang_kembali_oleh, $laporan->user_id);
+        // Kegiatan mitra tidak punya barang kembali (bagian form disembunyikan): baris yang tertinggal dari pilihan
+        // kegiatan sebelumnya diabaikan supaya tidak tersimpan & terkirim ke Gudang saat Accept.
+        if ($request->barang_kembali_ids != null && $request->jenis_kegiatan !== 'mitra') {
+            $barangKembali = \App\Services\KehadiranLaporan::barangDariForm($request->barang_kembali_ids, $request->jumlah_kembali, $request->barang_kembali_oleh, $laporan->user_id, ...self::kondisiForm($request, 'barang_kembali_kondisi', 'kembali'));
             $message .= 'dan barang kembali ';
         } else {
             $barangKembali = null;

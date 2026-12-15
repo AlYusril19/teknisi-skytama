@@ -59,6 +59,12 @@ class HakAkses
             'pengaturan_tagihan' => 'Pengaturan tagihan (rumus, lembur, markup)',
             'sistem.status' => 'Status server (PHP, paket, penyimpanan, cron, API: hanya baca)',
         ],
+        'Absensi' => [
+            'absen.kelola' => 'Kelola absensi: area kerja, pengaturan & saklar absensi',
+            'absen.setujui' => 'Rekap absensi staf, setujui / tolak absen, pendaftaran wajah, izin telat & catatan disiplin absen',
+            'absen.urgensi' => 'Tandai absen staf sebagai urgensi (diminta datang lebih awal)',
+            'absen.pantau_magang' => 'Pantau absensi divisi magang (hanya baca)',
+        ],
         'Divisi magang' => [
             'magang.divisi' => 'Kelola divisi magang: jadwal, cuti, KPI & catatan disiplin anak magang (untuk admin magang; aktif setelah disetujui admin Skytama)',
             'magang.setujui' => 'Setujui / cabut admin magang & terima evaluasi garansi divisi magang (admin Skytama)',
@@ -72,6 +78,7 @@ class HakAkses
         'admin' => ['nama' => 'Admin', 'portal' => 'admin', 'izin' => [
             'laporan.lihat', 'laporan.approve', 'laporan.opsi_tagihan', 'tagihan.ubah',
             'dashboard', 'penagihan', 'pembayaran', 'biaya', 'reimburse', 'kendaraan', 'hari_libur', 'shift',
+            'absen.kelola', 'absen.setujui', 'absen.urgensi', 'absen.pantau_magang',
         ]],
         'owner' => ['nama' => 'Owner / Direktur', 'portal' => 'admin', 'izin' => ['*']],
         'gm' => ['nama' => 'Finance / General Manager', 'portal' => 'admin', 'izin' => [
@@ -209,6 +216,9 @@ class HakAkses
                     'pengaturan_tagihan' => 'pengaturan-tagihan.index',
                     'jenis_pekerjaan' => 'jenis-pekerjaan.index',
                     'audit.lihat' => 'audit-log.index',
+                    'absen.setujui' => 'absensi.index',
+                    'absen.kelola' => 'absensi.index',
+                    'absen.pantau_magang' => 'pantau-absensi-magang.index',
                     'magang.setujui' => 'divisi-magang.evaluasi',
                     'magang.divisi' => 'divisi-magang.index',
                     'magang.user' => 'magang-user.index',

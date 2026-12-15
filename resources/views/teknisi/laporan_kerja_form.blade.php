@@ -137,7 +137,7 @@
                 <div class="col-sm-10">
                     <select name="customer_id" id="customer_id" class="form-select">
                         <option value="">Pilih Customer</option>
-                        @foreach ($customers ?? [] as $cust)
+                        @foreach (collect($customers ?? [])->filter(fn ($c) => pelangganDipilih($c, $nilaiCustomer)) as $cust)
                             <option value="{{ $cust['id'] }}" @selected((string) $nilaiCustomer === (string) $cust['id'])>{{ $cust['nama'] }}</option>
                         @endforeach
                         @if (\App\Models\LaporanKerja::adaKolomMitraLuar())
@@ -193,6 +193,14 @@
                         <span><i class="bx bx-cart me-1"></i> Pilih barang keluar</span>
                         <span class="badge rounded-pill bg-primary" id="total-barang">0</span>
                     </button>
+                </div>
+            </div>
+            <div class="row mb-3" id="peringatan-kembali-mitra" style="display: none">
+                <div class="col-sm-10 offset-sm-2">
+                    <div class="alert alert-warning alert-tetap py-2 mb-0" role="status">
+                        <i class="bx bx-info-circle me-1"></i> Kegiatan mitra tidak memakai barang kembali.
+                        <span id="jumlah-kembali-mitra"></span> barang kembali yang sudah dipilih tidak akan disimpan.
+                    </div>
                 </div>
             </div>
             <div class="row mb-3" id="barang_kembali">
@@ -319,12 +327,19 @@
             $(cfg.total).text(total);
         }
         $(cfg.tombolTambah).on('click', function () {
-            const id = $(cfg.select).val();
-            const nama = $(cfg.select + ' option:selected').text();
+            let id = $(cfg.select).val();
             if (!id) { alert(cfg.pesanKosong); return; }
+            // kondisi (saklar Gudang v1.8): select kondisi (barang kembali) atau opsi "second:ID" (barang keluar
+            // dari daftar barang second Gudang). Saklar mati = tidak ada keduanya = normal seperti dulu.
+            const pilihKondisi = $(cfg.select + '_kondisi');
+            const opsi = $(cfg.select + ' option:selected');
+            let kondisi = pilihKondisi.length ? (pilihKondisi.val() || 'normal') : 'normal';
+            if (String(id).indexOf('second:') === 0) { id = String(id).substring(7); kondisi = 'second'; }
+            const kirimKondisi = cfg.kondisiAktif;
+            const nama = (opsi.data('nama') || opsi.text()) + (kondisi !== 'normal' ? ' (' + kondisi + ')' : '');
             let ada = false;
             tbody().find('tr').each(function () {
-                if (String($(this).data('barang-id')) === String(id)) {
+                if (String($(this).data('barang-id')) === String(id) && String($(this).data('kondisi') || 'normal') === kondisi) {
                     ada = true;
                     const inp = $(this).find(cfg.input);
                     inp.val((parseInt(inp.val()) || 0) + 1).trigger('input');
@@ -333,7 +348,7 @@
             });
             if (!ada) {
                 tbody().append(
-                    '<tr data-barang-id="' + esc(id) + '">' +
+                    '<tr data-barang-id="' + esc(id) + '" data-kondisi="' + esc(kondisi) + '">' +
                         '<td>' + esc(nama) + '</td>' +
                         '<td><div class="input-group lk-qty">' +
                             '<button type="button" class="btn btn-outline-secondary ' + cfg.kurang + '">−</button>' +
@@ -342,7 +357,8 @@
                         '</div>' +
                         '<input type="hidden" name="' + cfg.nama.ids + '" value="' + esc(id) + '">' +
                         '<input type="hidden" name="' + cfg.nama.jumlah + '" value="1">' +
-                        '<input type="hidden" name="' + cfg.nama.oleh + '" value=""></td>' +
+                        '<input type="hidden" name="' + cfg.nama.oleh + '" value="">' +
+                        (kirimKondisi ? '<input type="hidden" name="' + cfg.nama.kondisi + '" value="' + esc(kondisi) + '">' : '') + '</td>' +
                         '<td><button type="button" class="btn btn-sm btn-outline-danger ' + cfg.hapus + '"><i class="bx bx-trash"></i><span class="d-none d-sm-inline"> Hapus</span></button></td>' +
                     '</tr>');
             }
@@ -401,6 +417,10 @@
         $('#mitra_luar_input').toggle(mitra && $('#customer_id').val() === 'luar');
         $('#jenis_mitra_input').toggle(mitra);
         $('#barang_kembali').toggle(!mitra);
+        // baris barang kembali tetap di form (tidak hilang bila kegiatan diganti lagi), tapi server mengabaikannya untuk mitra
+        const sisaKembali = $('#daftar-barang-kembali tbody tr').length;
+        $('#jumlah-kembali-mitra').text(sisaKembali);
+        $('#peringatan-kembali-mitra').toggle(mitra && sisaKembali > 0);
     }
 
     $(function () {
@@ -408,14 +428,16 @@
             modal: '#barangModal', tabel: '#daftar-barang', select: '#barang_id', total: '#total-barang',
             tombolTambah: '#btn-tambah-barang', tombolSimpan: '#btn-simpan-barang', input: '.jumlah-barang-input',
             tambah: 'btn-tambah-barang', kurang: 'btn-kurang-barang', hapus: 'btn-hapus-barang',
-            nama: { ids: 'barang_ids[]', jumlah: 'jumlah[]', oleh: 'barang_oleh[]' },
+            nama: { ids: 'barang_ids[]', jumlah: 'jumlah[]', oleh: 'barang_oleh[]', kondisi: 'barang_kondisi[]' },
+            kondisiAktif: @json((bool) config('api.kondisi_barang')),
             pesanKosong: 'Pilih barang terlebih dahulu!',
         });
         daftarBarang({
             modal: '#barangKembaliModal', tabel: '#daftar-barang-kembali', select: '#barang_kembali_id', total: '#total-barang-kembali',
             tombolTambah: '#btn-tambah-barang-kembali', tombolSimpan: '#btn-simpan-barang-kembali', input: '.jumlah-barang-input-kembali',
             tambah: 'btn-tambah-barang-kembali', kurang: 'btn-kurang-barang-kembali', hapus: 'btn-hapus-barang-kembali',
-            nama: { ids: 'barang_kembali_ids[]', jumlah: 'jumlah_kembali[]', oleh: 'barang_kembali_oleh[]' },
+            nama: { ids: 'barang_kembali_ids[]', jumlah: 'jumlah_kembali[]', oleh: 'barang_kembali_oleh[]', kondisi: 'barang_kembali_kondisi[]' },
+            kondisiAktif: @json((bool) config('api.kondisi_barang')),
             pesanKosong: 'Pilih barang kembali terlebih dahulu!',
         });
         daftarOrang({

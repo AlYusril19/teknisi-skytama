@@ -16,8 +16,8 @@
                         <div class="col-sm-10">
                             <select name="customer_id" id="customer_id" class="form-control" required>
                                 <option value="" disabled selected>Pilih Customer</option>
-                                @foreach($customers as $cust)
-                                    <option value="{{ $cust['id'] }}">{{ $cust['nama'] }}</option>
+                                @foreach(collect($customers)->filter(fn ($c) => pelangganDipilih($c, old('customer_id'))) as $cust)
+                                    <option value="{{ $cust['id'] }}" @selected((string) old('customer_id') === (string) $cust['id'])>{{ $cust['nama'] }}</option>
                                 @endforeach
                             </select>
                         </div>

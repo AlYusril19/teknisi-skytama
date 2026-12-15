@@ -29,7 +29,7 @@ class BookingMitraController extends Controller
         if (! BookingMitra::tersedia()) {
             return redirect()->route('mitra.index')->with('error', 'Fitur booking belum aktif (menunggu pembaruan database).');
         }
-        $pelanggan = BookingMitraService::pelangganMitra(session('user_id'));
+        $pelanggan = BookingMitraService::pelangganMitra(session('user_id'), true);
         $booking = BookingMitra::with('workOrder.penugasan')
             ->whereIn('customer_id', getCustomerId(session('user_id')))
             ->when(array_key_exists((string) $request->query('status'), BookingMitra::STATUS), fn ($q) => $q->where('status', $request->query('status')))
@@ -60,7 +60,7 @@ class BookingMitraController extends Controller
     public function mitraStore(Request $request)
     {
         abort_unless(BookingMitra::tersedia(), 503);
-        $pelanggan = BookingMitraService::pelangganMitra(session('user_id'));
+        $pelanggan = BookingMitraService::pelangganMitra(session('user_id'), true);
         $data = $request->validate($this->aturanBooking(array_keys($pelanggan)), $this->pesanBooking());
         $booking = $this->simpanBooking($request, $data, (int) session('user_id'), (string) session('user_name'), null);
         BookingMitraService::kabariAdminBaru($booking, $pelanggan[(int) $booking->customer_id] ?? '-');
@@ -220,7 +220,7 @@ class BookingMitraController extends Controller
         try {
             foreach ((array) (\ApiResponse::get('/api/get-customer')->json() ?: []) as $c) {
                 $m = (int) ($c['mitra_id'] ?? 0);
-                if ($m && isset($mitra[$m], $c['id'])) {
+                if ($m && isset($mitra[$m], $c['id']) && pelangganDipilih($c)) { // customer arsip di gudang tidak ditawarkan
                     $pelanggan[$m][(int) $c['id']] = $c['nama'] ?? ('Pelanggan #' . $c['id']);
                 }
             }
