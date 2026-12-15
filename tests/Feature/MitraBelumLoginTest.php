@@ -40,17 +40,31 @@ class MitraBelumLoginTest extends TestCase
         $this->assertFalse(DB::table('users')->where('id', 803)->exists(), 'akun non-mitra tidak disalin lewat jalur ini');
     }
 
-    public function test_halaman_role_menampilkan_mitra_belum_login_dan_hanya_sekali_memanggil_gudang(): void
+    public function test_halaman_role_menampilkan_mitra_belum_login_dan_mitra_baru_langsung_muncul(): void
     {
-        $this->palsukanApi(['/api/get-user-mitra' => Http::response($this->mitraGudang())]);
+        $daftar = $this->mitraGudang();
+        $this->palsukanApi(['/api/get-user-mitra' => function () use (&$daftar) {
+            return Http::response($daftar);
+        }]);
 
         $nama = $this->masuk(1, 'superadmin', 'Super')->get(route('peran.index'))->assertOk()->viewData('users')->pluck('name');
         $this->assertContains('Mitra Baru', $nama);
         $this->assertNotContains('Mitra Lama Nonaktif', $nama);
 
+        // mitra dibuat di gudang sesudah halaman pertama dibuka: tidak perlu menunggu jeda cache
+        $daftar[] = ['id' => 804, 'name' => 'Mitra Barusan Dibuat', 'email' => 'mitra804@uji.test', 'role' => 'mitra', 'status' => 'aktif'];
+        $nama = $this->masuk(1, 'superadmin', 'Super')->get(route('peran.index'))->assertOk()->viewData('users')->pluck('name');
+        $this->assertContains('Mitra Barusan Dibuat', $nama);
+    }
+
+    public function test_gudang_gagal_diberi_jeda_supaya_tidak_dipanggil_di_setiap_halaman(): void
+    {
+        $this->palsukanApi(['/api/get-user-mitra' => Http::response('error', 500)]);
+
+        $this->masuk(1, 'superadmin', 'Super')->get(route('peran.index'))->assertOk();
         $this->masuk(1, 'superadmin', 'Super')->get(route('peran.index'))->assertOk();
         $panggil = collect($this->kirimanGudang)->filter(fn ($k) => str_ends_with($k[1], '/api/get-user-mitra'))->count();
-        $this->assertSame(1, $panggil, 'di-cache: tidak memanggil gudang di setiap halaman');
+        $this->assertSame(1, $panggil);
     }
 
     public function test_gudang_lama_tanpa_endpoint_tetap_memakai_mirror(): void
