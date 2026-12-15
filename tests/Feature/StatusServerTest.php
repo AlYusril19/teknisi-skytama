@@ -41,6 +41,23 @@ class StatusServerTest extends TestCase
         $this->masuk(3, 'staff')->get(route('status-server.index'))->assertRedirect();
     }
 
+    public function test_panduan_scheduler_dan_skrip_pemasang(): void
+    {
+        $this->masuk(1, 'superadmin', 'Super')->get(route('status-server.index'))->assertOk()
+            ->assertSee('data-panduan-cron', false)->assertSee('Panduan scheduler otomatis')
+            ->assertSee('artisan schedule:run');
+
+        $skrip = $this->masuk(1, 'superadmin', 'Super')->get(route('status-server.skrip-cron'))->assertOk();
+        $this->assertStringContainsString('attachment; filename="pasang-scheduler.sh"', $skrip->headers->get('Content-Disposition'));
+        $isi = $skrip->getContent();
+        $this->assertStringStartsWith('#!/usr/bin/env bash', $isi);
+        $this->assertStringContainsString("FOLDER='" . base_path() . "'", $isi);
+        $this->assertStringContainsString('crontab -u "$USER_WEB"', $isi);
+        $this->assertStringContainsString("grep -v 'schedule:run'", $isi, 'baris lama diganti, tidak dobel');
+
+        $this->masuk(2, 'admin', 'Admin')->get(route('status-server.skrip-cron'))->assertRedirect();
+    }
+
     public function test_migrasi_yang_belum_dijalankan_terdeteksi(): void
     {
         $this->assertSame(KondisiServer::OK, $this->cari(KondisiServer::periksa(), 'Migrasi database')['status']);

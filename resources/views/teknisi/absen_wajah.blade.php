@@ -30,8 +30,13 @@
 
             {{-- langkah 1: persetujuan --}}
             <div id="wajahAwal">
-                <p class="small mb-2">Perekaman dipandu otomatis: <strong>lihat lurus</strong>, <strong>toleh kiri</strong>, <strong>toleh kanan</strong>,
-                    lalu <strong>kedipkan mata</strong>. Cari tempat terang, lepas masker / kacamata hitam.</p>
+                <p class="small mb-2">Perekaman dipandu otomatis, kurang dari 30 detik: <strong>lihat lurus</strong>, <strong>toleh sedikit ke satu sisi</strong>,
+                    lalu <strong>ke sisi sebaliknya</strong>, lalu <strong>kedipkan mata</strong>.</p>
+                <ul class="small text-muted ps-3 mb-3">
+                    <li>Pegang HP setinggi mata, wajah memenuhi oval.</li>
+                    <li>Cari tempat terang (cahaya dari depan, bukan dari belakang).</li>
+                    <li>Lepas masker / kacamata hitam. Kalau sulit menoleh, cukup lihat lurus; langkahnya lanjut sendiri.</li>
+                </ul>
                 <div class="form-check mb-3">
                     <input class="form-check-input" type="checkbox" name="setuju" value="1" id="wajahSetuju">
                     <label class="form-check-label small" for="wajahSetuju">
@@ -88,11 +93,18 @@
         .catch(e => { muatTeks.innerHTML = '<span class="text-danger">Pengenal wajah tidak bisa dijalankan di HP ini (' + e.message + '). Coba Chrome terbaru.</span>'; });
     setuju.addEventListener('change', () => { btnRekam.disabled = ! (setuju.checked && modelSiap); });
 
-    // urutan langkah seperti aplikasi pendaftaran wajah pada umumnya
+    // urutan langkah seperti aplikasi pendaftaran wajah pada umumnya. Dibuat longgar (masukan staf: dulu sulit lolos):
+    // - toleh boleh ke sisi mana saja dulu (layar dicerminkan, "kiri" sering membingungkan), lalu ke sisi sebaliknya;
+    // - saat menoleh, wajah boleh agak keluar dari tengah oval;
+    // - langkah toleh yang macet 12 detik cukup diganti wajah lurus (kedip / admin tetap memeriksa foto).
+    const TOLEH = 0.14, LURUS = 0.16, MACET_MS = 12000;
+    let sisiPertama = 0;
     const LANGKAH = [
-        { teks: 'Lihat lurus ke kamera', sub: 'Tahan sebentar…', cek: m => Math.abs(m.yaw) < 0.1, ambil: 2 },
-        { teks: 'Toleh pelan ke kiri', sub: 'Sedikit saja, wajah tetap di dalam oval', cek: m => m.yaw < -0.2, ambil: 1 },
-        { teks: 'Toleh pelan ke kanan', sub: 'Sedikit saja, wajah tetap di dalam oval', cek: m => m.yaw > 0.2, ambil: 1 },
+        { teks: 'Lihat lurus ke kamera', sub: 'Tahan sebentar…', cek: m => Math.abs(m.yaw) < LURUS, ambil: 2 },
+        { teks: 'Toleh pelan ke samping', sub: 'Kiri atau kanan, sedikit saja', toleh: true,
+            cek: m => Math.abs(m.yaw) > TOLEH, catat: m => { sisiPertama = Math.sign(m.yaw); }, ambil: 1 },
+        { teks: 'Sekarang toleh ke sisi sebaliknya', sub: 'Pelan-pelan, sedikit saja', toleh: true,
+            cek: m => Math.abs(m.yaw) > TOLEH && Math.sign(m.yaw) === -sisiPertama, ambil: 1 },
         { teks: 'Lihat lurus, lalu kedipkan mata', sub: 'Kedip pelan-pelan', kedip: true, ambil: 1 },
     ];
     const TOTAL = LANGKAH.reduce((s, l) => s + l.ambil, 0);
@@ -118,8 +130,13 @@
         }
 
         const sampel = [];
-        let fotoCek = null, i = 0, stabil = 0, kedip = A.detektorKedip(), mulaiKedip = 0, sibuk = false, kedipOk = false;
-        const tampilLangkah = () => { pg.teks(LANGKAH[i].teks); pg.sub(LANGKAH[i].sub); };
+        let fotoCek = null, i = 0, stabil = 0, kedip = A.detektorKedip(), mulaiKedip = 0, sibuk = false, kedipOk = false, mulaiLangkah = Date.now();
+        sisiPertama = 0;
+        const macet = () => LANGKAH[i].toleh && Date.now() - mulaiLangkah > MACET_MS;
+        const tampilLangkah = () => {
+            if (macet()) { pg.teks('Tidak apa-apa, lihat lurus saja'); pg.sub('Tahan sebentar…'); return; }
+            pg.teks(LANGKAH[i].teks); pg.sub(LANGKAH[i].sub);
+        };
         tampilLangkah();
         document.getElementById('wajahKedip').value = '0';
 
@@ -129,14 +146,16 @@
             let lolos;
             if (L.kedip) {
                 if (! mulaiKedip) { mulaiKedip = Date.now(); }
-                lolos = Math.abs(m.yaw) < 0.15 && kedip(m.ear);
+                lolos = Math.abs(m.yaw) < 0.22 && kedip(m.ear);
                 if (lolos) { kedipOk = true; }
-                // kedip sulit terbaca di sebagian HP: toleh kiri-kanan tadi sudah membuktikan wajah hidup
-                if (! lolos && Date.now() - mulaiKedip > 10000 && Math.abs(m.yaw) < 0.1) { lolos = true; }
+                // kedip sulit terbaca di sebagian HP: toleh tadi sudah membuktikan wajah hidup
+                if (! lolos && Date.now() - mulaiKedip > 6000 && Math.abs(m.yaw) < LURUS) { lolos = true; }
                 tampilLangkah();
             } else {
-                stabil = L.cek(m) ? stabil + 1 : 0;
-                lolos = stabil >= 2;
+                const ok = macet() ? Math.abs(m.yaw) < LURUS : L.cek(m);
+                stabil = ok ? stabil + 1 : 0;
+                lolos = stabil >= (L.toleh ? 1 : 2);
+                if (lolos && L.catat && ! macet()) { L.catat(m); }
                 tampilLangkah();
             }
             if (! lolos) { return false; }
@@ -145,17 +164,17 @@
             pg.teks('Merekam…', 'ok');
             for (let n = 0; n < L.ambil; n++) {
                 const c = await A.ciri(video);
-                if (! c) { sibuk = false; stabil = 0; return false; }
+                if (! c) { sibuk = false; stabil = 0; pg.sub('Wajah kurang jelas, tahan sebentar…'); return false; }
                 sampel.push(c);
                 if (! fotoCek && i === 0) { fotoCek = await A.foto(video, 480); }
                 pg.progres(sampel.length / TOTAL);
             }
             A.getar();
-            i++; stabil = 0; sibuk = false;
+            i++; stabil = 0; sibuk = false; mulaiLangkah = Date.now();
             if (i >= LANGKAH.length) { return true; }
             tampilLangkah();
             return false;
-        });
+        }, null, () => i < LANGKAH.length && !! LANGKAH[i].toleh);
 
         const ok = await pantauan.selesai;
         if (! ok) { return; }

@@ -89,7 +89,7 @@ window.AbsenWajah = (function () {
     const ear = m => (jarak(m[1], m[5]) + jarak(m[2], m[4])) / (2 * jarak(m[0], m[3]));
 
     /** Ukuran wajah di layar: posisi terhadap oval, mata (EAR), arah toleh (yaw, negatif = ke kiri layar). */
-    function ukur(r, video, wadah) {
+    function ukur(r, video, wadah, longgar) {
         const vw = video.videoWidth, vh = video.videoHeight, cw = wadah.clientWidth, ch = wadah.clientHeight;
         const s = Math.max(cw / vw, ch / vh), ox = (vw * s - cw) / 2, oy = (vh * s - ch) / 2;
         const b = r.detection.box;
@@ -101,7 +101,9 @@ window.AbsenWajah = (function () {
         const yaw = -((hidung.x - (kiri.x + kanan.x) / 2) / (jarak(kiri, kanan) || 1));
         const dx = cx / cw - OVAL.cx / 300, dy = cy / ch - OVAL.cy / 400;
         let letak = 'ok';
-        if (lebar < 0.36) { letak = 'kecil'; } else if (lebar > 0.72) { letak = 'besar'; } else if (Math.abs(dx) > 0.13 || Math.abs(dy) > 0.13) { letak = 'geser'; }
+        // longgar: saat menoleh, kotak wajah ikut bergeser; jangan langsung dianggap keluar oval
+        const geser = longgar ? 0.26 : 0.16;
+        if (lebar < (longgar ? 0.26 : 0.3)) { letak = 'kecil'; } else if (lebar > 0.8) { letak = 'besar'; } else if (Math.abs(dx) > geser || Math.abs(dy) > geser) { letak = 'geser'; }
         return { ear: (ear(L) + ear(R)) / 2, yaw, letak };
     }
 
@@ -126,7 +128,7 @@ window.AbsenWajah = (function () {
      * Pantau video terus. Posisi salah = petunjuk otomatis. Posisi pas = onFrame(ukuran, deteksi); kembalikan true untuk berhenti.
      * Hasil: objek berisi selesai (Promise) dan berhenti().
      */
-    function pantau(video, wadah, pg, onFrame, perluCiri) {
+    function pantau(video, wadah, pg, onFrame, perluCiri, longgar) {
         let jalan = true;
         const selesai = new Promise(resolve => {
             async function langkah() {
@@ -140,7 +142,7 @@ window.AbsenWajah = (function () {
                     if (! r) {
                         pg.oval(); pg.teks(gelap(video) ? 'Terlalu gelap, cari tempat lebih terang' : 'Posisikan wajah di dalam oval', 'warn');
                     } else {
-                        const m = ukur(r, video, wadah);
+                        const m = ukur(r, video, wadah, longgar && longgar());
                         if (m.letak !== 'ok') {
                             pg.oval('warn'); pg.teks(PESAN_LETAK[m.letak], 'warn');
                         } else if (gelap(video)) {
@@ -181,8 +183,12 @@ window.AbsenWajah = (function () {
 
     /** Ciri wajah (128 angka, dibulatkan) dari video; null bila wajah tidak terlihat. */
     async function ciri(video) {
-        const r = await faceapi.detectSingleFace(video, opsiTeliti()).withFaceLandmarks().withFaceDescriptor();
-        return r ? Array.from(r.descriptor, v => Math.round(v * 100000) / 100000) : null;
+        // ukuran besar dulu (lebih teliti); bila wajah miring/gelap tidak terbaca, coba ukuran lebih kecil
+        for (const opsi of [opsiTeliti, opsiCiri, opsiCepat]) {
+            const r = await faceapi.detectSingleFace(video, opsi()).withFaceLandmarks().withFaceDescriptor();
+            if (r) { return Array.from(r.descriptor, v => Math.round(v * 100000) / 100000); }
+        }
+        return null;
     }
 
     /** Foto JPEG dari video, sisi terpanjang maks `sisi`, dicerminkan seperti yang terlihat di layar. */

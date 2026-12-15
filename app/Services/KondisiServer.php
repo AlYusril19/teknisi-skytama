@@ -310,7 +310,7 @@ class KondisiServer
         }
 
         $detak = Cache::get(self::KUNCI_DETAK);
-        $perintah = '* * * * * cd ' . base_path() . ' && php artisan schedule:run >> /dev/null 2>&1';
+        $perintah = PanduanCron::untukServer()['baris'] . ' (lihat Panduan scheduler otomatis di bawah)';
         if (in_array(config('cache.default'), ['array', 'null'], true)) {
             $b[] = self::baris('Cron (schedule:run)', self::INFO, 'tidak bisa dideteksi dengan CACHE_DRIVER=' . config('cache.default'), 'Pastikan crontab berisi: ' . $perintah);
         } elseif (! $detak) {

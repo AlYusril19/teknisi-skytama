@@ -18,6 +18,16 @@ class StatusServerController extends Controller
         return view('admin.status_server', [
             'hasil' => $hasil,
             'jumlah' => KondisiServer::ringkas($hasil),
+            'cron' => \App\Services\PanduanCron::untukServer(),
+        ]);
+    }
+
+    /** Skrip pemasang scheduler (.sh) yang disusun untuk server ini; dijalankan admin sendiri dengan sudo. */
+    public function skripCron()
+    {
+        return response(\App\Services\PanduanCron::skrip(), 200, [
+            'Content-Type' => 'text/x-shellscript; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="pasang-scheduler.sh"',
         ]);
     }
 }

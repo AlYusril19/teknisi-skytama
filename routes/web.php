@@ -338,6 +338,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::resource('/jenis-pekerjaan', JenisPekerjaanController::class)->only(['index', 'store', 'update'])->parameters(['jenis-pekerjaan' => 'jenisPekerjaan'])->middleware('izin:jenis_pekerjaan');
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index')->middleware('izin:audit.lihat');
     Route::get('/status-server', [\App\Http\Controllers\StatusServerController::class, 'index'])->name('status-server.index')->middleware('izin:sistem.status');
+    Route::get('/status-server/pasang-scheduler.sh', [\App\Http\Controllers\StatusServerController::class, 'skripCron'])->name('status-server.skrip-cron')->middleware('izin:sistem.status');
 });
 
 // Role & hak akses: khusus superadmin (tidak bisa diberikan lewat checklist)
