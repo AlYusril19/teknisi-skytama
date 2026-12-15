@@ -3,9 +3,9 @@
 @section('content')
 <div class="row justify-content-center">
         <div class="col-xl-12">
-            @include('navbar_profile_user')
+            @include('profil_kepala')
             <div class="card">
-                <h5 class="card-header">Setting Notifications</h5>
+                <h5 class="card-header">Notifikasi Telegram</h5>
                 <div class="card-body mt-2">
                     <form method="POST" action="{{ route($routePrefix.'.store') }}" enctype="multipart/form-data">
                         @csrf
@@ -26,16 +26,4 @@
             </div>
         </div>
     </div>
-
-    @if(session('success'))
-        <p>{{ session('success') }}</p>
-    @endif
-
-    @if($errors->any())
-        <ul>
-            @foreach($errors->all() as $error)
-                <li>{{ $error }}</li>
-            @endforeach
-        </ul>
-    @endif
 @endsection

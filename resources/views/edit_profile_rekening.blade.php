@@ -6,11 +6,8 @@
 @endphp
 <div class="row justify-content-center">
     <div class="col-xl-12">
-        @include('navbar_profile_user')
+        @include('profil_kepala')
 
-        @if (session('success'))
-            <div class="alert alert-success py-2">{{ session('success') }}</div>
-        @endif
         @if (\App\Models\RekeningUser::perluDiisi((int) session('user_id')))
             <div class="alert alert-warning py-2">
                 <i class="bx bx-error-circle me-1"></i> Ada reimburse Anda yang sudah disetujui dan menunggu dicairkan. Isi rekening agar bisa ditransfer di akhir bulan.

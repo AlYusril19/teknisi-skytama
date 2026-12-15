@@ -209,6 +209,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/chat-reimburse/...` | `ChatReimburseController` | Komentar reimburse |
 | `/pengajuan-izin/{id}/bukti` | | Lihat bukti cuti/izin/sakit |
 | `POST /sesi/ping` | | Penanda aktivitas (idle timeout) |
+| `/{admin,teknisi,mitra}/create?menu=` (account, notification, security, rekening), `POST /profil/foto`, `PUT /profil/rekening` | `*BerandaController@create/store`, `FotoProfilController`, `RekeningUserController` | **Profil (Des 2026):** semua tab memakai `profil_kepala.blade.php` (kartu foto + nama/email/role, tab dari `navbar_profile_user`). Klik foto = popup foto (`#modalFotoProfil`); Ganti foto = crop (`public/js/post_profil.js`, id elemen tetap). Tata letak sama dengan profil Gudang & Billing. Pesan sukses/error dari `layouts.partials.alerts` |
 
 ### 4.2 Portal mitra (`portal:mitra`)
 
