@@ -199,9 +199,12 @@ class KondisiServer
             return self::baris('Paket composer', self::MASALAH, 'vendor belum lengkap', 'Jalankan `composer install --no-dev --optimize-autoloader`.');
         }
         $lock = json_decode((string) file_get_contents($kunci), true) ?: [];
-        $ada = json_decode((string) file_get_contents($terpasang), true) ?: [];
-        $ada = collect($ada['packages'] ?? $ada)->pluck('version', 'name');
-        $dev = app()->environment('production') ? [] : ($lock['packages-dev'] ?? []); // paket dev tidak wajib di production
+        $isi = json_decode((string) file_get_contents($terpasang), true) ?: [];
+        $ada = collect($isi['packages'] ?? $isi)->pluck('version', 'name');
+        // paket dev hanya dicek bila vendor dipasang dengan paket dev; `composer install --no-dev` mencatat "dev": false
+        // (dulu memakai APP_ENV, sehingga server yang APP_ENV-nya bukan production salah dilaporkan kurang paket)
+        $denganDev = ($isi['dev'] ?? ! app()->environment('production')) === true;
+        $dev = $denganDev ? ($lock['packages-dev'] ?? []) : [];
         $kurang = [];
         $beda = [];
         foreach (array_merge($lock['packages'] ?? [], $dev) as $p) {

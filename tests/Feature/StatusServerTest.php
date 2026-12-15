@@ -79,6 +79,41 @@ class StatusServerTest extends TestCase
         $this->assertStringContainsString('login ulang', $g['saran']);
     }
 
+    /** Status paket composer untuk vendor tiruan (composer.lock + vendor/composer/installed.json). */
+    private function paketDengan(array $installed): array
+    {
+        $dir = sys_get_temp_dir() . '/uji_paket_' . uniqid();
+        mkdir($dir . '/vendor/composer', 0777, true);
+        file_put_contents($dir . '/composer.lock', json_encode([
+            'packages' => [['name' => 'laravel/framework', 'version' => 'v10.0.0']],
+            'packages-dev' => [['name' => 'fakerphp/faker', 'version' => 'v1.0.0']],
+        ]));
+        file_put_contents($dir . '/vendor/composer/installed.json', json_encode($installed));
+        $asli = $this->app->basePath();
+        $this->app->setBasePath($dir);
+        try {
+            $m = new \ReflectionMethod(KondisiServer::class, 'paketComposer');
+            $m->setAccessible(true);
+
+            return $m->invoke(null);
+        } finally {
+            $this->app->setBasePath($asli);
+            @unlink($dir . '/vendor/composer/installed.json');
+            @unlink($dir . '/composer.lock');
+        }
+    }
+
+    public function test_paket_dev_tidak_wajib_bila_dipasang_no_dev(): void
+    {
+        $framework = ['name' => 'laravel/framework', 'version' => 'v10.0.0'];
+        // composer install --no-dev: "dev": false → paket dev tidak dianggap kurang, apa pun APP_ENV-nya
+        $this->assertSame('ok', $this->paketDengan(['packages' => [$framework], 'dev' => false])['status']);
+        // vendor dipasang dengan paket dev tapi ada yang hilang → tetap dilaporkan
+        $kurang = $this->paketDengan(['packages' => [$framework], 'dev' => true]);
+        $this->assertNotSame('ok', $kurang['status']);
+        $this->assertStringContainsString('fakerphp/faker', $kurang['nilai']);
+    }
+
     public function test_batas_upload_dibaca_dengan_benar(): void
     {
         $this->assertSame(40 * 1024 * 1024, KondisiServer::byte('40M'));
