@@ -367,6 +367,8 @@ Route::middleware(['auth.api'])->group(function () {
     Route::post('/notifikasi/pusat/baca-semua', [\App\Http\Controllers\PusatNotifikasiController::class, 'bacaSemua'])->name('notifikasi.pusat.baca-semua');
     Route::get('/notifikasi/riwayat/{notifikasi}', [\App\Http\Controllers\PusatNotifikasiController::class, 'buka'])->whereNumber('notifikasi')->name('notifikasi.buka');
     Route::get('/notifikasi/laporan/{laporan}', [\App\Http\Controllers\PusatNotifikasiController::class, 'laporan'])->whereNumber('laporan')->name('notifikasi.laporan');
+    // popup profil rekan (klik foto/nama di komentar); data kerja saja, lihat ProfilRekanController
+    Route::get('/profil-rekan/{user}', [\App\Http\Controllers\ProfilRekanController::class, 'show'])->whereNumber('user')->middleware('throttle:60,1')->name('profil-rekan.show');
     Route::get('/chat-laporan/show', [ChatLaporanController::class, 'show'])->name('chat-laporan.show');
     Route::get('/chat-laporan/{laporan}/fetch', [ChatLaporanController::class, 'fetch'])->name('chat-laporan.fetch');
     Route::post('/chat-laporan', [ChatLaporanController::class, 'store'])->name('chat-laporan.store');

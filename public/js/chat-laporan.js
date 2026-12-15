@@ -216,14 +216,26 @@
 
     if (!msg.is_me) {
       const avatar = el('div', 'chat-avatar');
-      if (!sameSender) avatar.appendChild(avatarNode(msg.user_id, msg.name, msg.photo));
+      if (!sameSender) {
+        // klik foto = popup profil rekan (layouts/partials/profil_rekan)
+        const tombol = el('button', 'chat-profil-btn');
+        tombol.type = 'button';
+        tombol.dataset.profilRekan = msg.user_id;
+        tombol.title = 'Lihat profil ' + msg.name;
+        tombol.setAttribute('aria-label', 'Lihat profil ' + msg.name);
+        tombol.appendChild(avatarNode(msg.user_id, msg.name, msg.photo));
+        avatar.appendChild(tombol);
+      }
       row.appendChild(avatar);
     }
 
     const bubble = el('div', 'chat-bubble');
     if (!msg.is_me && !sameSender) {
       const meta = el('div', 'chat-name');
-      meta.appendChild(el('span', null, msg.name));
+      const nama = el('span', 'chat-profil-nama', msg.name);
+      nama.dataset.profilRekan = msg.user_id;
+      nama.title = 'Lihat profil';
+      meta.appendChild(nama);
       if (msg.role) meta.appendChild(el('span', 'chat-role', msg.role));
       bubble.appendChild(meta);
     }

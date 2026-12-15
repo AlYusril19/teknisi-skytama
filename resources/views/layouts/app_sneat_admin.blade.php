@@ -670,6 +670,7 @@
     @include('assets.js.main_js')
 
     @include('layouts.partials.chat_laporan')
+    @include('layouts.partials.profil_rekan')
     @include('layouts.partials.pesan_popup')
 
     @yield('js')

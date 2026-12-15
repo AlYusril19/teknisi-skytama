@@ -209,6 +209,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/chat-reimburse/...` | `ChatReimburseController` | Komentar reimburse |
 | `/pengajuan-izin/{id}/bukti` | | Lihat bukti cuti/izin/sakit |
 | `POST /sesi/ping` | | Penanda aktivitas (idle timeout) |
+| `GET /profil-rekan/{user}` (throttle 60/menit) | `ProfilRekanController@show` | **Popup profil rekan (Des 2026):** klik foto/nama pengirim komentar (laporan, reimburse, work order; `public/js/chat-laporan.js` → `data-profil-rekan`) membuka `layouts/partials/profil_rekan.blade.php`. JSON data kerja saja: nama, foto, role, status, email, no HP (alamat, tanggal lahir, ID Telegram tidak). Data dari `UserApi::getUserById` (mirror bila Gudang gagal). Mitra tidak bisa melihat sesama mitra (403). Popup tampil di atas modal komentar |
 | `/{admin,teknisi,mitra}/create?menu=` (account, notification, security, rekening), `POST /profil/foto`, `PUT /profil/rekening` | `*BerandaController@create/store`, `FotoProfilController`, `RekeningUserController` | **Profil (Des 2026):** semua tab memakai `profil_kepala.blade.php` (kartu foto + nama/email/role, tab dari `navbar_profile_user`). Klik foto = popup foto (`#modalFotoProfil`); Ganti foto = crop (`public/js/post_profil.js`, id elemen tetap). Tata letak sama dengan profil Gudang & Billing. Pesan sukses/error dari `layouts.partials.alerts` |
 
 ### 4.2 Portal mitra (`portal:mitra`)
