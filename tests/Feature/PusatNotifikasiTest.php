@@ -101,6 +101,17 @@ class PusatNotifikasiTest extends TestCase
         $this->assertSame(12, (int) $n->laporan_id);
     }
 
+    public function test_pagination_memakai_tampilan_bootstrap(): void
+    {
+        for ($i = 1; $i <= 25; $i++) {
+            Notifikasi::create(['user_id' => 22, 'jenis' => 'telegram', 'judul' => 'Notif ' . $i]);
+        }
+
+        $this->masuk(22, 'staff', 'Rifaldi')->get(route('notifikasi.pusat'))->assertOk()
+            ->assertSee('class="pagination', false)->assertSee('page-item', false)
+            ->assertDontSee('relative inline-flex', false); // kelas template Tailwind
+    }
+
     public function test_halaman_pusat_hanya_milik_sendiri_dan_bisa_dibaca(): void
     {
         $milik = Notifikasi::create(['user_id' => 22, 'jenis' => 'telegram', 'judul' => 'Tugas baru WO-1', 'isi' => 'Perbaikan', 'url' => url('/tugas/1')]);

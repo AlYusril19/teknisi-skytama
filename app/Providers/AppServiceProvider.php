@@ -21,6 +21,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // web memakai Bootstrap (Sneat): links() tanpa argumen jangan jatuh ke template Tailwind bawaan Laravel
+        \Illuminate\Pagination\Paginator::useBootstrapFive();
+
         // Composer '*' dijalankan untuk SETIAP view (layout, partial, pagination, include...).
         // Data dihitung sekali per request lalu dipakai ulang, supaya tidak ada
         // puluhan request ke API /api/get-user dan query pembayaran dalam satu halaman.
