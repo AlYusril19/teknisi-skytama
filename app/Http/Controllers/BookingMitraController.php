@@ -209,6 +209,8 @@ class BookingMitraController extends Controller
      */
     private function daftarMitra(): array
     {
+        // mitra yang belum pernah login belum ada di mirror: salin dulu dari gudang (gagal = mirror apa adanya)
+        \App\Services\UserMirror::syncMitra(session('api_token'));
         try {
             $mitra = User::aktif()->get(['id', 'name', 'role'])
                 ->filter(fn ($u) => \App\Services\HakAkses::portal($u->role) === 'mitra')

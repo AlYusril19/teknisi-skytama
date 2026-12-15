@@ -25,6 +25,7 @@ class PeranController extends Controller
         // daftar user = mirror lokal dari gudang (terisi saat user login / disinkron). Status disegarkan dari gudang sekarang
         // bila sudah > 1 menit, supaya akun yang baru dinonaktifkan langsung hilang dari daftar.
         UserMirror::segarkanStatus(session('api_token'), 60);
+        UserMirror::syncMitra(session('api_token')); // akun mitra yang belum pernah login ikut tampil
         $cari = trim((string) $request->input('cari'));
         $users = User::query()
             ->where('email', 'not like', 'stale-%')

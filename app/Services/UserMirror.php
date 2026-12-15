@@ -105,6 +105,46 @@ class UserMirror
         return $n;
     }
 
+    private const KUNCI_MITRA = 'user-mirror:mitra';
+
+    /**
+     * Salin semua akun mitra dari gudang (GET /api/get-user-mitra, gudang v1.9.2) ke mirror.
+     * Mirror biasanya hanya terisi saat login, jadi tanpa ini mitra yang belum pernah login tidak bisa
+     * dipilih admin (booking atas nama mitra, halaman Role). Paling sering sekali per $jedaDetik.
+     * Gudang lama (404) / mati / token ditolak = diam, mirror tetap seperti semula.
+     *
+     * @return int jumlah akun mitra yang disalin
+     */
+    public static function syncMitra(?string $token, int $jedaDetik = 300): int
+    {
+        if (! $token || Cache::has(self::KUNCI_MITRA)) {
+            return 0;
+        }
+        // ditandai sebelum memanggil gudang: gagal pun tidak diulang di setiap halaman (jatah 60 request/menit)
+        Cache::put(self::KUNCI_MITRA, time(), $jedaDetik);
+        try {
+            $res = \ApiResponse::get('/api/get-user-mitra', $token);
+        } catch (\Throwable $e) {
+            Log::info('Sinkron akun mitra dilewati: gudang tidak terhubung. ' . $e->getMessage());
+
+            return 0;
+        }
+        $daftar = $res->successful() ? $res->json() : null;
+        if (! is_array($daftar)) {
+            return 0;
+        }
+        $n = 0;
+        foreach ($daftar as $data) {
+            // jaga-jaga: hanya akun ber-role mitra di gudang yang disalin lewat jalur ini
+            if (is_array($data) && ($data['role'] ?? null) === 'mitra' && self::sync($data)) {
+                Cache::forget('user_' . $data['id']);
+                $n++;
+            }
+        }
+
+        return $n;
+    }
+
     /** Data user dari mirror lokal (dipakai saat API gudang tidak bisa dihubungi). */
     public static function find($id): ?array
     {
