@@ -343,6 +343,19 @@ Permintaan pemilik 15 Desember 2026: staf yang membuka web saat jam kerja dan be
 - Hasil cek disimpan cache 60 detik per pengguna (`absen:arah:{uid}`), dihapus saat absen atau mengajukan izin. Galat apa pun = tidak dialihkan (dicatat di log).
 - Tanpa migrasi. Test: `tests/Feature/AbsenArahkanTest.php`.
 
+## 9g. Tambahan: absen ulang (wajah tidak cocok / ditolak)
+
+Permintaan pemilik 16 Desember 2026: absen yang gagal karena kendala kamera atau sistem bisa diulang.
+
+- Absen masuk/pulang yang **menunggu persetujuan** (mis. wajah tidak cocok, tanpa kedip, lokasi lemah) bisa diulang staf.
+  - `Absensi::keadaan` memberi kunci baru `ulang` = `masuk` | `pulang` | null.
+  - Absen Saya menampilkan kotak "Absen ... menunggu persetujuan admin (alasan)" dengan tombol **Absen masuk/pulang ulang** (`?ulang=masuk|pulang`).
+  - Masuk ulang hanya sebelum shift selesai dan selama belum absen pulang. Pulang ulang sampai batas absen pulang.
+- Absen yang **ditolak admin** langsung bisa diulang, dengan alasan penolakan ditampilkan. Sebelumnya hanya berlaku untuk masuk; sekarang pulang juga.
+- Percobaan baru menggantikan yang lama di baris yang sama. Jam, lokasi, wajah, dan status dihitung ulang dari percobaan baru (jadi bisa menjadi telat). Keputusan admin sebelumnya dikosongkan, dan selfie lama dihapus.
+- Absen yang sudah sah tidak bisa diulang.
+- Tanpa migrasi. Test: `AbsenWajahTest::test_absen_wajah_tidak_cocok_atau_ditolak_bisa_diulang`, `test_absen_masuk_ditolak_admin_bisa_diulang`.
+
 ## 10. Hal yang masih terbuka (tidak menghalangi tahap A1)
 - Ambang kecocokan wajah awal (usul 0.5; dikalibrasi setelah uji di HP staf).
 - Apakah admin & operator kantor juga wajib absen? Usul: wajib bagi semua yang punya jadwal shift; pengecualian per orang

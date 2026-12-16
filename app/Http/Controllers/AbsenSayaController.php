@@ -32,12 +32,19 @@ class AbsenSayaController extends Controller
         $riwayat = AbsensiModel::where('user_id', $uid)->where('tanggal', '>=', now()->subDays(31)->toDateString())->orderByDesc('tanggal')->get();
         $wajib = Absensi::wajib($uid);
         $divisi = Absensi::divisi($uid);
+        $keadaan = $wajib ? Absensi::keadaan($uid) : null;
+        // ?ulang=masuk|pulang: staf mengulang absen yang masih menunggu persetujuan (mis. wajah tidak cocok)
+        $sedangUlang = $keadaan && $keadaan['ulang'] && $request->query('ulang') === $keadaan['ulang'];
+        if ($sedangUlang) {
+            $keadaan['aksi'] = $keadaan['ulang'];
+        }
 
         return view('teknisi.absen_saya', [
             'admin' => $admin,
             'r' => $admin ? 'absen-saya-admin' : 'absen-saya',
             'wajib' => $wajib,
-            'keadaan' => $wajib ? Absensi::keadaan($uid) : null,
+            'keadaan' => $keadaan,
+            'sedangUlang' => $sedangUlang,
             'riwayat' => $riwayat,
             'ringkas' => $wajib ? (Absensi::rekapBulan(collect([(object) ['id' => $uid]]), $bulan)[$uid] ?? null) : null,
             'bulan' => $bulan,

@@ -69,6 +69,18 @@
                         </div>
                         <span class="badge bg-label-{{ $k['aksi'] === 'masuk' ? 'primary' : 'success' }} fs-6">Absen {{ $k['aksi'] }}</span>
                     </div>
+                    @if ($sedangUlang)
+                        <div class="alert alert-info small py-2 d-flex flex-wrap align-items-center gap-2">
+                            <span class="me-auto"><i class="bx bx-refresh"></i> Absen {{ $k['aksi'] }} ulang. Percobaan ini menggantikan absen {{ $k['aksi'] }} sebelumnya yang menunggu persetujuan; jam absen memakai jam saat dikirim.</span>
+                            <a href="{{ route($r . '.index') }}" class="btn btn-sm btn-outline-secondary">Batal</a>
+                        </div>
+                    @elseif (($k['ulang'] ?? null) === 'masuk' && $k['absen'])
+                        @include('teknisi.partials.absen_ulang', ['jenisUlang' => 'masuk', 'a' => $k['absen']])
+                    @elseif ($k['absen'] && $k['aksi'] === 'masuk' && $k['absen']->masuk_sah === 'ditolak')
+                        <div class="alert alert-warning small py-2"><i class="bx bx-error"></i> Absen masuk sebelumnya ditolak{{ $k['absen']->masuk_catatan_putus ? ': ' . $k['absen']->masuk_catatan_putus : '' }}. Silakan absen masuk ulang.</div>
+                    @elseif ($k['absen'] && $k['aksi'] === 'pulang' && $k['absen']->pulang_sah === 'ditolak')
+                        <div class="alert alert-warning small py-2"><i class="bx bx-error"></i> Absen pulang sebelumnya ditolak{{ $k['absen']->pulang_catatan_putus ? ': ' . $k['absen']->pulang_catatan_putus : '' }}. Silakan absen pulang ulang.</div>
+                    @endif
                     @if ($k['aksi'] === 'masuk')
                         <p class="small text-muted mb-3">Toleransi telat {{ $toleransi }} menit. Lewat setengah shift tanpa izin dihitung tidak hadir.</p>
                     @else
@@ -118,6 +130,9 @@
                         <div class="fw-semibold mt-2">Absen shift {{ $k['tanggal']->format('d-m-Y') }} sudah lengkap</div>
                         <div class="text-muted small">Masuk {{ optional($k['absen']->masuk_at)->format('H:i') }} · Pulang {{ optional($k['absen']->pulang_at)->format('H:i') ?? '-' }}</div>
                     </div>
+                    @if (($k['ulang'] ?? null) === 'pulang')
+                        @include('teknisi.partials.absen_ulang', ['jenisUlang' => 'pulang', 'a' => $k['absen']])
+                    @endif
                 @else
                     <div class="text-center py-4">
                         <i class="bx bx-time-five text-muted" style="font-size:3rem"></i>

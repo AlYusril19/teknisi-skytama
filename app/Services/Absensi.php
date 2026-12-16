@@ -215,17 +215,22 @@ class Absensi
      *
      * @return array{aksi: string, tanggal: ?Carbon, jadwal: ?array, absen: ?AbsensiModel, berikut: ?array}
      *   aksi: masuk | pulang | selesai | tunggu (belum dibuka / tidak ada shift)
+     *   ulang: masuk | pulang | null — absen yang masih menunggu persetujuan (mis. wajah tidak cocok karena kendala
+     *   kamera) boleh diulang staf; percobaan baru menggantikan yang lama. Absen yang ditolak admin langsung bisa diulang.
      */
     public static function keadaan(int $uid, ?Carbon $t = null): array
     {
         $t ??= now();
         $batasPulang = self::angka('absen_batas_pulang_jam');
-        $terbuka = AbsensiModel::where('user_id', $uid)->whereNotNull('masuk_at')->whereNull('pulang_at')
+        $terbuka = AbsensiModel::where('user_id', $uid)->whereNotNull('masuk_at')
+            ->where(fn ($q) => $q->whereNull('pulang_at')->orWhere('pulang_sah', 'ditolak'))
             ->where('masuk_sah', '!=', 'ditolak')->where('tanggal', '>=', $t->copy()->subDays(2)->toDateString())
             ->orderByDesc('tanggal')->first();
         if ($terbuka && $terbuka->jadwal_selesai && $t->lte($terbuka->jadwal_selesai->copy()->addHours($batasPulang))) {
+            $ulang = $terbuka->masuk_sah === 'menunggu' && ! $terbuka->pulang_at && $t->lt($terbuka->jadwal_selesai) ? 'masuk' : null;
+
             return ['aksi' => 'pulang', 'tanggal' => $terbuka->tanggal->copy(), 'jadwal' => self::jadwalDariBaris($terbuka),
-                'absen' => $terbuka, 'berikut' => null];
+                'absen' => $terbuka, 'berikut' => null, 'ulang' => $ulang];
         }
 
         $buka = self::angka('absen_buka_menit');
@@ -239,12 +244,13 @@ class Absensi
             $baris = AbsensiModel::where('user_id', $uid)->whereDate('tanggal', $d->toDateString())->first();
             if ($baris && $baris->masuk_at && $baris->masuk_sah !== 'ditolak') {
                 if ($t->lt($j['selesai']->copy()->addHours($batasPulang))) {
-                    $selesai = ['aksi' => 'selesai', 'tanggal' => $d->copy()->startOfDay(), 'jadwal' => $j, 'absen' => $baris, 'berikut' => null];
+                    $selesai = ['aksi' => 'selesai', 'tanggal' => $d->copy()->startOfDay(), 'jadwal' => $j, 'absen' => $baris, 'berikut' => null,
+                        'ulang' => $baris->pulang_sah === 'menunggu' ? 'pulang' : null];
                 }
                 continue;
             }
             if ($t->gte($j['mulai']->copy()->subMinutes($buka)) && $t->lt($j['selesai'])) {
-                return ['aksi' => 'masuk', 'tanggal' => $d->copy()->startOfDay(), 'jadwal' => $j, 'absen' => $baris, 'berikut' => null];
+                return ['aksi' => 'masuk', 'tanggal' => $d->copy()->startOfDay(), 'jadwal' => $j, 'absen' => $baris, 'berikut' => null, 'ulang' => null];
             }
             if ($t->lt($j['mulai']) && ! $berikut) {
                 $berikut = $j + ['buka' => $j['mulai']->copy()->subMinutes($buka)];
@@ -252,7 +258,7 @@ class Absensi
         }
 
         return $selesai ? array_merge($selesai, ['berikut' => $berikut])
-            : ['aksi' => 'tunggu', 'tanggal' => null, 'jadwal' => null, 'absen' => null, 'berikut' => $berikut];
+            : ['aksi' => 'tunggu', 'tanggal' => null, 'jadwal' => null, 'absen' => null, 'berikut' => $berikut, 'ulang' => null];
     }
 
     private static function jadwalDariBaris(AbsensiModel $a): array
@@ -336,7 +342,7 @@ class Absensi
     {
         $t ??= now();
         $k = self::keadaan($uid, $t);
-        if ($k['aksi'] !== $jenis) {
+        if ($k['aksi'] !== $jenis && ($k['ulang'] ?? null) !== $jenis) {
             throw new InvalidArgumentException(match ($k['aksi']) {
                 'pulang' => 'Anda sudah absen masuk. Sekarang waktunya absen pulang.',
                 'masuk' => 'Anda belum absen masuk.',
@@ -403,13 +409,16 @@ class Absensi
             $jenis . '_catatan_putus' => null,
         ] + $wajah;
         $j = $k['jadwal'];
+        $fotoLama = null;
         try {
-            $baris = DB::transaction(function () use ($uid, $jenis, $k, $j, $t, $divisi, $isi) {
+            $baris = DB::transaction(function () use ($uid, $jenis, $k, $j, $t, $divisi, $isi, &$fotoLama) {
                 $baris = AbsensiModel::where('user_id', $uid)->whereDate('tanggal', $k['tanggal']->toDateString())->lockForUpdate()->first();
                 if ($jenis === 'masuk') {
-                    if ($baris && $baris->masuk_at && $baris->masuk_sah !== 'ditolak') {
+                    // ditolak, atau menunggu persetujuan lalu diulang staf: percobaan baru menggantikan yang lama
+                    if ($baris && $baris->masuk_at && ! in_array($baris->masuk_sah, ['ditolak', 'menunggu'], true)) {
                         throw new InvalidArgumentException('Anda sudah absen masuk.');
                     }
+                    $fotoLama = $baris?->masuk_foto;
                     $izin = IzinAbsen::berlaku($uid, $k['tanggal']);
                     [$status, $telat, $awal] = self::statusMasuk($t, $j['mulai'], $j['selesai'], $izin?->jenis);
                     if (IzinAbsen::siap()) {
@@ -419,9 +428,10 @@ class Absensi
                         'jadwal_mulai' => $j['mulai'], 'jadwal_selesai' => $j['selesai'], 'jadwal_label' => mb_substr($j['label'], 0, 100),
                         'status' => $status, 'menit_telat' => $telat, 'menit_awal' => $awal];
                 } else {
-                    if (! $baris || $baris->pulang_at) {
+                    if (! $baris || ($baris->pulang_at && ! in_array($baris->pulang_sah, ['ditolak', 'menunggu'], true))) {
                         throw new InvalidArgumentException('Anda sudah absen pulang.');
                     }
+                    $fotoLama = $baris->pulang_foto;
                     $sisa = $baris->jadwal_selesai ? $baris->jadwal_selesai->getTimestamp() - $t->getTimestamp() : 0;
                     $isi['menit_pulang_cepat'] = $sisa > 0 ? intdiv($sisa, 60) : 0;
                 }
@@ -438,6 +448,9 @@ class Absensi
             throw $e;
         }
 
+        if ($fotoLama && $fotoLama !== $path) {
+            rescue(fn () => Storage::disk('local')->delete($fotoLama), null, false); // selfie percobaan sebelumnya
+        }
         if ($alasan) {
             self::kabariMenunggu($baris, $jenis);
         }
