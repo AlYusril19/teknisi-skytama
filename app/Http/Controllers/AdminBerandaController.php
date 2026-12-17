@@ -6,6 +6,7 @@ use ApiResponse;
 use App\Models\LaporanKerja;
 use App\Models\Pembayaran;
 use App\Models\UserApi;
+use App\Services\DashboardAnalitik;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -15,168 +16,61 @@ class AdminBerandaController extends Controller
     private $routePrefix = 'admin';
     private $layout = 'layouts.app_sneat_admin';
     /**
-     * Display a listing of the resource.
+     * Dashboard admin (Des 2026): kartu ringkasan + chart per izin, data dimuat lewat data().
+     * Parameter lama ?bulan=&tahun=&report= tetap berlaku (periode 27–26 seperti dulu).
      */
     public function index(Request $request)
     {
-        $userName = session('user_name');
-        $userRole = session('user_role');
-        $now = Carbon::now();
-
-        // Jika ada filter bulan dan tahun dari request, gunakan itu
-        $bulanDipilih = $request->input('bulan', $now->month); // Default bulan sekarang
-        $tahunDipilih = $request->input('tahun', $now->year); // Default tahun sekarang
-
-        // Tentukan tanggal awal dan akhir periode
-        $tanggalAwal = Carbon::createFromDate($tahunDipilih, $bulanDipilih, 27)->subMonth()->startOfDay();
-        $tanggalAkhir = Carbon::createFromDate($tahunDipilih, $bulanDipilih, 26)->endOfDay();
-
-        // Tentukan tanggal awal dan akhir periode bulan sebelumnya
-        $tanggalAwalBulanLalu = $tanggalAwal->copy()->subMonth();
-        $tanggalAkhirBulanLalu = $tanggalAkhir->copy()->subMonth();
-
-        // Get laporan pending
-        $laporanPending = LaporanKerja::where('status', 'pending')->count();
-
-        $jenisReport = $request->input('report', 'semua');
-
-        // Filter jenis report
-        $jenisReport = $request->input('report', 'semua');
-
-        // Laporan periode sekarang
-        $queryLaporanSekarang = LaporanKerja::with(\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'])
-            ->whereBetween('tanggal_kegiatan', [$tanggalAwal, $tanggalAkhir])
-            ->where('status', 'selesai');
-
-        // Laporan periode sebelumnya
-        $queryLaporanKemarin = LaporanKerja::with(\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'])
-            ->whereBetween('tanggal_kegiatan', [$tanggalAwalBulanLalu, $tanggalAkhirBulanLalu])
-            ->where('status', 'selesai');
-
-        // Filter berdasarkan jenis kegiatan
-        // 'mitra:perbaikan' dst. = laporan mitra menurut jenis pekerjaan mitra (kolom baru, nullable)
-        if (str_starts_with((string) $jenisReport, 'mitra:') && \App\Models\LaporanKerja::adaKolomJenisMitra()) {
-            $jenisMitra = substr($jenisReport, 6);
-            foreach ([$queryLaporanSekarang, $queryLaporanKemarin] as $q) {
-                $q->where('jenis_kegiatan', 'mitra');
-                $jenisMitra === 'kosong' ? $q->whereNull('jenis_pekerjaan_mitra') : $q->where('jenis_pekerjaan_mitra', $jenisMitra);
-            }
-        } elseif ($jenisReport !== 'semua') {
-            $queryLaporanSekarang->where('jenis_kegiatan', $jenisReport);
-            $queryLaporanKemarin->where('jenis_kegiatan', $jenisReport);
-        }
-
-        // Eksekusi query setelah semua filter diterapkan
-        $laporanSekarang = $queryLaporanSekarang->get();
-        $laporanKemarin = $queryLaporanKemarin->get();
-
-        // Jumlah laporan
-        $jumlahLaporanSekarang = $laporanSekarang->count();
-        $jumlahLaporanKemarin = $laporanKemarin->count();
-
-        // Perbandingan
-        $bandingLaporan = $jumlahLaporanKemarin > 0
-            ? round(
-                (($jumlahLaporanSekarang - $jumlahLaporanKemarin) / $jumlahLaporanKemarin) * 100,
-                2
-            )
-            : ($jumlahLaporanSekarang > 0 ? 100 : 0);
-            
-        // Tambahkan data user ke laporan
-        $laporanKerjaSekarang = $this->tambahDataUser($laporanSekarang);
-        $laporanKerjaKemarin = $this->tambahDataUser($laporanKemarin);
-
-        // Hitung total jam kerja per user
-        $jamKerjaPerUser = $this->hitungJamKerja($laporanKerjaSekarang);
-        $jamKerjaPerUserKemarin = $this->hitungJamKerja($laporanKerjaKemarin);
-
-        // Hitung perbandingan jam kerja per user
-        $bandingJamKerjaPerUser = $jamKerjaPerUser->map(function ($data, $userId) use ($jamKerjaPerUserKemarin) {
-            $jamSekarang = round($data['total_jam'], 1);
-            $jamKemarin = $jamKerjaPerUserKemarin->get($userId)['total_jam'] ?? 0;
-            $persentase = $jamKemarin > 0 ? round((($jamSekarang - $jamKemarin) / $jamKemarin) * 100, 2) : 0;
-
-            return [
-                'user_id' => $data['user_id'],
-                'name' => $data['name'],
-                'total_jam' => formatDuration($jamSekarang),
-                'perbandingan' => $persentase,
-            ];
-        });
-
-        // informasi pembayaran pending pelanggan
-        $pembayaran = Pembayaran::where('status', 'pending')->count();
+        $masukan = $this->masukanPeriode($request);
+        $periode = DashboardAnalitik::periode($masukan);
+        $bagian = DashboardAnalitik::bagianUntukRole();
 
         return view('admin.dashboard', [
-            'userName' => $userName,
-            'userRole' => $userRole,
-            'laporanPending' => $laporanPending,
-            'laporanSekarang' => $jumlahLaporanSekarang,
-            'bandingLaporan' => $bandingLaporan,
-            'bandingJamKerjaPerUser' => $bandingJamKerjaPerUser,
-            'pembayaran' => $pembayaran,
-            'jenisReport' => $jenisReport
+            'userName' => session('user_name'),
+            'userRole' => session('user_role'),
+            'periode' => $periode,
+            'masukan' => $masukan,
+            'bagian' => $bagian,
+            'jenisReport' => $masukan['report'],
+            'awal' => DashboardAnalitik::data($periode, $bagian, $masukan['report']),
         ]);
     }
 
-    private function tambahDataUser($laporanKerja)
+    /** JSON data dashboard untuk filter periode tanpa muat ulang halaman (izin dashboard). */
+    public function data(Request $request)
     {
-        return $laporanKerja->map(function ($laporan) {
-            $laporan->user = UserApi::getUserById($laporan->user_id);
-            return $laporan;
-        });
-    }
+        $masukan = $this->masukanPeriode($request);
+        $periode = DashboardAnalitik::periode($masukan);
 
-    private function hitungJamKerja($laporanKerja): mixed
-    {
-        $jamKerja = [];
-
-        foreach ($laporanKerja as $laporan) {
-            // Hitung durasi jam kerja
-            $jamMulai = Carbon::parse($laporan->jam_mulai);
-            $jamSelesai = Carbon::parse($laporan->jam_selesai);
-            if ($jamSelesai->lessThan($jamMulai)) {
-                $jamSelesai->addDay();
-            }
-            $durasiLaporan = $jamMulai->diffInSeconds($jamSelesai);
-            $adaJamKhusus = false;
-            try {
-                $adaJamKhusus = \App\Services\KehadiranLaporan::adaJamKhusus($laporan);
-            } catch (\Throwable $e) {
-                $adaJamKhusus = false;
-            }
-
-            // Ambil semua user yang terlibat: user_id utama + semua teknisi_id
-            $userIds = [$laporan->user_id];
-            if (!empty($laporan->teknisi)) {
-                foreach ($laporan->teknisi as $teknisi) {
-                    $userIds[] = $teknisi->teknisi_id;
-                }
-            }
-
-            // Hitung jam kerja per user
-            foreach ($userIds as $userId) {
-                if (!isset($jamKerja[$userId])) {
-                    $user = UserApi::getUserById($userId);
-                    $jamKerja[$userId] = [
-                        'user_id' => $userId,
-                        'name' => $user['name'] ?? 'Unknown User',
-                        'total_jam' => 0,
-                    ];
-                }
-                // jam per orang bila ada (tim susulan / pulang lebih awal); selain itu jam laporan seperti dulu
-                $durasi = $durasiLaporan;
-                if ($adaJamKhusus) {
-                    [$m, $sel] = \App\Services\KehadiranLaporan::jamUntuk($laporan, $userId);
-                    $durasi = $sel->getTimestamp() - $m->getTimestamp();
-                }
-                $jamKerja[$userId]['total_jam'] += $durasi;
-            }
+        $data = DashboardAnalitik::data(
+            $periode,
+            DashboardAnalitik::bagianUntukRole(),
+            $masukan['report'],
+            $request->boolean('segar')
+        );
+        if ($request->boolean('kartu')) { // halaman dashboard: kartu ringkasan sudah jadi HTML
+            $data['kartu_html'] = view('admin.partials.dashboard_kartu', ['ringkasan' => $data['ringkasan']])->render();
         }
 
-        return collect($jamKerja);
+        return response()->json($data);
     }
 
+    private function masukanPeriode(Request $request): array
+    {
+        $data = $request->validate([
+            'periode' => 'nullable|string|in:' . implode(',', array_keys(DashboardAnalitik::PERIODE)),
+            'dari' => 'nullable|date',
+            'sampai' => 'nullable|date',
+            'bulan' => 'nullable|integer|min:1|max:12',
+            'tahun' => 'nullable|integer|min:2000|max:2100',
+            'report' => 'nullable|string|max:40',
+        ]);
+        // dulu cukup ?bulan=&tahun= untuk periode 27–26
+        $data['periode'] = $data['periode'] ?? 'siklus';
+        $data['report'] = $data['report'] ?? 'semua';
+
+        return $data;
+    }
 
     /**
      * Show the form for creating a new resource.

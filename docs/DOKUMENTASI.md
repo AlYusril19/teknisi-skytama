@@ -239,7 +239,8 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | Grup URL | Izin | Controller |
 |---|---|---|
 | `/beranda-kerja` (C6) | (semua role admin; kartu disaring per izin) | `BerandaKerjaController` → `AntreanKerja` |
-| `/admin` (dashboard keuangan, tidak berubah) | dashboard | `AdminBerandaController` (akun/profil: `admin.create`) |
+| `/admin` (Dashboard grafik, Des 2026) | dashboard | `AdminBerandaController@index` → `Services/DashboardAnalitik` (akun/profil: `admin.create`) |
+| `/dashboard-data` (JSON chart, nama rute `dashboard.data`) | dashboard | `AdminBerandaController@data`; tiap bagian chart disaring izin lagi (lihat §5a) |
 | `/laporan-admin` index/show | laporan.lihat | `LaporanKerjaAdminController` |
 | `/laporan-admin` create (antrean) / update (approve) | laporan.approve | idem |
 | `/laporan-admin/{laporan}/pratinjau` | laporan.opsi_tagihan | idem `pratinjau` (hitung tagihan live) |
@@ -270,18 +271,32 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 
 ## 5. Peta menu sidebar admin
 
-File: `resources/views/layouts/app_sneat_admin.blade.php`. Menu dan **judul grup** hanya muncul bila user punya izinnya (judul grup tampil bila minimal satu anak tampil). Badge & helper dihitung di blok `@php` paling atas, dibungkus `try/catch`.
+File: `resources/views/layouts/app_sneat_admin.blade.php`. Menu dan **judul grup** hanya muncul bila user punya izinnya (judul grup tampil bila minimal satu anak tampil). Badge & helper dihitung di blok `@php` paling atas, dibungkus `try/catch`. Urutan dalam grup = yang paling sering dipakai di atas (Des 2026).
 
 | Grup | Menu (izin) |
 |---|---|
-| — | Beranda Kerja (semua role admin, C6) · Dashboard (dashboard) |
-| **Operasional** | Work Order (work_order) · Tiket Pelanggan (tiket) · Gangguan Jaringan + badge jumlah belum ditindak (tiket) · Laporan Kerja → Daftar Kegiatan (laporan.approve) / Riwayat Laporan (laporan.lihat) · Pelanggan Billing (pelanggan.lihat) |
-| **Keuangan** | Penagihan (penagihan) · Pembayaran (pembayaran) · Reimburse (reimburse) · Aduan Mitra + badge (penagihan) |
-| **SDM & Kinerja** | Gaji → Gaji Staff / Item Gaji (gaji) · KPI → Nilai KPI Bulanan / Skema KPI / Pengaturan KPI (gaji) · Jadwal & Jam Kerja → Jadwal Kerja / Shift Kerja (shift) / Hari Libur (hari_libur) |
-| **Pengaturan** | Tarif & Tagihan → Biaya Customer (biaya) / Pengaturan Tagihan (pengaturan_tagihan) · Kendaraan · Jenis Pekerjaan · Role & Akses (superadmin) · Audit Log (audit.lihat) |
-| **Akun Saya** | KPI Saya (hanya bila `SkemaKpi::dinilai`) · Jadwal Saya (hanya bila `JadwalKerja::punyaJadwal`) · Profil Akun |
+| — (utama) | Beranda Kerja (semua role admin, C6) · Dashboard (dashboard) · Pesan |
+| **Operasional** | Laporan Kerja + badge menunggu approval → Menunggu Approval (laporan.approve) / Riwayat Laporan (laporan.lihat) · Work Order + Booking Mitra (work_order) · Tiket Pelanggan · Gangguan Jaringan + badge (tiket) · Pelanggan Billing (pelanggan.lihat) |
+| **Keuangan** | Penagihan (penagihan) · Pembayaran (pembayaran) · Aduan Mitra + badge (penagihan) · Reimburse → Pengajuan / Pencairan (reimburse) · Mitra Tidak Terdaftar (penagihan) · Rekening Bank (rekening_bank) |
+| **SDM & Kinerja** | Absensi + badge (absen.setujui/absen.kelola, modul siap) · Jadwal & Jam Kerja → Jadwal Kerja / Shift Kerja (shift) / Hari Libur (hari_libur) · KPI → Nilai KPI Bulanan / Catatan Disiplin + badge / Skema KPI / Pengaturan KPI (gaji) · Gaji → Gaji Staff / Item Gaji (gaji) |
+| **Divisi Magang** | tidak berubah (lihat RANCANGAN magang) |
+| **Master Data** | Tarif & Tagihan → Biaya Customer (biaya) / Pengaturan Tagihan (pengaturan_tagihan) · Jenis Pekerjaan · Kendaraan |
+| **Sistem** | Role & Akses, Integrasi Finance (superadmin) · Audit Log (audit.lihat) · Status Server (sistem.status) |
+| **Akun Saya** | KPI Saya (hanya bila `SkemaKpi::dinilai`) · Absen Saya · Jadwal Saya (hanya bila `JadwalKerja::punyaJadwal`) · Profil Akun |
 
-Menambah menu: letakkan di grup yang sesuai fungsinya, bungkus `@if(HakAkses::punya('izin'))`, dan tambahkan kondisinya ke variabel penentu judul grup di blok `@php`.
+- Kotak **Cari menu** (`layouts/partials/menu_cari.blade.php`) menyaring menu di browser saja (Enter = buka hasil pertama, Esc = kosongkan); tidak mengubah izin karena menu tanpa izin memang tidak ada di HTML. Menu aktif digulir ke layar saat halaman dibuka.
+- Sidebar teknisi (`app_sneat.blade.php`): Beranda · Pesan · **Pekerjaan** (Tugas, Laporan Kerja + badge ditolak, Reimburse BBM) · **Kinerja & Jadwal** (Absen Saya, Jadwal Saya, KPI Saya; hanya bila tabel WO ada, seperti dulu) · **Akun Saya**. Sidebar mitra (`app_sneat_mitra.blade.php`): Beranda · **Kegiatan** (Monitoring Kegiatan, Booking Order Jasa) · **Keuangan** (Tagihan & Pembayaran, Aduan Kejanggalan) · **Akun Saya**. Gaya judul grup bersama: `layouts/partials/menu_gaya.blade.php`.
+- Tes: `tests/Feature/SidebarMenuTest.php`.
+
+Menambah menu: letakkan di grup yang sesuai fungsinya, bungkus `@if(HakAkses::punya('izin'))`, dan tambahkan kondisinya ke variabel penentu judul grup di blok `@php` (`$lihatOperasional`, `$lihatKeuangan`, `$lihatSdm`, `$lihatMaster`, `$lihatSistem`).
+
+### 5a. Dashboard admin (`/admin`, Des 2026)
+
+- **Periode:** Periode 27–26 (bawaan, sama dengan dashboard lama; `?bulan=&tahun=` lama tetap berlaku), Minggu ini, Bulan ini, 3 bulan terakhir, Tahun ini, Rentang tanggal (maks. 400 hari). Pembanding = periode sebelumnya sepanjang yang sudah berjalan (mis. 1–16 Des vs 1–16 Nov). Filter `report` (jenis laporan, termasuk `mitra:<jenis>`) tetap ada.
+- **Bagian & izin** (`DashboardAnalitik::BAGIAN`): laporan & kinerja teknisi (dashboard) · status work order (work_order) · gangguan (tiket) · tagihan dibayar vs belum + sisa piutang (penagihan) · pembayaran masuk (pembayaran) · reimburse (reimburse) · kehadiran (absen.setujui/absen.kelola, hanya bila absensi **aktif**).
+- **Data:** hanya DB lokal; nama teknisi dari mirror `users` (tidak memanggil Gudang). Cache 2 menit per periode+bagian+role (`dashboard:v1:*`), tombol *Muat ulang* = `?segar=1`. Tiap bagian `try/catch` + `Log::info`.
+- **Klik chart** → halaman detail: laporan (`/laporan-admin?dari=&sampai=&jenis=&teknisi=` — parameter baru, tanpa parameter = perilaku lama), WO per status, gangguan, penagihan, pembayaran, reimburse per status, absensi.
+- Tes: `tests/Feature/DashboardAdminTest.php`.
 
 ---
 

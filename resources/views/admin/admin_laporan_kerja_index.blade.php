@@ -11,6 +11,10 @@
             <form action="{{ route('laporan-admin.index') }}" method="GET">
                 <div class="input-group">
                     <input type="hidden" name="search" class="form-control" placeholder="jenis / kegiatan" value="{{ request('search') }}">
+                    {{-- filter dari dashboard ikut terbawa saat pilihan lain diubah --}}
+                    @foreach (['dari', 'sampai', 'jenis', 'teknisi'] as $kunci)
+                        @if (request()->filled($kunci))<input type="hidden" name="{{ $kunci }}" value="{{ request($kunci) }}">@endif
+                    @endforeach
                     {{-- <button type="submit" class="btn btn-primary me-2"><i class="bx bx-search"></i></button> --}}
                     <select name="filter" class="form-select me-2" onchange="this.form.submit()">
                         <option value="">Semua Laporan</option>
@@ -36,6 +40,20 @@
                 </div>
             </form>
         </div>
+        @if (request()->filled('dari') || request()->filled('sampai') || request()->filled('jenis') || request()->filled('teknisi'))
+            <div class="alert alert-primary alert-tetap mx-4 mb-0 py-2 d-flex flex-wrap align-items-center gap-2" data-filter-dashboard>
+                <i class="bx bx-filter-alt"></i>
+                <span>
+                    Filter dari dashboard:
+                    @if (request()->filled('dari') || request()->filled('sampai'))
+                        tanggal <strong>{{ request('dari', '…') }}</strong> s/d <strong>{{ request('sampai', '…') }}</strong>
+                    @endif
+                    @if (request()->filled('jenis')) · jenis <strong>{{ ucfirst(request('jenis')) }}</strong>@endif
+                    @if (request()->filled('teknisi')) · teknisi <strong>{{ \App\Models\User::whereKey(request('teknisi'))->value('name') ?? ('#' . request('teknisi')) }}</strong>@endif
+                </span>
+                <a href="{{ route('laporan-admin.index', request()->except(['dari', 'sampai', 'jenis', 'teknisi', 'page'])) }}" class="btn btn-sm btn-outline-primary ms-auto">Hapus filter</a>
+            </div>
+        @endif
         <div class="table-responsive">
             <table class="table">
                 <caption class="ms-4">

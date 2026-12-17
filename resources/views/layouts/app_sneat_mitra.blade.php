@@ -141,52 +141,36 @@
           </div>
 
           <div class="menu-inner-shadow"></div>
+          @include('layouts.partials.menu_gaya')
 
           <ul class="menu-inner py-1">
-            <!-- Dashboard -->
-            <li class="menu-item {{ \Route::is('mitra.index') ? 'active open' : '' }}">
+            {{-- Urutan: Beranda → Kegiatan → Keuangan → Akun --}}
+            <li class="menu-item {{ \Route::is('mitra.index') ? 'active' : '' }}">
               <a href="{{ route('mitra.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-home-circle"></i>
-                <div data-i18n="Analytics">Dashboard</div>
+                <div>Beranda</div>
               </a>
             </li>
 
-            <!-- Layouts -->
-            <li class="menu-item {{ \Route::is('laporan-mitra.*') ? 'active open' : '' }}">
-              <a href="javascript:void(0);" class="menu-link menu-toggle">
-                <i class="menu-icon tf-icons bx bx-layout"></i>
-                <div data-i18n="Layouts">Kegiatan</div>
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-wrench me-1"></i>Kegiatan</span></li>
+            <li class="menu-item {{ \Route::is('laporan-mitra.*') ? 'active' : '' }}">
+              <a href="{{ route('laporan-mitra.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-notepad"></i>
+                <div>Monitoring Kegiatan</div>
               </a>
-
-              <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('laporan-mitra.index') ? 'active' : '' }}">
-                  <a href="{{ route('laporan-mitra.index') }}" class="menu-link">
-                    <div data-i18n="Without menu">Monitoring &amp; Daftar Kegiatan</div>
-                  </a>
-                </li>
-              </ul>
-            </li>
-
-            <li class="menu-header small text-uppercase">
-              <span class="menu-header-text">Transaction</span>
-            </li>
-            <li class="menu-item {{ \Route::is('penagihan-mitra.*', 'pembayaran-mitra.*', 'coming-soon.*', 'show-barang') ? 'active open' : '' }}">
-              <a href="javascript:void(0);" class="menu-link menu-toggle">
-                <i class="menu-icon tf-icons bx bx-dock-top"></i>
-                <div data-i18n="Account Settings">Transaksi</div>
-              </a>
-              <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('penagihan-mitra.*', 'pembayaran-mitra.*', 'coming-soon.*', 'show-barang') ? 'active' : '' }}">
-                  <a href="{{ route('penagihan-mitra.index') }}" class="menu-link">
-                    <div data-i18n="Account">Daftar Tagihan</div>
-                  </a>
-                </li>
-              </ul>
             </li>
             <li class="menu-item {{ \Route::is('booking-mitra.*') ? 'active' : '' }}">
               <a href="{{ route('booking-mitra.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-calendar-plus"></i>
                 <div>Booking Order Jasa</div>
+              </a>
+            </li>
+
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-wallet me-1"></i>Keuangan</span></li>
+            <li class="menu-item {{ \Route::is('penagihan-mitra.*', 'pembayaran-mitra.*', 'coming-soon.*', 'show-barang') ? 'active' : '' }}">
+              <a href="{{ route('penagihan-mitra.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-receipt"></i>
+                <div>Tagihan &amp; Pembayaran</div>
               </a>
             </li>
             <li class="menu-item {{ \Route::is('aduan-mitra.*') ? 'active' : '' }}">
@@ -196,21 +180,12 @@
               </a>
             </li>
 
-            <li class="menu-header small text-uppercase">
-              <span class="menu-header-text">Pages</span>
-            </li>
-            <li class="menu-item {{ \Route::is('mitra.create') ? 'active open' : '' }}">
-              <a href="javascript:void(0);" class="menu-link menu-toggle">
-                <i class="menu-icon tf-icons bx bx-dock-top"></i>
-                <div data-i18n="Account Settings">Account Settings</div>
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-user-circle me-1"></i>Akun Saya</span></li>
+            <li class="menu-item {{ \Route::is('mitra.create') ? 'active' : '' }}">
+              <a href="{{ route('mitra.create') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-user"></i>
+                <div>Profil Akun</div>
               </a>
-              <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('mitra.create') ? 'active' : '' }}">
-                  <a href="{{ route('mitra.create') }}" class="menu-link">
-                    <div data-i18n="Account">Account</div>
-                  </a>
-                </li>
-              </ul>
             </li>
           </ul>
         </aside>

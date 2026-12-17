@@ -146,13 +146,37 @@
           </div>
 
           <div class="menu-inner-shadow"></div>
+          @include('layouts.partials.menu_gaya')
 
           <ul class="menu-inner py-1">
-            <!-- Dashboard -->
-            <li class="menu-item {{ \Route::is('teknisi.index') ? 'active open' : '' }}">
+            {{-- Urutan: Beranda → Pekerjaan (harian) → Kinerja & Jadwal → Akun. Kondisi & badge sama seperti sebelumnya. --}}
+            @php
+              // tugas saya yang berjalan + WO yang belum diambil siapa pun; aman jika tabel work order belum dimigrasi
+              try {
+                $jumlahTugas = \App\Models\WorkOrder::untukTeknisi(session('user_id'))->whereIn('status', ['ditugaskan', 'dikerjakan', 'tertunda'])->count();
+                $jumlahTersedia = \App\Models\WorkOrder::where('status', 'baru')->whereDoesntHave('penugasan')->count();
+              } catch (\Throwable $e) {
+                $jumlahTugas = null;
+                $jumlahTersedia = 0;
+              }
+              try {
+                $reimburseDitolak = \App\Models\Reimburse::where('user_id', (string) session('user_id'))->where('status', 'ditolak')->count();
+              } catch (\Throwable $e) {
+                $reimburseDitolak = 0;
+              }
+              try { $laporanDitolak = \App\Models\LaporanKerja::where('user_id', session('user_id'))->where('status', 'reject')->count(); } catch (\Throwable $e) { $laporanDitolak = 0; }
+              $absenSaya = false;
+              $jadwalSaya = false;
+              if ($jumlahTugas !== null) {
+                try { $absenSaya = \App\Services\Absensi::aktif() && \App\Services\Absensi::wajib((int) session('user_id')); } catch (\Throwable $e) { $absenSaya = false; }
+                $jadwalSaya = \App\Services\JadwalKerja::punyaJadwal((int) session('user_id'));
+              }
+            @endphp
+
+            <li class="menu-item {{ \Route::is('teknisi.index') ? 'active' : '' }}">
               <a href="{{ route('teknisi.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-home-circle"></i>
-                <div data-i18n="Analytics">Dashboard</div>
+                <div>Beranda</div>
               </a>
             </li>
             @if (\App\Services\PesanPribadi::bolehPakai())
@@ -165,16 +189,8 @@
             </li>
             @endif
 
-            @php
-              // tugas saya yang berjalan + WO yang belum diambil siapa pun; aman jika tabel work order belum dimigrasi
-              try {
-                $jumlahTugas = \App\Models\WorkOrder::untukTeknisi(session('user_id'))->whereIn('status', ['ditugaskan', 'dikerjakan', 'tertunda'])->count();
-                $jumlahTersedia = \App\Models\WorkOrder::where('status', 'baru')->whereDoesntHave('penugasan')->count();
-              } catch (\Throwable $e) {
-                $jumlahTugas = null;
-                $jumlahTersedia = 0;
-              }
-            @endphp
+            {{-- ============ PEKERJAAN ============ --}}
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-wrench me-1"></i>Pekerjaan</span></li>
             @if ($jumlahTugas !== null)
             <li class="menu-item {{ \Route::is('tugas.*') ? 'active' : '' }}">
               <a href="{{ route('tugas.index') }}" class="menu-link">
@@ -188,13 +204,44 @@
                 @endif
               </a>
             </li>
-            <li class="menu-item {{ \Route::is('kpi-saya.*') ? 'active' : '' }}">
-              <a href="{{ route('kpi-saya.index') }}" class="menu-link">
-                <i class="menu-icon tf-icons bx bx-trophy"></i>
-                <div>KPI Saya</div>
+            @endif
+            <li class="menu-item {{ \Route::is('laporan.*') || \Route::is('laporan-gabung.*') || \Route::is('laporan-all.*') ? 'active open' : '' }}">
+              <a href="javascript:void(0);" class="menu-link menu-toggle">
+                <i class="menu-icon tf-icons bx bx-notepad"></i>
+                <div>Laporan Kerja</div>
+                @if ($laporanDitolak > 0)<span class="badge rounded-pill bg-danger ms-auto me-3" title="ditolak, perlu diperbaiki">{{ $laporanDitolak }}</span>@endif
+              </a>
+              <ul class="menu-sub">
+                <li class="menu-item {{ \Route::is('laporan.index') || \Route::is('laporan.create') || \Route::is('laporan.edit') ? 'active' : '' }}">
+                  <a href="{{ route('laporan.index') }}" class="menu-link">
+                    <div>Laporan Kegiatan</div>
+                  </a>
+                </li>
+                <li class="menu-item {{ \Route::is('laporan-gabung.*') ? 'active' : '' }}">
+                  <a href="{{ route('laporan-gabung.index') }}" class="menu-link">
+                    <div>Gabung Laporan Tim</div>
+                  </a>
+                </li>
+                <li class="menu-item {{ \Route::is('laporan-all.index') ? 'active' : '' }}">
+                  <a href="{{ route('laporan-all.index') }}" class="menu-link">
+                    <div>Riwayat Laporan</div>
+                  </a>
+                </li>
+              </ul>
+            </li>
+            <li class="menu-item {{ \Route::is('reimburse-saya.*') ? 'active' : '' }}">
+              <a href="{{ route('reimburse-saya.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-gas-pump"></i>
+                <div>Reimburse BBM</div>
+                @if ($reimburseDitolak > 0)
+                  <span class="badge rounded-pill bg-danger ms-auto" title="ditolak, perlu diperbaiki">{{ $reimburseDitolak }}</span>
+                @endif
               </a>
             </li>
-            @php try { $absenSaya = \App\Services\Absensi::aktif() && \App\Services\Absensi::wajib((int) session('user_id')); } catch (\Throwable $e) { $absenSaya = false; } @endphp
+
+            {{-- ============ KINERJA & JADWAL ============ --}}
+            @if ($jumlahTugas !== null)
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-trophy me-1"></i>Kinerja &amp; Jadwal</span></li>
             @if ($absenSaya)
             <li class="menu-item {{ \Route::is('absen-saya.*') ? 'active' : '' }}">
               <a href="{{ route('absen-saya.index') }}" class="menu-link">
@@ -203,7 +250,7 @@
               </a>
             </li>
             @endif
-            @if (\App\Services\JadwalKerja::punyaJadwal((int) session('user_id')))
+            @if ($jadwalSaya)
             <li class="menu-item {{ \Route::is('jadwal-saya.*') ? 'active' : '' }}">
               <a href="{{ route('jadwal-saya.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-calendar"></i>
@@ -211,70 +258,21 @@
               </a>
             </li>
             @endif
+            <li class="menu-item {{ \Route::is('kpi-saya.*') ? 'active' : '' }}">
+              <a href="{{ route('kpi-saya.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-bar-chart-alt-2"></i>
+                <div>KPI Saya</div>
+              </a>
+            </li>
             @endif
 
-            <li class="menu-item {{ \Route::is('reimburse-saya.*') ? 'active' : '' }}">
-              <a href="{{ route('reimburse-saya.index') }}" class="menu-link">
-                <i class="menu-icon tf-icons bx bx-gas-pump"></i>
-                <div>Reimburse BBM</div>
-                @php
-                  try {
-                    $reimburseDitolak = \App\Models\Reimburse::where('user_id', (string) session('user_id'))->where('status', 'ditolak')->count();
-                  } catch (\Throwable $e) {
-                    $reimburseDitolak = 0;
-                  }
-                @endphp
-                @if ($reimburseDitolak > 0)
-                  <span class="badge rounded-pill bg-danger ms-auto" title="ditolak, perlu diperbaiki">{{ $reimburseDitolak }}</span>
-                @endif
+            {{-- ============ AKUN ============ --}}
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-user-circle me-1"></i>Akun Saya</span></li>
+            <li class="menu-item {{ \Route::is('teknisi.create') ? 'active' : '' }}">
+              <a href="{{ route('teknisi.create') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-user"></i>
+                <div>Profil Akun</div>
               </a>
-            </li>
-
-            <!-- Layouts -->
-            <li class="menu-item {{ \Route::is('laporan.*') ? 'active open' : '' }}">
-              <a href="javascript:void(0);" class="menu-link menu-toggle">
-                <i class="menu-icon tf-icons bx bx-layout"></i>
-                <div data-i18n="Layouts">Laporan</div>
-              </a>
-
-              <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('laporan.index') || \Route::is('laporan.create') ? 'active' : '' }}">
-                  <a href="{{ route('laporan.index') }}" class="menu-link">
-                    <div data-i18n="Without menu">Laporan Kegiatan</div>
-                  </a>
-                </li>
-              </ul>
-              <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('laporan-gabung.*') ? 'active' : '' }}">
-                  <a href="{{ route('laporan-gabung.index') }}" class="menu-link">
-                    <div data-i18n="Without menu">Gabung Laporan Tim</div>
-                  </a>
-                </li>
-              </ul>
-              <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('laporan-all.index') ? 'active' : '' }}">
-                  <a href="{{ route('laporan-all.index') }}" class="menu-link">
-                    <div data-i18n="Without menu">History</div>
-                  </a>
-                </li>
-              </ul>
-            </li>
-
-            <li class="menu-header small text-uppercase">
-              <span class="menu-header-text">Pages</span>
-            </li>
-            <li class="menu-item {{ \Route::is('teknisi.create') ? 'active open' : '' }}">
-              <a href="javascript:void(0);" class="menu-link menu-toggle">
-                <i class="menu-icon tf-icons bx bx-dock-top"></i>
-                <div data-i18n="Account Settings">Account Settings</div>
-              </a>
-              <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('teknisi.create') ? 'active' : '' }}">
-                  <a href="{{ route('teknisi.create') }}" class="menu-link">
-                    <div data-i18n="Account">Account</div>
-                  </a>
-                </li>
-              </ul>
             </li>
           </ul>
         </aside>

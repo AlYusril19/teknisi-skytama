@@ -148,16 +148,20 @@
 
           <div class="menu-inner-shadow"></div>
 
+          @include('layouts.partials.menu_cari')
+
           <ul class="menu-inner py-1">
             {{-- menu tampil sesuai hak akses role (menu Role & Akses), lihat App\Services\HakAkses.
-                 Urutan per fungsi: Operasional → Keuangan → SDM & Kinerja → Pengaturan → Akun Saya.
+                 Urutan per fungsi, yang paling sering dipakai di atas:
+                 Utama → Operasional → Keuangan → SDM & Kinerja → Divisi Magang → Master Data → Sistem → Akun Saya.
                  Judul kelompok hanya tampil bila ada menu di dalamnya. --}}
             @php
               $lihatOperasional = punyaIzin('work_order', 'tiket', 'laporan.approve', 'laporan.lihat', 'pelanggan.lihat');
               $lihatKeuangan = punyaIzin('penagihan', 'pembayaran', 'reimburse', 'rekening_bank');
               $lihatSdm = punyaIzin('gaji', 'shift', 'hari_libur', 'absen.setujui', 'absen.kelola');
               $superadmin = session('user_role') === 'superadmin';
-              $lihatPengaturan = punyaIzin('biaya', 'kendaraan', 'jenis_pekerjaan', 'pengaturan_tagihan', 'audit.lihat', 'sistem.status') || $superadmin;
+              $lihatMaster = punyaIzin('biaya', 'kendaraan', 'jenis_pekerjaan', 'pengaturan_tagihan');
+              $lihatSistem = punyaIzin('audit.lihat', 'sistem.status') || $superadmin;
               $gangguanBelum = null;
               if (punyaIzin('tiket')) {
                   try { $gangguanBelum = \App\Models\GangguanJaringan::where('status', 'down')->whereNull('tindakan')->where(fn ($w) => $w->whereNull('jadwal_at')->orWhere('jadwal_at', '<=', now()))->count(); } catch (\Throwable $e) { $gangguanBelum = null; }
@@ -166,6 +170,11 @@
               if (punyaIzin('penagihan')) {
                   try { $aduanTerbuka = \App\Models\AduanMitra::whereIn('status', ['baru', 'diproses'])->count(); } catch (\Throwable $e) { $aduanTerbuka = null; }
               }
+              // laporan menunggu approval (badge menu Laporan Kerja)
+              $laporanPending = 0;
+              if (punyaIzin('laporan.approve')) {
+                  try { $laporanPending = \App\Models\LaporanKerja::where('status', 'pending')->count(); } catch (\Throwable $e) { $laporanPending = 0; }
+              }
               try { $kpiSaya = \App\Services\Kpi\SkemaKpi::dinilai(session('user_id')); } catch (\Throwable $e) { $kpiSaya = false; }
               try { $jadwalSaya = \App\Services\JadwalKerja::punyaJadwal((int) session('user_id')); } catch (\Throwable $e) { $jadwalSaya = false; }
               // absensi: menu staf hanya saat saklar aktif; menu admin tetap tampil agar area & saklar bisa disiapkan
@@ -173,13 +182,22 @@
               try { $absenSaya = $absenAktif && \App\Services\Absensi::wajib((int) session('user_id')); } catch (\Throwable $e) { $absenSaya = false; }
             @endphp
 
-            {{-- C6: Beranda Kerja untuk semua role admin; Dashboard (ringkasan keuangan) tetap untuk izin dashboard --}}
+            {{-- ============ UTAMA ============ --}}
+            {{-- C6: Beranda Kerja untuk semua role admin; Dashboard (grafik & ringkasan) untuk izin dashboard --}}
             <li class="menu-item {{ \Route::is('beranda-kerja') ? 'active' : '' }}">
-              <a href="{{ route('beranda-kerja') }}" class="menu-link">
+              <a href="{{ route('beranda-kerja') }}" class="menu-link" title="Daftar pekerjaan yang perlu ditangani">
                 <i class="menu-icon tf-icons bx bx-list-check"></i>
                 <div>Beranda Kerja</div>
               </a>
             </li>
+            @if (punyaIzin('dashboard'))
+            <li class="menu-item {{ \Route::is('admin.index') ? 'active' : '' }}">
+              <a href="{{ route('admin.index') }}" class="menu-link" title="Grafik & ringkasan kinerja">
+                <i class="menu-icon tf-icons bx bx-line-chart"></i>
+                <div>Dashboard</div>
+              </a>
+            </li>
+            @endif
             @if (\App\Services\PesanPribadi::bolehPakai())
             <li class="menu-item {{ \Route::is('pesan.*') ? 'active' : '' }}">
               <a href="{{ route('pesan.index') }}" class="menu-link">
@@ -189,18 +207,36 @@
               </a>
             </li>
             @endif
-            @if (punyaIzin('dashboard'))
-            <li class="menu-item {{ \Route::is('admin.index') ? 'active' : '' }}">
-              <a href="{{ route('admin.index') }}" class="menu-link">
-                <i class="menu-icon tf-icons bx bx-home-circle"></i>
-                <div>Dashboard</div>
-              </a>
-            </li>
-            @endif
 
             {{-- ============ OPERASIONAL: pekerjaan harian lapangan & pelanggan ============ --}}
             @if ($lihatOperasional)
-            <li class="menu-header small text-uppercase"><span class="menu-header-text">Operasional</span></li>
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-wrench me-1"></i>Operasional</span></li>
+            @if (punyaIzin('laporan.approve', 'laporan.lihat'))
+            <li class="menu-item {{ \Route::is('laporan-admin.*') || \Route::is('tagihan-laporan.*') ? 'active open' : '' }}">
+              <a href="javascript:void(0);" class="menu-link menu-toggle">
+                <i class="menu-icon tf-icons bx bx-notepad"></i>
+                <div>Laporan Kerja</div>
+                @if ($laporanPending > 0)<span class="badge rounded-pill bg-warning ms-auto me-3" title="menunggu approval">{{ $laporanPending }}</span>@endif
+              </a>
+              <ul class="menu-sub">
+                @if (punyaIzin('laporan.approve'))
+                <li class="menu-item {{ \Route::is('laporan-admin.create') ? 'active' : '' }}">
+                  <a href="{{ route('laporan-admin.create') }}" class="menu-link">
+                    <div>Menunggu Approval</div>
+                    @if ($laporanPending > 0)<span class="badge rounded-pill bg-warning ms-auto">{{ $laporanPending }}</span>@endif
+                  </a>
+                </li>
+                @endif
+                @if (punyaIzin('laporan.lihat'))
+                <li class="menu-item {{ \Route::is('laporan-admin.index') || \Route::is('laporan-admin.show') || \Route::is('tagihan-laporan.*') ? 'active' : '' }}">
+                  <a href="{{ route('laporan-admin.index') }}" class="menu-link">
+                    <div>Riwayat Laporan</div>
+                  </a>
+                </li>
+                @endif
+              </ul>
+            </li>
+            @endif
             @if (punyaIzin('work_order'))
             <li class="menu-item {{ \Route::is('work-order.*') ? 'active' : '' }}">
               <a href="{{ route('work-order.index') }}" class="menu-link">
@@ -238,30 +274,6 @@
             </li>
             @endif
             @endif
-            @if (punyaIzin('laporan.approve', 'laporan.lihat'))
-            <li class="menu-item {{ \Route::is('laporan-admin.*') || \Route::is('tagihan-laporan.*') ? 'active open' : '' }}">
-              <a href="javascript:void(0);" class="menu-link menu-toggle">
-                <i class="menu-icon tf-icons bx bx-notepad"></i>
-                <div>Laporan Kerja</div>
-              </a>
-              <ul class="menu-sub">
-                @if (punyaIzin('laporan.approve'))
-                <li class="menu-item {{ \Route::is('laporan-admin.create') ? 'active' : '' }}">
-                  <a href="{{ route('laporan-admin.create') }}" class="menu-link">
-                    <div>Daftar Kegiatan</div>
-                  </a>
-                </li>
-                @endif
-                @if (punyaIzin('laporan.lihat'))
-                <li class="menu-item {{ \Route::is('laporan-admin.index') || \Route::is('tagihan-laporan.*') ? 'active' : '' }}">
-                  <a href="{{ route('laporan-admin.index') }}" class="menu-link">
-                    <div>Riwayat Laporan</div>
-                  </a>
-                </li>
-                @endif
-              </ul>
-            </li>
-            @endif
             @if (punyaIzin('pelanggan.lihat'))
             <li class="menu-item {{ \Route::is('pelanggan-billing.*') ? 'active' : '' }}">
               <a href="{{ route('pelanggan-billing.index') }}" class="menu-link">
@@ -274,7 +286,7 @@
 
             {{-- ============ KEUANGAN: tagihan mitra, pembayaran, reimburse ============ --}}
             @if ($lihatKeuangan)
-            <li class="menu-header small text-uppercase"><span class="menu-header-text">Keuangan</span></li>
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-wallet me-1"></i>Keuangan</span></li>
             @if (punyaIzin('penagihan'))
             <li class="menu-item {{ \Route::is('penagihan-admin.*') ? 'active' : '' }}">
               <a href="{{ route('penagihan-admin.index') }}" class="menu-link">
@@ -282,42 +294,12 @@
                 <div>Penagihan</div>
               </a>
             </li>
-            @if (\App\Models\LaporanKerja::adaKolomMitraLuar())
-            <li class="menu-item {{ \Route::is('mitra-luar.*') ? 'active' : '' }}">
-              <a href="{{ route('mitra-luar.index') }}" class="menu-link">
-                <i class="menu-icon tf-icons bx bx-user-pin"></i>
-                <div>Mitra Tidak Terdaftar</div>
-              </a>
-            </li>
-            @endif
             @endif
             @if (punyaIzin('pembayaran'))
             <li class="menu-item {{ \Route::is('pembayaran-admin.*') ? 'active' : '' }}">
               <a href="{{ route('pembayaran-admin.index') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-wallet"></i>
                 <div>Pembayaran</div>
-              </a>
-            </li>
-            @endif
-            @if (punyaIzin('rekening_bank'))
-            <li class="menu-item {{ \Route::is('rekening-bank.*') ? 'active' : '' }}">
-              <a href="{{ route('rekening-bank.index') }}" class="menu-link">
-                <i class="menu-icon tf-icons bx bx-credit-card-front"></i>
-                <div>Rekening Bank</div>
-              </a>
-            </li>
-            @endif
-            @if (punyaIzin('reimburse'))
-            <li class="menu-item {{ \Route::is('reimburse-admin.*') ? 'active' : '' }}">
-              <a href="{{ route('reimburse-admin.index') }}" class="menu-link">
-                <i class="menu-icon tf-icons bx bx-gas-pump"></i>
-                <div>Reimburse</div>
-              </a>
-            </li>
-            <li class="menu-item {{ \Route::is('pencairan-reimburse.*') ? 'active' : '' }}">
-              <a href="{{ route('pencairan-reimburse.index') }}" class="menu-link">
-                <i class="menu-icon tf-icons bx bx-money-withdraw"></i>
-                <div>Pencairan Reimburse</div>
               </a>
             </li>
             @endif
@@ -330,46 +312,50 @@
               </a>
             </li>
             @endif
-            @endif
-
-            {{-- ============ SDM & KINERJA: gaji, KPI, jadwal kerja ============ --}}
-            @if ($lihatSdm)
-            <li class="menu-header small text-uppercase"><span class="menu-header-text">SDM &amp; Kinerja</span></li>
-            @if (punyaIzin('gaji'))
-            <li class="menu-item {{ \Route::is('gaji-default.*') || \Route::is('gaji-staff.*') || \Route::is('item-gaji.*') ? 'active open' : '' }}">
+            @if (punyaIzin('reimburse'))
+            <li class="menu-item {{ \Route::is('reimburse-admin.*') || \Route::is('pencairan-reimburse.*') ? 'active open' : '' }}">
               <a href="javascript:void(0);" class="menu-link menu-toggle">
-                <i class="menu-icon tf-icons bx bx-money"></i>
-                <div>Gaji</div>
+                <i class="menu-icon tf-icons bx bx-gas-pump"></i>
+                <div>Reimburse</div>
               </a>
               <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('gaji-default.*') || \Route::is('gaji-staff.*') ? 'active' : '' }}">
-                  <a href="{{ route('gaji-default.index') }}" class="menu-link"><div>Gaji Staff</div></a>
+                <li class="menu-item {{ \Route::is('reimburse-admin.*') ? 'active' : '' }}">
+                  <a href="{{ route('reimburse-admin.index') }}" class="menu-link"><div>Pengajuan Reimburse</div></a>
                 </li>
-                <li class="menu-item {{ \Route::is('item-gaji.*') ? 'active' : '' }}">
-                  <a href="{{ route('item-gaji.index') }}" class="menu-link"><div>Item Gaji</div></a>
+                <li class="menu-item {{ \Route::is('pencairan-reimburse.*') ? 'active' : '' }}">
+                  <a href="{{ route('pencairan-reimburse.index') }}" class="menu-link"><div>Pencairan Reimburse</div></a>
                 </li>
               </ul>
             </li>
-            <li class="menu-item {{ \Route::is('kpi.*') || \Route::is('kpi-skema.*') ? 'active open' : '' }}">
-              <a href="javascript:void(0);" class="menu-link menu-toggle">
-                <i class="menu-icon tf-icons bx bx-bar-chart-alt-2"></i>
-                <div>KPI</div>
+            @endif
+            @if (punyaIzin('penagihan') && \App\Models\LaporanKerja::adaKolomMitraLuar())
+            <li class="menu-item {{ \Route::is('mitra-luar.*') ? 'active' : '' }}">
+              <a href="{{ route('mitra-luar.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-user-x"></i>
+                <div>Mitra Tidak Terdaftar</div>
               </a>
-              <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('kpi.*') && ! \Route::is('kpi.pengaturan*') && ! \Route::is('kpi.catatan*') ? 'active' : '' }}">
-                  <a href="{{ route('kpi.index') }}" class="menu-link"><div>Nilai KPI Bulanan</div></a>
-                </li>
-                <li class="menu-item {{ \Route::is('kpi-skema.*') ? 'active' : '' }}">
-                  <a href="{{ route('kpi-skema.index') }}" class="menu-link"><div>Skema KPI</div></a>
-                </li>
-                <li class="menu-item {{ \Route::is('kpi.pengaturan*') ? 'active' : '' }}">
-                  <a href="{{ route('kpi.pengaturan') }}" class="menu-link"><div>Pengaturan KPI</div></a>
-                </li>
-                @php $jmlAjuan = \App\Services\DisiplinWorkOrder::siap() ? \App\Models\WorkOrderCatatan::where('status', 'diajukan')->whereNotIn('user_id', \App\Services\DivisiMagang::siap() ? \App\Services\DivisiMagang::anggota() : [])->count() : 0; @endphp
-                <li class="menu-item {{ \Route::is('kpi.catatan*') ? 'active' : '' }}">
-                  <a href="{{ route('kpi.catatan') }}" class="menu-link"><div>Catatan disiplin</div>@if ($jmlAjuan)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlAjuan }}</span>@endif</a>
-                </li>
-              </ul>
+            </li>
+            @endif
+            @if (punyaIzin('rekening_bank'))
+            <li class="menu-item {{ \Route::is('rekening-bank.*') ? 'active' : '' }}">
+              <a href="{{ route('rekening-bank.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-credit-card-front"></i>
+                <div>Rekening Bank</div>
+              </a>
+            </li>
+            @endif
+            @endif
+
+            {{-- ============ SDM & KINERJA: absensi, jadwal kerja, KPI, gaji ============ --}}
+            @if ($lihatSdm)
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-group me-1"></i>SDM &amp; Kinerja</span></li>
+            @if ($absenSiap && punyaIzin('absen.setujui', 'absen.kelola'))
+            @php try { $jmlAbsenTunggu = punyaIzin('absen.setujui') ? \App\Models\Absensi::where(fn ($q) => $q->where('masuk_sah', 'menunggu')->orWhere('pulang_sah', 'menunggu'))->where('divisi', '!=', 'magang')->count() : 0; } catch (\Throwable $e) { $jmlAbsenTunggu = 0; } @endphp
+            @php try { $jmlAbsenTunggu += punyaIzin('absen.setujui') && \App\Services\AbsenWajah::siap() ? \App\Models\AbsenWajah::where('status', 'menunggu')->where('divisi', '!=', 'magang')->count() : 0; } catch (\Throwable $e) { } @endphp
+            @php try { if (punyaIzin('absen.setujui') && \App\Services\CatatanAbsen::siap()) { $jmlAbsenTunggu += \App\Models\AbsenIzin::where('status', 'menunggu')->where('divisi', '!=', 'magang')->count() + \App\Models\AbsenCatatan::where('status', 'diajukan')->where('divisi', '!=', 'magang')->count(); } } catch (\Throwable $e) { } @endphp
+            <li class="menu-item {{ \Route::is('absensi.*') ? 'active' : '' }}">
+              <a href="{{ route('absensi.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-fingerprint"></i><div>Absensi</div>
+                @if ($jmlAbsenTunggu)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlAbsenTunggu }}</span>@endif</a>
             </li>
             @endif
             @if (punyaIzin('shift', 'hari_libur'))
@@ -395,13 +381,42 @@
               </ul>
             </li>
             @endif
-            @if ($absenSiap && punyaIzin('absen.setujui', 'absen.kelola'))
-            @php try { $jmlAbsenTunggu = punyaIzin('absen.setujui') ? \App\Models\Absensi::where(fn ($q) => $q->where('masuk_sah', 'menunggu')->orWhere('pulang_sah', 'menunggu'))->where('divisi', '!=', 'magang')->count() : 0; } catch (\Throwable $e) { $jmlAbsenTunggu = 0; } @endphp
-            @php try { $jmlAbsenTunggu += punyaIzin('absen.setujui') && \App\Services\AbsenWajah::siap() ? \App\Models\AbsenWajah::where('status', 'menunggu')->where('divisi', '!=', 'magang')->count() : 0; } catch (\Throwable $e) { } @endphp
-            @php try { if (punyaIzin('absen.setujui') && \App\Services\CatatanAbsen::siap()) { $jmlAbsenTunggu += \App\Models\AbsenIzin::where('status', 'menunggu')->where('divisi', '!=', 'magang')->count() + \App\Models\AbsenCatatan::where('status', 'diajukan')->where('divisi', '!=', 'magang')->count(); } } catch (\Throwable $e) { } @endphp
-            <li class="menu-item {{ \Route::is('absensi.*') ? 'active' : '' }}">
-              <a href="{{ route('absensi.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-fingerprint"></i><div>Absensi</div>
-                @if ($jmlAbsenTunggu)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlAbsenTunggu }}</span>@endif</a>
+            @if (punyaIzin('gaji'))
+            @php $jmlAjuan = \App\Services\DisiplinWorkOrder::siap() ? \App\Models\WorkOrderCatatan::where('status', 'diajukan')->whereNotIn('user_id', \App\Services\DivisiMagang::siap() ? \App\Services\DivisiMagang::anggota() : [])->count() : 0; @endphp
+            <li class="menu-item {{ \Route::is('kpi.*') || \Route::is('kpi-skema.*') ? 'active open' : '' }}">
+              <a href="javascript:void(0);" class="menu-link menu-toggle">
+                <i class="menu-icon tf-icons bx bx-bar-chart-alt-2"></i>
+                <div>KPI</div>
+                @if ($jmlAjuan)<span class="badge badge-dot bg-warning ms-auto me-3" title="ada catatan disiplin diajukan"></span>@endif
+              </a>
+              <ul class="menu-sub">
+                <li class="menu-item {{ \Route::is('kpi.*') && ! \Route::is('kpi.pengaturan*') && ! \Route::is('kpi.catatan*') ? 'active' : '' }}">
+                  <a href="{{ route('kpi.index') }}" class="menu-link"><div>Nilai KPI Bulanan</div></a>
+                </li>
+                <li class="menu-item {{ \Route::is('kpi.catatan*') ? 'active' : '' }}">
+                  <a href="{{ route('kpi.catatan') }}" class="menu-link"><div>Catatan Disiplin</div>@if ($jmlAjuan)<span class="badge rounded-pill bg-warning ms-auto">{{ $jmlAjuan }}</span>@endif</a>
+                </li>
+                <li class="menu-item {{ \Route::is('kpi-skema.*') ? 'active' : '' }}">
+                  <a href="{{ route('kpi-skema.index') }}" class="menu-link"><div>Skema KPI</div></a>
+                </li>
+                <li class="menu-item {{ \Route::is('kpi.pengaturan*') ? 'active' : '' }}">
+                  <a href="{{ route('kpi.pengaturan') }}" class="menu-link"><div>Pengaturan KPI</div></a>
+                </li>
+              </ul>
+            </li>
+            <li class="menu-item {{ \Route::is('gaji-default.*') || \Route::is('gaji-staff.*') || \Route::is('item-gaji.*') ? 'active open' : '' }}">
+              <a href="javascript:void(0);" class="menu-link menu-toggle">
+                <i class="menu-icon tf-icons bx bx-money"></i>
+                <div>Gaji</div>
+              </a>
+              <ul class="menu-sub">
+                <li class="menu-item {{ \Route::is('gaji-default.*') || \Route::is('gaji-staff.*') ? 'active' : '' }}">
+                  <a href="{{ route('gaji-default.index') }}" class="menu-link"><div>Gaji Staff</div></a>
+                </li>
+                <li class="menu-item {{ \Route::is('item-gaji.*') ? 'active' : '' }}">
+                  <a href="{{ route('item-gaji.index') }}" class="menu-link"><div>Item Gaji</div></a>
+                </li>
+              </ul>
             </li>
             @endif
             @endif
@@ -427,7 +442,7 @@
             @endphp
             @php $pantauAbsenMagang = ($absenSiap ?? false) && \App\Services\DivisiMagang::siap() && punyaIzin('absen.pantau_magang') && ! \App\Services\DivisiMagang::adalahAnggota(session('user_id')); @endphp
             @if ($lihatMagang || $setujuiMagang || $userMagang || $pantauAbsenMagang)
-            <li class="menu-header small text-uppercase"><span class="menu-header-text">Divisi Magang</span></li>
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-id-card me-1"></i>Divisi Magang</span></li>
             @if ($lihatMagang)
             <li class="menu-item {{ \Route::is('divisi-magang.index') ? 'active' : '' }}">
               <a href="{{ route('divisi-magang.index') }}" class="menu-link"><i class="menu-icon tf-icons bx bx-group"></i><div>Ringkasan Magang</div></a>
@@ -467,9 +482,9 @@
             @endif
             @endif
 
-            {{-- ============ PENGATURAN: data master & sistem ============ --}}
-            @if ($lihatPengaturan)
-            <li class="menu-header small text-uppercase"><span class="menu-header-text">Pengaturan</span></li>
+            {{-- ============ MASTER DATA: tarif, jenis pekerjaan, kendaraan ============ --}}
+            @if ($lihatMaster)
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-data me-1"></i>Master Data</span></li>
             @if (punyaIzin('biaya', 'pengaturan_tagihan'))
             <li class="menu-item {{ \Route::is('biaya-admin.*') || \Route::is('pengaturan-tagihan.*') ? 'active open' : '' }}">
               <a href="javascript:void(0);" class="menu-link menu-toggle">
@@ -490,14 +505,6 @@
               </ul>
             </li>
             @endif
-            @if (punyaIzin('kendaraan'))
-            <li class="menu-item {{ \Route::is('kendaraan.*') ? 'active' : '' }}">
-              <a href="{{ route('kendaraan.index') }}" class="menu-link">
-                <i class="menu-icon tf-icons bx bx-car"></i>
-                <div>Kendaraan</div>
-              </a>
-            </li>
-            @endif
             @if (punyaIzin('jenis_pekerjaan'))
             <li class="menu-item {{ \Route::is('jenis-pekerjaan.*') ? 'active' : '' }}">
               <a href="{{ route('jenis-pekerjaan.index') }}" class="menu-link">
@@ -506,6 +513,19 @@
               </a>
             </li>
             @endif
+            @if (punyaIzin('kendaraan'))
+            <li class="menu-item {{ \Route::is('kendaraan.*') ? 'active' : '' }}">
+              <a href="{{ route('kendaraan.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-car"></i>
+                <div>Kendaraan</div>
+              </a>
+            </li>
+            @endif
+            @endif
+
+            {{-- ============ SISTEM: akses, integrasi, log, server ============ --}}
+            @if ($lihatSistem)
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-cog me-1"></i>Sistem</span></li>
             @if ($superadmin)
             <li class="menu-item {{ \Route::is('peran.*') ? 'active' : '' }}">
               <a href="{{ route('peran.index') }}" class="menu-link">
@@ -539,7 +559,7 @@
             @endif
 
             {{-- ============ AKUN SAYA ============ --}}
-            <li class="menu-header small text-uppercase"><span class="menu-header-text">Akun Saya</span></li>
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-user-circle me-1"></i>Akun Saya</span></li>
             @if ($kpiSaya)
             <li class="menu-item {{ \Route::is('kpi-saya-admin.*') ? 'active' : '' }}">
               <a href="{{ route('kpi-saya-admin.index') }}" class="menu-link">

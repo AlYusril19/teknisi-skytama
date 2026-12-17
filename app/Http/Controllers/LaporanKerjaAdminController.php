@@ -75,6 +75,16 @@ class LaporanKerjaAdminController extends Controller
             });
         }
 
+        // rentang tanggal & jenis kegiatan (dari klik chart dashboard); tanpa parameter = perilaku lama
+        foreach (['dari' => '>=', 'sampai' => '<='] as $kunci => $op) {
+            if ($request->filled($kunci) && strtotime((string) $request->input($kunci)) !== false) {
+                $laporanQuery->whereDate('tanggal_kegiatan', $op, date('Y-m-d', strtotime((string) $request->input($kunci))));
+            }
+        }
+        if ($request->filled('jenis')) {
+            $laporanQuery->where('jenis_kegiatan', (string) $request->input('jenis'));
+        }
+
         // Cek apakah teknisi dipilih
         if ($request->teknisi) {
             $laporanQuery->where(function($query) use ($request) {

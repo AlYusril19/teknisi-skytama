@@ -127,6 +127,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     // C6: Beranda Kerja, semua role admin (kartu disaring per izin di AntreanKerja)
     Route::get('/beranda-kerja', [\App\Http\Controllers\BerandaKerjaController::class, 'index'])->name('beranda-kerja');
     Route::get('/admin', [AdminBerandaController::class, 'index'])->name('admin.index')->middleware('izin:dashboard');
+    Route::get('/dashboard-data', [AdminBerandaController::class, 'data'])->name('dashboard.data')->middleware('izin:dashboard'); // chart dashboard (JSON)
     Route::resource('/admin', AdminBerandaController::class)->except(['index']); // pengaturan akun: semua role admin
 
     // urutan penting: rute "create" harus terdaftar sebelum "show" ({laporan_admin})
