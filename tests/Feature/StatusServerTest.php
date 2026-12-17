@@ -43,9 +43,19 @@ class StatusServerTest extends TestCase
 
     public function test_panduan_scheduler_dan_skrip_pemasang(): void
     {
+        config(['cache.default' => 'file']);
+        Cache::forget(KondisiServer::KUNCI_DETAK);
         $this->masuk(1, 'superadmin', 'Super')->get(route('status-server.index'))->assertOk()
-            ->assertSee('data-panduan-cron', false)->assertSee('Panduan scheduler otomatis')
+            ->assertSee('data-panduan-cron', false)->assertSee('Scheduler belum berjalan')
+            ->assertSee('modalPanduanServer', false)->assertSee('Letak direktori')->assertSee(public_path())
             ->assertSee('artisan schedule:run');
+
+        // sudah berjalan normal: arahan di halaman hilang, panduan tetap ada di popup
+        Cache::forever(KondisiServer::KUNCI_DETAK, time() - 60);
+        $this->masuk(1, 'superadmin', 'Super')->get(route('status-server.index'))->assertOk()
+            ->assertDontSee('data-panduan-cron', false)->assertSee('Scheduler berjalan normal')
+            ->assertSee('modalPanduanServer', false);
+        Cache::forget(KondisiServer::KUNCI_DETAK);
 
         $skrip = $this->masuk(1, 'superadmin', 'Super')->get(route('status-server.skrip-cron'))->assertOk();
         $this->assertStringContainsString('attachment; filename="pasang-scheduler.sh"', $skrip->headers->get('Content-Disposition'));

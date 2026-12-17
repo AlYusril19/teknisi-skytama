@@ -18,7 +18,24 @@ class StatusServerController extends Controller
         return view('admin.status_server', [
             'hasil' => $hasil,
             'jumlah' => KondisiServer::ringkas($hasil),
-            'cron' => \App\Services\PanduanCron::untukServer(),
+            'scheduler' => KondisiServer::statusScheduler(),
+            'panduan' => self::panduan(),
+        ]);
+    }
+
+    /** Isi popup Panduan server; bagian khusus teknisi ada di sini. */
+    private static function panduan(): array
+    {
+        return \App\Services\PanduanServer::untukServer([
+            'tugas' => [
+                'Pemantau gangguan jaringan (fsm:pantau-jaringan, tiap 5 menit) dan pengingat jadwal (tiap 15 menit).',
+                'Absensi: jalankan otomatis tiap menit, catatan tiap jam, bersihkan data lama (02:45).',
+                'Bersihkan riwayat notifikasi (02:30) dan pengingat rekening finance (tanggal 25, 08:00).',
+                'Penanda scheduler hidup tiap menit (dibaca halaman ini).',
+            ],
+            'antrean' => config('queue.default') === 'sync'
+                ? 'Antrean sync: notifikasi dikirim langsung, tidak perlu worker/supervisor.'
+                : 'Antrean ' . config('queue.default') . ': jalankan worker php artisan queue:work lewat systemd/supervisor, atau set QUEUE_CONNECTION=sync.',
         ]);
     }
 

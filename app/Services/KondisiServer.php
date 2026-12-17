@@ -297,6 +297,21 @@ class KondisiServer
 
     // ----------------------------------------------- Cron, antrean, cache
 
+    /** @return array{0:bool,1:string} [jalan (detak ≤ 5 menit), keterangan] — arahan & popup Panduan server */
+    public static function statusScheduler(): array
+    {
+        if (in_array(config('cache.default'), ['array', 'null'], true)) {
+            return [false, 'tidak bisa dideteksi dengan CACHE_DRIVER=' . config('cache.default')];
+        }
+        $detak = Cache::get(self::KUNCI_DETAK);
+        if (! $detak) {
+            return [false, 'belum pernah berjalan'];
+        }
+        $menit = (int) floor((time() - (int) $detak) / 60);
+
+        return [$menit <= 5, 'terakhir ' . ($menit ? $menit . ' menit lalu' : 'kurang dari 1 menit lalu')];
+    }
+
     private static function layanan(): array
     {
         $b = [];
@@ -310,7 +325,7 @@ class KondisiServer
         }
 
         $detak = Cache::get(self::KUNCI_DETAK);
-        $perintah = PanduanCron::untukServer()['baris'] . ' (lihat Panduan scheduler otomatis di bawah)';
+        $perintah = PanduanCron::untukServer()['baris'] . ' (lihat tombol Panduan server)';
         if (in_array(config('cache.default'), ['array', 'null'], true)) {
             $b[] = self::baris('Cron (schedule:run)', self::INFO, 'tidak bisa dideteksi dengan CACHE_DRIVER=' . config('cache.default'), 'Pastikan crontab berisi: ' . $perintah);
         } elseif (! $detak) {

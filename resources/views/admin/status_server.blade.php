@@ -15,7 +15,10 @@
         <h4 class="fw-bold mb-1">Status Server</h4>
         <p class="text-muted mb-0">Apa yang kurang di server agar web berjalan normal. Diperiksa {{ now()->translatedFormat('d M Y H:i') }}.</p>
     </div>
-    <a href="{{ route('status-server.index', ['segarkan' => 1]) }}" class="btn btn-sm btn-outline-primary"><i class="bx bx-refresh me-1"></i> Periksa ulang</a>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modalPanduanServer"><i class="bx bx-book-open me-1"></i> Panduan server</button>
+        <a href="{{ route('status-server.index', ['segarkan' => 1]) }}" class="btn btn-sm btn-outline-primary"><i class="bx bx-refresh me-1"></i> Periksa ulang</a>
+    </div>
 </div>
 
 <div class="row g-3 mb-4">
@@ -68,38 +71,21 @@
     </div>
 @endforeach
 
-{{-- Panduan scheduler otomatis: perintah disusun dari server yang terdeteksi (App\Services\PanduanCron) --}}
-<div class="card mb-4" id="panduan-cron" data-panduan-cron>
-    <h5 class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <span><i class="bx bx-time-five me-1"></i> Panduan scheduler otomatis (schedule:run tiap menit)</span>
-        @if ($cron['linux'])
-            <a href="{{ route('status-server.skrip-cron') }}" class="btn btn-sm btn-primary"><i class="bx bx-download me-1"></i> Unduh pasang-scheduler.sh</a>
-        @endif
-    </h5>
-    <div class="card-body">
-        <p class="small mb-2">
-            Terdeteksi: <strong>{{ $cron['distro'] ?? $cron['os'] }}</strong>
-            @if ($cron['user']) · user web <code>{{ $cron['user'] }}</code>@endif
-            · PHP CLI <code>{{ $cron['php'] }}</code> · folder <code>{{ $cron['folder'] }}</code>
-        </p>
-        <p class="small text-muted">Scheduler menjalankan pemantau gangguan, pengingat jadwal & absensi, dan pembersihan data otomatis.
-            Cukup dipasang sekali; setelah 1–2 menit, baris "Cron (schedule:run)" di atas berubah jadi Normal.</p>
-
-        @if ($cron['linux'])
-            <h6 class="mt-3">Cara 1 — skrip otomatis (disarankan)</h6>
-            <p class="small mb-1">Unduh skrip di kanan atas, salin ke server, lalu jalankan sebagai root. Skrip memasang cron bila belum ada,
-                menambah baris crontab untuk user web (baris lama diganti, tidak dobel), lalu menguji sekali.</p>
-            <pre class="bg-lighter p-2 rounded small mb-3"><code>sudo bash pasang-scheduler.sh</code></pre>
-            <h6>Cara 2 — perintah manual</h6>
-        @endif
-        @foreach ($cron['perintah'] as $p)
-            <p class="small mb-1">{{ $loop->iteration }}. {{ $p['judul'] }}</p>
-            <pre class="bg-lighter p-2 rounded small mb-3" style="white-space: pre-wrap; word-break: break-all"><code>{{ $p['kode'] }}</code></pre>
-        @endforeach
-        @unless ($cron['windows'])
-            <p class="small text-muted mb-0">Jangan pasang crontab untuk root: file cache/log yang dibuat root membuat web (user {{ $cron['user'] ?? 'www-data' }}) gagal menulis.
-                Bila user web di server Anda berbeda, ganti <code>{{ $cron['user'] ?? 'www-data' }}</code> pada perintah di atas.</p>
-        @endunless
+{{-- Arahan scheduler hanya muncul selama scheduler belum berjalan normal; panduan lengkap ada di popup Panduan server --}}
+@unless ($scheduler[0])
+    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4" id="panduan-cron" data-panduan-cron>
+        <div><strong><i class="bx bx-time-five me-1"></i> Scheduler belum berjalan</strong> ({{ $scheduler[1] }}).
+            Pasang cron <code>schedule:run</code> tiap menit di server, cukup sekali.</div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ route('status-server.skrip-cron') }}" class="btn btn-sm btn-warning"><i class="bx bx-download me-1"></i> Unduh pasang-scheduler.sh</a>
+            <button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#modalPanduanServer" data-tab="scheduler">Cara pasang</button>
+        </div>
     </div>
-</div>
+@endunless
+
+@include('admin.partials.panduan-server', [
+    'schedulerJalan' => $scheduler[0],
+    'schedulerKet' => $scheduler[1],
+    'urlSkrip' => route('status-server.skrip-cron'),
+])
 @endsection

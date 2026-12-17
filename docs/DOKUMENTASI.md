@@ -831,6 +831,8 @@ Menu **Status Server** (izin `sistem.status`, kelompok Sensitif; superadmin/owne
 | Layanan latar | cache, cron (`detak-scheduler` > 5 menit = berhenti), antrean (sync / database: tugas tertahan > 10 menit = worker mati), `failed_jobs` |
 | Koneksi API | Gudang (`/api/user` dengan token sesi; 401 = token kedaluwarsa, bukan server mati; > 2 detik = lambat), Billing + kesegaran monitoring jaringan |
 
+**Panduan server (popup).** Tombol *Panduan server* di kanan atas membuka popup berisi ringkasan server (OS, web server, PHP web & CLI, php.ini, user web, folder, database tanpa password), letak direktori penting (.env, log, storage, php.ini, pool PHP-FPM, situs Nginx/Apache, crontab), perintah Debian/Ubuntu siap salin yang sudah terisi path server ini (paket PHP, izin folder, blok Nginx, deploy, cek layanan), dan tab Scheduler dengan unduhan `pasang-scheduler.sh` (`status-server.skrip-cron`). Arahan scheduler di halaman hanya muncul selama cron belum berjalan normal (`KondisiServer::statusScheduler()`); setelah normal, panduan tetap ada di popup. Isi disusun `App\Services\PanduanServer` + `PanduanCron` (sama dengan web gudang & billing); web tidak menjalankan perintah apa pun.
+
 ### 16.2 Checklist deploy (setiap rilis)
 
 1. Backup database production.
