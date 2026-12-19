@@ -105,6 +105,17 @@ class PengaturanKpi
         'kpi_absen_awal_maks' => '30',
         'kpi_absen_bonus_awal_maks' => '5',
         'kpi_absen_bonus_urgensi' => '3', // per kejadian urgensi, di luar batas bonus periode
+        // tutup otomatis WO & tiket terbengkalai (TutupOtomatis); saklar bawaan mati = perilaku lama
+        'kpi_tutup_otomatis_aktif' => '0',
+        'kpi_tutup_kerja_jam' => '12', // WO sedang dikerjakan (status tertunda tidak dihitung)
+        'kpi_tutup_tunda_jam' => '24', // WO tertunda, sejak ditunda (atau sejak jadwal baru bila lebih lambat)
+        'kpi_tutup_baru_jam' => '36', // WO belum diambil
+        'kpi_tutup_tiket_jam' => '36', // tiket terbuka tanpa WO
+        'kpi_tutup_ingat_jam' => '6,3,1', // peringatan sekian jam sebelum ditutup
+        'kpi_kurang_tutup_kerja' => '2', // teknisi
+        'kpi_kurang_tutup_tunda' => '2', // teknisi
+        'kpi_op_kurang_wo_terlantar' => '2', // admin pembuat WO
+        'kpi_op_kurang_tiket_terlantar' => '1', // admin pencatat tiket
     ];
 
     /** Kunci yang bukan angka biasa. */
@@ -132,6 +143,16 @@ class PengaturanKpi
         'kpi_batas_toleransi_persen' => ['required', 'integer', 'min:0', 'max:500'],
         'kpi_sekaligus_menit' => ['required', 'integer', 'min:0', 'max:240'],
         'kpi_gps_radius_m' => ['required', 'integer', 'min:0', 'max:50000'],
+        'kpi_tutup_otomatis_aktif' => ['sometimes', 'required', 'in:0,1'],
+        'kpi_tutup_kerja_jam' => ['sometimes', 'required', 'integer', 'min:0', 'max:720'],
+        'kpi_tutup_tunda_jam' => ['sometimes', 'required', 'integer', 'min:0', 'max:720'],
+        'kpi_tutup_baru_jam' => ['sometimes', 'required', 'integer', 'min:0', 'max:720'],
+        'kpi_tutup_tiket_jam' => ['sometimes', 'required', 'integer', 'min:0', 'max:720'],
+        'kpi_tutup_ingat_jam' => ['sometimes', 'nullable', 'regex:/^\s*\d{1,3}(\s*,\s*\d{1,3})*\s*$/'],
+        'kpi_kurang_tutup_kerja' => ['sometimes', 'required', 'numeric', 'min:0', 'max:100'],
+        'kpi_kurang_tutup_tunda' => ['sometimes', 'required', 'numeric', 'min:0', 'max:100'],
+        'kpi_op_kurang_wo_terlantar' => ['sometimes', 'required', 'numeric', 'min:0', 'max:100'],
+        'kpi_op_kurang_tiket_terlantar' => ['sometimes', 'required', 'numeric', 'min:0', 'max:100'],
     ];
 
     public const LABEL = [
@@ -197,6 +218,16 @@ class PengaturanKpi
         'kpi_absen_awal_maks' => 'Bonus awal: datang maksimal (menit sebelum shift)',
         'kpi_absen_bonus_awal_maks' => 'Bonus datang awal maksimal per periode',
         'kpi_absen_bonus_urgensi' => 'Bonus per urgensi (di luar batas bonus)',
+        'kpi_tutup_otomatis_aktif' => 'Tutup otomatis WO & tiket terbengkalai',
+        'kpi_tutup_kerja_jam' => 'WO sedang dikerjakan ditutup setelah (jam, 0 = mati)',
+        'kpi_tutup_tunda_jam' => 'WO tertunda ditutup setelah (jam sejak ditunda, 0 = mati)',
+        'kpi_tutup_baru_jam' => 'WO belum diambil dibatalkan setelah (jam, 0 = mati)',
+        'kpi_tutup_tiket_jam' => 'Tiket terbuka tanpa WO ditutup setelah (jam, 0 = mati)',
+        'kpi_tutup_ingat_jam' => 'Peringatan sebelum ditutup (jam, pisahkan koma)',
+        'kpi_kurang_tutup_kerja' => 'Pengurangan teknisi: WO dikerjakan ditutup otomatis',
+        'kpi_kurang_tutup_tunda' => 'Pengurangan teknisi: WO tertunda ditutup otomatis',
+        'kpi_op_kurang_wo_terlantar' => 'Pengurangan admin pembuat: WO belum diambil dibatalkan otomatis',
+        'kpi_op_kurang_tiket_terlantar' => 'Pengurangan admin pencatat: tiket ditutup otomatis',
     ];
 
     /** Daftar dipisah koma / baris baru → huruf kecil, tanpa duplikat. */

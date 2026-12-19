@@ -526,6 +526,27 @@ Urutan: (1) **URGEN** terdampak ≥ `ambang_urgen` (20) → Telegram ke teknisi 
 - **Jeda (admin berizin `work_order`):** kartu "Pengingat belum diambil" di halaman WO: lama (menit/jam, maks 72 jam) + alasan wajib → kolom `pengingat_jeda_sampai/_alasan/_oleh`, riwayat WO `jeda_pengingat`, audit `work_order.jeda_pengingat`. Setelah jeda habis, langsung diingatkan lagi bila masih belum diambil. "Hentikan jeda" membatalkan.
 - **DB:** kolom nullable baru di `work_order` (`pengingat_at`, `pengingat_jeda_*`), aditif.
 
+### 10.2b Tutup otomatis WO & tiket terbengkalai (`TutupOtomatis`, Des 2026)
+
+Tujuan: WO / tiket yang pelanggannya sebenarnya sudah normal tidak menumpuk di daftar, sehingga pelanggan yang benar-benar down tidak terabaikan.
+
+- **Saklar** `kpi_tutup_otomatis_aktif` di Pengaturan KPI → "Tutup otomatis WO & tiket terbengkalai", **bawaan mati**. Waktu dihitung paling awal sejak saklar dinyalakan (kunci `pengaturan.tutup_otomatis_mulai`; dihapus saat saklar dimatikan), jadi WO lama tidak langsung ditutup. Semua batas memakai jam dinding.
+
+| Keadaan | Batas (bawaan) | Dihitung dari | Hasil | KPI |
+|---|---|---|---|---|
+| WO `dikerjakan` | `kpi_tutup_kerja_jam` 12 | log terakhir masuk `dikerjakan` (lanjut setelah tunda = mulai ulang) | `selesai`, tiket tertaut selesai | teknisi utama: catatan disiplin `tutup_kerja` (`kpi_kurang_tutup_kerja` 2) |
+| WO `tertunda` | `kpi_tutup_tunda_jam` 24 | log terakhir masuk `tertunda`, atau `jadwal` baru bila lebih lambat | `selesai`, tiket tertaut selesai | teknisi utama: `tutup_tunda` (`kpi_kurang_tutup_tunda` 2) |
+| WO `baru` (belum diambil) | `kpi_tutup_baru_jam` 36 | `antre_at`/`created_at`, atau `jadwal` / `pengingat_jeda_sampai` bila lebih lambat | `dibatalkan`, tiket tertaut **ditutup** (tidak dibuka kembali) | admin pembuat (`dibuat_oleh`): `wo_terlantar` (`kpi_op_kurang_wo_terlantar` 2) |
+| Tiket `terbuka` tanpa WO | `kpi_tutup_tiket_jam` 36 | `created_at`, atau `batas_tutup_at` bila admin menjadwalkan ulang | `ditutup` | admin pencatat (`dibuat_oleh`): `tiket_terlantar` (`kpi_op_kurang_tiket_terlantar` 1) |
+
+- Status `ditugaskan` (sudah diambil, belum mulai) tidak ditutup; sudah ada disiplin `telat_mulai`. Batas 0 jam = aturan itu mati.
+- WO selesai karena tutup otomatis: kolom `tutup_otomatis` (kerja/tunda/baru) + `tutup_otomatis_at`, catatan teknisi "Ditutup otomatis …", log aksi `tutup_otomatis`, audit `work_order.tutup_otomatis`. **Tidak** dibuatkan draf laporan dan tidak kena catatan "laporan terlambat". Catatan teknisi bisa diajukan pengecualian seperti catatan disiplin lain.
+- Potongan admin masuk keluarga **kantor** (`HitungKpiOperator`), jadi hanya berlaku bila skema admin itu memuat komponen kantor. Rincian KPI menampilkan daftar "WO / tiket terbengkalai yang ditutup otomatis".
+- **Peringatan berkala** `kpi_tutup_ingat_jam` (bawaan `6,3,1` jam sebelum batas), sekali per ambang: lonceng + push web, dan Telegram bila dipicu dari web. Penerima: teknisi utama (WO dikerjakan/tertunda), admin pembuat (WO belum diambil), admin pencatat (tiket). Isi pesan menyebut batas, bahwa KPI berkurang, dan apa yang harus dilakukan.
+- **Menghindari:** teknisi menekan Selesai / Tunda / jadwal ulang; admin menugaskan teknisi, mengatur jadwal / jeda pengingat (WO belum diambil), membuat / menautkan WO, menutup tiket, atau **Jadwalkan ulang** batas tiket di detail tiket (`POST /tiket/{id}/jadwal-tutup`, maks 14 hari, alasan wajib, audit `tiket.jadwal_tutup`). Detail WO & tiket menampilkan batas tutup otomatisnya.
+- **Pemicu:** setelah respons web sekali per menit (`TolakAkunNonaktif`, token user untuk Telegram), cadangan scheduler `fsm:tutup-otomatis` tiap 5 menit.
+- **DB:** migrasi `2027_01_10_100000_add_tutup_otomatis_to_fsm_tables` (kolom nullable: `work_order.tutup_otomatis/_at`, `tiket.tutup_otomatis_at`, `tiket.batas_tutup_at/_alasan/_oleh`). Test: `tests/Feature/TutupOtomatisTest.php`.
+
 ### 10.3 Tiket pelanggan
 
 | | |
@@ -807,6 +828,7 @@ Web ini **sudah production**. Setiap push ke `master` harus aman untuk data dan 
 |---|---|---|
 | `fsm:pantau-jaringan` | tiap 5 menit, `withoutOverlapping(10)` | §11 |
 | `fsm:ingat-jadwal` | tiap 15 menit (kirim sekali per hari pada jamnya) | §13.3 |
+| `fsm:tutup-otomatis` | tiap 5 menit, cadangan bila tidak ada yang membuka web (tanpa Telegram) | §10.2b |
 | `bersihkan-notifikasi` (closure) | harian 02:30 | hapus riwayat pusat notifikasi > 90 hari |
 | `detak-scheduler` (closure) | tiap menit | menulis cache `sistem:detak-scheduler`; dibaca halaman Status Server untuk tahu cron masih jalan |
 

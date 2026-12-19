@@ -56,6 +56,10 @@ class TolakAkunNonaktif
         if ($tokenWo !== '' && \App\Services\DisiplinWorkOrder::perluCek()) {
             app()->terminating(fn () => \App\Services\DisiplinWorkOrder::jalankan($tokenWo));
         }
+        // tutup otomatis WO & tiket terbengkalai + peringatan sebelumnya (saklar kpi_tutup_otomatis_aktif; cadangan: scheduler)
+        if ($tokenWo !== '' && \App\Services\TutupOtomatis::perluCek()) {
+            app()->terminating(fn () => \App\Services\TutupOtomatis::jalankan($tokenWo));
+        }
 
         return $next($request);
     }

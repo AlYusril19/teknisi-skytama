@@ -24,6 +24,8 @@ class WorkOrderCatatan extends Model
         'sekaligus' => 'Status dibuat sekaligus (tidak real-time)',
         'lokasi' => 'Di luar lokasi / tanpa GPS',
         'laporan' => 'Laporan kerja terlambat dikirim',
+        'tutup_kerja' => 'WO ditutup otomatis: sedang dikerjakan terlalu lama',
+        'tutup_tunda' => 'WO ditutup otomatis: tertunda terlalu lama',
     ];
 
     /** Kunci pengaturan pengurangan KPI per jenis. */
@@ -34,6 +36,8 @@ class WorkOrderCatatan extends Model
         'sekaligus' => 'kpi_kurang_sekaligus',
         'lokasi' => 'kpi_kurang_lokasi',
         'laporan' => 'kpi_kurang_laporan',
+        'tutup_kerja' => 'kpi_kurang_tutup_kerja',
+        'tutup_tunda' => 'kpi_kurang_tutup_tunda',
     ];
 
     public const PENYEBAB = [

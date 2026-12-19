@@ -19,6 +19,8 @@
         'Garansi perbaikan (keluhan berulang)' => ['kpi_garansi_hari', 'kpi_kurang_garansi'],
         'Disiplin status WO & laporan' => ['kpi_batas_mulai_menit', 'kpi_batas_kerja_persen', 'kpi_batas_laporan_jam', 'kpi_batas_toleransi_persen', 'kpi_sekaligus_menit', 'kpi_gps_radius_m'],
         'Pengurangan disiplin (poin)' => ['kpi_kurang_telat_mulai', 'kpi_kurang_lama_kerja', 'kpi_kurang_sekaligus', 'kpi_kurang_lokasi', 'kpi_kurang_laporan'],
+        'Tutup otomatis WO & tiket terbengkalai' => ['kpi_tutup_otomatis_aktif', 'kpi_tutup_kerja_jam', 'kpi_tutup_tunda_jam', 'kpi_tutup_baru_jam', 'kpi_tutup_tiket_jam', 'kpi_tutup_ingat_jam',
+            'kpi_kurang_tutup_kerja', 'kpi_kurang_tutup_tunda', 'kpi_op_kurang_wo_terlantar', 'kpi_op_kurang_tiket_terlantar'],
         'Kehadiran / absensi (dinilai bila skema memuat Kehadiran / Ketepatan waktu)' => ['kpi_absen_toleransi_menit', 'kpi_absen_kurang_telat', 'kpi_absen_kurang_telat_menit',
             'kpi_absen_kurang_telat_ringan', 'kpi_absen_kurang_alpa', 'kpi_absen_kurang_lupa_pulang', 'kpi_absen_kurang_pulang_cepat',
             'kpi_absen_bonus_awal', 'kpi_absen_awal_min', 'kpi_absen_awal_maks', 'kpi_absen_bonus_awal_maks', 'kpi_absen_bonus_urgensi'],
@@ -64,6 +66,15 @@
                                         <option value="0" @selected((string) old($k, $p[$k]) === '0')>Tidak (hanya admin: router / gangguan massal)</option>
                                     </select>
                                     <div class="form-text">Dikirim ke operator piket (skema KPI bertugas kantor) yang sedang shift menurut <a href="{{ route('jadwal-kerja.index') }}">Jadwal Kerja</a>. Bila tidak ada yang shift / hari off: ke semua operator piket + admin; yang menangani mendapat bonus luar jam kerja.</div>
+                                @elseif ($k === 'kpi_tutup_otomatis_aktif')
+                                    <select class="form-select" id="{{ $k }}" name="{{ $k }}">
+                                        <option value="0" @selected((string) old($k, $p[$k]) === '0')>Mati (perilaku lama)</option>
+                                        <option value="1" @selected((string) old($k, $p[$k]) === '1')>Aktif</option>
+                                    </select>
+                                    <div class="form-text">WO sedang dikerjakan / tertunda yang lewat batas ditandai selesai "ditutup otomatis" (tiket tertaut ikut selesai) dan teknisi utamanya dikurangi KPI. WO belum diambil dibatalkan, dan tiket terbuka tanpa WO ditutup; admin pembuatnya dikurangi KPI (bila skemanya bertugas kantor). Peringatan dikirim lebih dulu (lonceng, push, Telegram). Waktu dihitung sejak saklar dinyalakan, jadi WO lama tidak langsung ditutup.</div>
+                                @elseif ($k === 'kpi_tutup_ingat_jam')
+                                    <input type="text" class="form-control @error($k) is-invalid @enderror" id="{{ $k }}" name="{{ $k }}" value="{{ old($k, $p[$k]) }}" maxlength="50" placeholder="6,3,1">
+                                    @error($k)<div class="invalid-feedback">{{ $message }}</div>@enderror
                                 @elseif ($k === 'kpi_pantau_kecuali_suspend')
                                     <select class="form-select" id="{{ $k }}" name="{{ $k }}">
                                         <option value="1" @selected((string) old($k, $p[$k]) === '1')>Ya, jangan dicatat gangguan</option>

@@ -44,6 +44,11 @@
                     <dt class="col-sm-3">Mulai / selesai</dt><dd class="col-sm-9">{{ $wo->mulai_at?->format('d-m-Y H:i') ?? '-' }} / {{ $wo->selesai_at?->format('d-m-Y H:i') ?? '-' }}</dd>
                     @if ($wo->catatan_teknisi)<dt class="col-sm-3">Catatan teknisi</dt><dd class="col-sm-9" style="white-space: pre-line">{{ $wo->catatan_teknisi }}</dd>@endif
                     @if ($wo->alasan_batal)<dt class="col-sm-3">Alasan batal</dt><dd class="col-sm-9 text-danger">{{ $wo->alasan_batal }}</dd>@endif
+                    @if ($tutupOto = \App\Services\TutupOtomatis::infoWo($wo))
+                        <dt class="col-sm-3">Tutup otomatis</dt><dd class="col-sm-9 text-warning" id="batasTutupWo">{{ $tutupOto['batas']->format('d-m-Y H:i') }} ({{ $tutupOto['batas']->diffForHumans() }}) — {{ strtolower(\App\Models\WorkOrder::TUTUP_OTOMATIS[$tutupOto['jenis']]) }}, mengurangi KPI {{ $tutupOto['jenis'] === 'baru' ? 'pembuat WO' : 'teknisi' }}.@if ($tutupOto['jenis'] === 'baru') Belum ada teknisi? Atur jadwal / jeda pengingat.@endif</dd>
+                    @elseif ($wo->tutup_otomatis)
+                        <dt class="col-sm-3">Tutup otomatis</dt><dd class="col-sm-9"><span class="badge bg-label-secondary">Ditutup otomatis {{ $wo->tutup_otomatis_at?->format('d-m-Y H:i') }}</span> {{ \App\Models\WorkOrder::TUTUP_OTOMATIS[$wo->tutup_otomatis] ?? '' }}</dd>
+                    @endif
                     <dt class="col-sm-3">Laporan kerja</dt>
                     <dd class="col-sm-9">
                         @if ($wo->laporan)

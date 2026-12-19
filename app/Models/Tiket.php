@@ -17,6 +17,8 @@ class Tiket extends Model
         'rating' => 'integer',
         'ditutup_at' => 'datetime',
         'ditangani_at' => 'datetime',
+        'tutup_otomatis_at' => 'datetime',
+        'batas_tutup_at' => 'datetime',
     ];
 
     public const STATUS = [

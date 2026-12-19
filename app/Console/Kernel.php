@@ -26,6 +26,8 @@ class Kernel extends ConsoleKernel
         $schedule->command('absen:catatan')->hourlyAt(5)->withoutOverlapping(30);
         // absensi: pengingat / teguran absen, tidak hadir & lupa absen pulang (tiap pesan sekali per orang per shift)
         $schedule->command('absen:jalankan')->everyMinute()->withoutOverlapping(10);
+        // cadangan tutup otomatis WO & tiket bila tidak ada yang membuka web (tanpa Telegram; lonceng + push tetap)
+        $schedule->command('fsm:tutup-otomatis')->everyFiveMinutes()->withoutOverlapping(10);
         // pengingat rekening pencairan reimburse yang belum diisi (integrasi finance), sekali per bulan menjelang akhir bulan
         $schedule->command('finance:ingat-rekening')->monthlyOn(25, '08:00')->withoutOverlapping(10);
     }

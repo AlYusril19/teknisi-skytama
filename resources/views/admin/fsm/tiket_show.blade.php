@@ -61,6 +61,23 @@
                     </p>
                 @endif
 
+                @if ($tiket->status === 'terbuka' && ($batasTutup = \App\Services\TutupOtomatis::infoTiket($tiket)))
+                    <div class="alert alert-warning py-2 small" id="batasTutupTiket">
+                        <i class="bx bx-timer"></i> Ditutup otomatis <strong>{{ $batasTutup->format('d-m-Y H:i') }}</strong> ({{ $batasTutup->diffForHumans() }}) bila belum dibuatkan / ditautkan WO atau ditutup, dan mengurangi KPI pencatat tiket.
+                        @if ($tiket->batas_tutup_alasan)<div class="text-muted">Dijadwalkan ulang: {{ $tiket->batas_tutup_alasan }}</div>@endif
+                        <details class="mt-1">
+                            <summary>Jadwalkan ulang (belum ada teknisi)</summary>
+                            <form method="POST" action="{{ route('tiket.jadwal-tutup', $tiket->id) }}" class="row g-2 mt-1">
+                                @csrf
+                                <div class="col-sm-5"><input type="datetime-local" name="batas" class="form-control form-control-sm" required min="{{ now()->format('Y-m-d\TH:i') }}" max="{{ now()->addDays(14)->format('Y-m-d\TH:i') }}" value="{{ old('batas') }}"></div>
+                                <div class="col-sm-7"><input type="text" name="alasan" class="form-control form-control-sm" required minlength="5" maxlength="255" placeholder="Alasan, mis. teknisi baru ada besok" value="{{ old('alasan') }}"></div>
+                                <div class="col-12"><button class="btn btn-sm btn-warning">Simpan batas baru</button></div>
+                            </form>
+                        </details>
+                    </div>
+                @elseif ($tiket->tutup_otomatis_at)
+                    <div class="alert alert-secondary py-2 small"><i class="bx bx-lock"></i> Ditutup otomatis {{ $tiket->tutup_otomatis_at->format('d-m-Y H:i') }}.</div>
+                @endif
                 @if ($tiket->status === 'terbuka')
                     @if ($tiketLain > 0)
                         <div class="alert alert-warning py-2 small">

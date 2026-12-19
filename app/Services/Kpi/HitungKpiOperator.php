@@ -37,7 +37,8 @@ class HitungKpiOperator
      */
     public static function kumpulkan(Carbon $awal, Carbon $akhir, array $p, ?callable $param = null, array $piket = []): array
     {
-        $kosong = fn () => ['tindakan' => 0, 'tepat' => 0, 'telat' => 0, 'luar_kantor' => 0, 'terlewat' => 0.0, 'tutup_ulang' => 0, 'telat_daftar' => []];
+        $kosong = fn () => ['tindakan' => 0, 'tepat' => 0, 'telat' => 0, 'luar_kantor' => 0, 'terlewat' => 0.0, 'tutup_ulang' => 0, 'telat_daftar' => [],
+            'wo_terlantar' => 0, 'tiket_terlantar' => 0, 'terlantar_daftar' => []];
         $param ??= fn ($uid) => $p;
         $d = [];
         $tambah = function ($uid) use (&$d, $kosong) {
@@ -125,6 +126,28 @@ class HitungKpiOperator
             }
         } catch (\Throwable $e) {
             Log::warning('KPI operator: tiket dibuka kembali tidak terbaca: ' . $e->getMessage());
+        }
+
+        // tutup otomatis: WO belum diambil dibatalkan → admin pembuat; tiket terbuka ditutup → admin pencatat (TutupOtomatis)
+        try {
+            if (\App\Services\TutupOtomatis::siap()) {
+                foreach (\App\Models\WorkOrder::where('tutup_otomatis', 'baru')->whereBetween('tutup_otomatis_at', [$awal, $akhir])->whereNotNull('dibuat_oleh')->get() as $wo) {
+                    $u = $tambah((int) $wo->dibuat_oleh);
+                    $d[$u]['wo_terlantar']++;
+                    if (count($d[$u]['terlantar_daftar']) < 50) {
+                        $d[$u]['terlantar_daftar'][] = ['tugas' => $wo->nomor . ' belum diambil, dibatalkan otomatis', 'tanggal' => $wo->tutup_otomatis_at->format('d-m-Y H:i')];
+                    }
+                }
+                foreach (Tiket::whereNotNull('tutup_otomatis_at')->whereBetween('tutup_otomatis_at', [$awal, $akhir])->whereNotNull('dibuat_oleh')->get() as $t) {
+                    $u = $tambah((int) $t->dibuat_oleh);
+                    $d[$u]['tiket_terlantar']++;
+                    if (count($d[$u]['terlantar_daftar']) < 50) {
+                        $d[$u]['terlantar_daftar'][] = ['tugas' => 'Tiket ' . $t->nomor . ' tanpa tindakan, ditutup otomatis', 'tanggal' => $t->tutup_otomatis_at->format('d-m-Y H:i')];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('KPI operator: tutup otomatis tidak terbaca: ' . $e->getMessage());
         }
 
         // tugas terlewat: hanya bila operator piket (gabungan jadwalnya) sempat bekerja > target selama tugas terbuka;

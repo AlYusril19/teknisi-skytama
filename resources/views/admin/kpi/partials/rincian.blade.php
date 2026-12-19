@@ -29,6 +29,8 @@
         'lokasi' => 'di luar lokasi / tanpa GPS (' . ($h['lokasi'] ?? 0) . ')', 'laporan' => 'laporan terlambat (' . ($h['laporan'] ?? 0) . ')',
         'absen_telat' => 'telat absen (' . ($ha['telat'] ?? 0) . ')', 'absen_telat_menit' => 'menit telat absen (' . ($ha['menit_telat'] ?? 0) . ')',
         'absen_telat_ringan' => 'izin telat potongan ringan (' . ($ha['telat_ringan'] ?? 0) . ')', 'absen_alpa' => 'tidak hadir (' . ($ha['alpa'] ?? 0) . ')',
+        'tutup_kerja' => 'WO dikerjakan ditutup otomatis (' . ($h['tutup_kerja'] ?? 0) . ')', 'tutup_tunda' => 'WO tertunda ditutup otomatis (' . ($h['tutup_tunda'] ?? 0) . ')',
+        'wo_terlantar' => 'WO belum diambil dibatalkan otomatis (' . ($o['wo_terlantar'] ?? 0) . ')', 'tiket_terlantar' => 'tiket ditutup otomatis (' . ($o['tiket_terlantar'] ?? 0) . ')',
         'absen_lupa_pulang' => 'lupa absen pulang (' . ($ha['lupa_pulang'] ?? 0) . ')', 'absen_pulang_cepat' => 'pulang cepat (' . ($ha['pulang_cepat'] ?? 0) . ')',
     ];
     $bonusDasar = collect([
@@ -84,6 +86,10 @@
 @if (! empty($r['kecuali_op_daftar']))
     <div class="small fw-semibold">Gangguan sengaja dimatikan / dijadwalkan / dikecualikan bulan ini ({{ $r['jumlah_kecuali_op'] ?? count($r['kecuali_op_daftar']) }}) — tidak dihitung terlewat</div>
     <ul class="small mb-3">@foreach ($r['kecuali_op_daftar'] as $t)<li>{{ $t['sasaran'] }} · {{ $t['jenis'] }}@if (! empty($t['alasan'])): <span class="text-muted">{{ $t['alasan'] }}</span>@endif</li>@endforeach</ul>
+@endif
+@if (! empty($r['terlantar_daftar']))
+    <div class="small fw-semibold">WO / tiket terbengkalai yang ditutup otomatis</div>
+    <ul class="small mb-3">@foreach ($r['terlantar_daftar'] as $t)<li>{{ $t['tanggal'] }} · {{ $t['tugas'] }}</li>@endforeach</ul>
 @endif
 @if (! empty($r['disiplin_daftar']))
     <div class="small fw-semibold">Catatan disiplin & garansi (mengurangi nilai; bisa diajukan pengecualian di halaman tugas)</div>

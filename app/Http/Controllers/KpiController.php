@@ -129,6 +129,9 @@ class KpiController extends Controller
         $data = $request->validate($aturan, [], PengaturanKpi::LABEL);
         $lama = PengaturanKpi::semua();
         PengaturanKpi::simpan($data, session('user_id'));
+        if (isset($data['kpi_tutup_otomatis_aktif'])) {
+            \App\Services\TutupOtomatis::saklarBerubah((string) $data['kpi_tutup_otomatis_aktif']);
+        }
         $berubah = array_diff_assoc(array_map('strval', array_map(fn ($v) => $v ?? '', $data)), array_map(fn ($v) => (string) ($v ?? ''), array_intersect_key($lama, $data)));
         if ($berubah) {
             Audit::catat('kpi.pengaturan', 'Pengaturan', null, 'Pengaturan KPI diubah: ' . implode(', ', array_keys($berubah)),

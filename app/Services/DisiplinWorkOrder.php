@@ -451,6 +451,7 @@ class DisiplinWorkOrder
             $bLap = max(0, (int) PengaturanKpi::get('kpi_batas_laporan_jam')) * 60;
             if ($bLap > 0) {
                 $wos = WorkOrder::with('penugasan', 'pelanggan', 'laporan')->where('status', 'selesai')
+                    ->when(TutupOtomatis::siap(), fn ($q) => $q->whereNull('tutup_otomatis')) // ditutup otomatis: tidak wajib laporan
                     ->where('selesai_at', '>=', max($sejak, $waktu->copy()->subDays(14)))->get()
                     ->filter(fn ($wo) => ! $wo->laporan || $wo->laporan->status === 'draft');
                 foreach ($wos as $wo) {

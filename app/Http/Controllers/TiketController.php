@@ -192,6 +192,22 @@ class TiketController extends Controller
         return back()->with('success', 'Tiket ditautkan ke ' . $wo->nomor . '. Tiket akan selesai otomatis saat work order selesai.');
     }
 
+    /** Jadwalkan ulang batas tutup otomatis (mis. belum ada teknisi): tiket tidak ditutup & admin tidak dikurangi KPI sampai batas baru. */
+    public function jadwalTutup(Request $request, Tiket $tiket)
+    {
+        $data = $request->validate([
+            'batas' => 'required|date|after:now|before:' . now()->addDays(14)->toDateTimeString(),
+            'alasan' => 'required|string|min:5|max:255',
+        ], ['batas.before' => 'Paling lama 14 hari dari sekarang.'], ['batas' => 'batas baru', 'alasan' => 'alasan']);
+        try {
+            \App\Services\TutupOtomatis::jadwalkanTiket($tiket, \Carbon\Carbon::parse($data['batas']), $data['alasan'], (int) session('user_id'));
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Batas tutup otomatis ' . $tiket->nomor . ' dijadwalkan ulang ke ' . \Carbon\Carbon::parse($data['batas'])->format('d-m-Y H:i') . '.');
+    }
+
     public function tutup(Request $request, Tiket $tiket)
     {
         $data = $request->validate(['catatan_tutup' => 'required|string|max:1000'], ['catatan_tutup.required' => 'Tulis alasan / penyelesaian.']);

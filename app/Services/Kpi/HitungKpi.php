@@ -575,6 +575,10 @@ class HitungKpi
                     'terlewat' => round($K['terlewat'] * (float) $p['kpi_op_kurang_terlewat'], 2),
                     'tutup_ulang' => $K['tutup_ulang'] * (float) $p['kpi_op_kurang_tutup_ulang'],
                 ];
+                $kurang += array_filter([
+                    'wo_terlantar' => ($K['wo_terlantar'] ?? 0) * (float) ($p['kpi_op_kurang_wo_terlantar'] ?? 0),
+                    'tiket_terlantar' => ($K['tiket_terlantar'] ?? 0) * (float) ($p['kpi_op_kurang_tiket_terlantar'] ?? 0),
+                ]);
             }
             if ($A) {
                 $kurang += array_filter([
@@ -624,7 +628,11 @@ class HitungKpi
                 $rincian['hitungan_op'] = [
                     'tindakan' => $K['tindakan'], 'tepat' => $K['tepat'], 'telat' => $K['telat'], 'luar_kantor' => $K['luar_kantor'],
                     'terlewat' => round($K['terlewat'], 2), 'tutup_ulang' => $K['tutup_ulang'], 'tindakan_tertinggi' => $mT,
+                    'wo_terlantar' => $K['wo_terlantar'] ?? 0, 'tiket_terlantar' => $K['tiket_terlantar'] ?? 0,
                 ];
+                if (! empty($K['terlantar_daftar'])) {
+                    $rincian['terlantar_daftar'] = $K['terlantar_daftar'];
+                }
                 $rincian['telat_op_daftar'] = array_slice($K['telat_daftar'], 0, 50);
                 $rincian['terlewat_daftar'] = array_slice($kan['terlewat'] ?? [], 0, 30);
                 $rincian['jumlah_terlewat'] = $kan['jumlah_terlewat'] ?? 0;

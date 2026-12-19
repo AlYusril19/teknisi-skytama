@@ -30,6 +30,14 @@ class WorkOrder extends Model
         'diambil_at' => 'datetime',
         'pengingat_at' => 'datetime',
         'pengingat_jeda_sampai' => 'datetime',
+        'tutup_otomatis_at' => 'datetime',
+    ];
+
+    /** Alasan tutup otomatis (TutupOtomatis). */
+    public const TUTUP_OTOMATIS = [
+        'kerja' => 'Sedang dikerjakan terlalu lama',
+        'tunda' => 'Tertunda terlalu lama',
+        'baru' => 'Belum diambil terlalu lama',
     ];
 
     public const STATUS = [

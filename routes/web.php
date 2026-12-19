@@ -334,6 +334,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::resource('/tiket', TiketController::class)->only(['index', 'create', 'store', 'show']);
         Route::post('/tiket/{tiket}/tutup', [TiketController::class, 'tutup'])->name('tiket.tutup');
         Route::post('/tiket/{tiket}/buka', [TiketController::class, 'buka'])->name('tiket.buka');
+        Route::post('/tiket/{tiket}/jadwal-tutup', [TiketController::class, 'jadwalTutup'])->name('tiket.jadwal-tutup');
         Route::post('/tiket/{tiket}/tautkan', [TiketController::class, 'tautkan'])->name('tiket.tautkan');
     });
     Route::resource('/jenis-pekerjaan', JenisPekerjaanController::class)->only(['index', 'store', 'update'])->parameters(['jenis-pekerjaan' => 'jenisPekerjaan'])->middleware('izin:jenis_pekerjaan');
