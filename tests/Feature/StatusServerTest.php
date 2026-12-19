@@ -63,7 +63,10 @@ class StatusServerTest extends TestCase
         $this->assertStringStartsWith('#!/usr/bin/env bash', $isi);
         $this->assertStringContainsString("FOLDER='" . base_path() . "'", $isi);
         $this->assertStringContainsString('crontab -u "$USER_WEB"', $isi);
-        $this->assertStringContainsString("grep -v 'schedule:run'", $isi, 'baris lama diganti, tidak dobel');
+        $this->assertStringContainsString("awk -v f=\"\$PENANDA\"", $isi, 'hanya baris web ini yang diganti, baris web lain tidak dihapus');
+        $this->assertStringNotContainsString("grep -v 'schedule:run'", $isi, 'dulu menghapus scheduler web lain di user yang sama');
+        $this->assertStringContainsString('schedule:clear-cache', $isi, 'kunci tugas dibersihkan saat reboot');
+        $this->assertStringContainsString('systemctl enable --now cron', $isi);
 
         $this->masuk(2, 'admin', 'Admin')->get(route('status-server.skrip-cron'))->assertRedirect();
     }
