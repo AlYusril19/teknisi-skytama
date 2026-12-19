@@ -19,8 +19,23 @@ class StatusServerController extends Controller
             'hasil' => $hasil,
             'jumlah' => KondisiServer::ringkas($hasil),
             'scheduler' => KondisiServer::statusScheduler(),
-            'panduan' => self::panduan(),
+            'panduan' => self::panduanAman(),
         ]);
+    }
+
+    /**
+     * Popup hanya pelengkap: bila gagal disusun (fungsi PHP dimatikan, izin folder, dll.) halaman tetap tampil
+     * tanpa tombol Panduan server; penyebabnya dicatat di laravel.log.
+     */
+    private static function panduanAman(): ?array
+    {
+        try {
+            return self::panduan();
+        } catch (\Throwable $e) {
+            report($e);
+
+            return null;
+        }
     }
 
     /** Isi popup Panduan server; bagian khusus teknisi ada di sini. */

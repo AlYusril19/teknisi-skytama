@@ -16,7 +16,9 @@
         <p class="text-muted mb-0">Apa yang kurang di server agar web berjalan normal. Diperiksa {{ now()->translatedFormat('d M Y H:i') }}.</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modalPanduanServer"><i class="bx bx-book-open me-1"></i> Panduan server</button>
+        @if ($panduan)
+            <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modalPanduanServer"><i class="bx bx-book-open me-1"></i> Panduan server</button>
+        @endif
         <a href="{{ route('status-server.index', ['segarkan' => 1]) }}" class="btn btn-sm btn-outline-primary"><i class="bx bx-refresh me-1"></i> Periksa ulang</a>
     </div>
 </div>
@@ -78,12 +80,14 @@
             Pasang cron <code>schedule:run</code> tiap menit di server, cukup sekali.</div>
         <div class="d-flex flex-wrap gap-2">
             <a href="{{ route('status-server.skrip-cron') }}" class="btn btn-sm btn-warning"><i class="bx bx-download me-1"></i> Unduh pasang-scheduler.sh</a>
-            <button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#modalPanduanServer" data-tab="scheduler">Cara pasang</button>
+            @if ($panduan)
+                <button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#modalPanduanServer" data-tab="scheduler">Cara pasang</button>
+            @endif
         </div>
     </div>
 @endunless
 
-@include('admin.partials.panduan-server', [
+@includeWhen($panduan, 'admin.partials.panduan-server', [
     'schedulerJalan' => $scheduler[0],
     'schedulerKet' => $scheduler[1],
     'urlSkrip' => route('status-server.skrip-cron'),

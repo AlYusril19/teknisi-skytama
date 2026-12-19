@@ -857,6 +857,8 @@ Menu **Status Server** (izin `sistem.status`, kelompok Sensitif; superadmin/owne
 
 **Tiga web satu server & reboot (20 Des 2026).** Skrip/perintah crontab hanya mengganti baris milik folder web ini (penanda `cd <folder> && `); dulu `grep -v 'schedule:run'` menghapus scheduler gudang/billing di user `www-data` yang sama. Skrip juga mengaktifkan cron saat boot dan menambah `@reboot sleep 60 && cd <folder> && php artisan schedule:clear-cache` supaya kunci `withoutOverlapping` yang tertinggal saat server mati tidak menahan tugas. Bila skrip lama pernah dipakai, jalankan ulang skrip baru di ketiga web.
 
+**Fungsi PHP dimatikan (20 Des 2026).** Server produksi sering mematikan `php_uname`, `gethostname`, `php_ini_loaded_file`, `disk_*`, `posix_*` lewat `disable_functions`; dulu memanggilnya membuat halaman error 500. Sekarang dipanggil lewat `PanduanServer::aman` / `function_exists` (hasil "tidak tersedia"), dan bila popup tetap gagal disusun `StatusServerController@panduanAman` mencatatnya ke log lalu halaman tampil tanpa tombol Panduan server.
+
 ### 16.2 Checklist deploy (setiap rilis)
 
 1. Backup database production.

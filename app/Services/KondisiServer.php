@@ -265,8 +265,9 @@ class KondisiServer
     private static function penyimpanan(): array
     {
         $b = [];
-        $bebas = @disk_free_space(storage_path());
-        $total = @disk_total_space(storage_path());
+        // sering dimatikan lewat disable_functions di produksi
+        $bebas = function_exists('disk_free_space') ? @disk_free_space(storage_path()) : false;
+        $total = function_exists('disk_total_space') ? @disk_total_space(storage_path()) : false;
         if ($bebas !== false && $total) {
             $persen = $bebas / $total * 100;
             $nilai = self::ukuran($bebas) . ' tersisa dari ' . self::ukuran($total) . ' (' . number_format($persen, 0) . '%)';
