@@ -16,6 +16,14 @@ mulai dari dokumen di bawah, lalu buka hanya file yang ditunjuk.
   Jangan commit kecuali diminta owner.
 - Jalankan `php artisan test` sebelum menyatakan selesai, dan sebutkan jumlah test yang lulus.
 
+## Commit & versi (bila owner minta commit)
+
+- Web ini sudah lama production: **jangan pakai kata "Beta"** di pesan commit atau nomor versi baru.
+- Format pesan commit rilis: `Version-x.y.z.w (ringkasan singkat)`, melanjutkan nomor terakhir
+  (commit terakhir yang masih ber-Beta: `Beta-Version-1.9.10.9` → berikutnya `Version-1.9.10.10`).
+- Penyebutan "Beta 1.9.x" di docs lama adalah riwayat; biarkan, jangan diubah.
+- Push ke branch `master` (remote `skytama`, github teknisi-skytama).
+
 ## Ketergantungan ke Web Gudang
 
 User, barang/stok, customer, dan Telegram berasal dari API Web Gudang
