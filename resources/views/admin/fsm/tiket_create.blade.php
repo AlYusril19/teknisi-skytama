@@ -1,7 +1,10 @@
 @extends('layouts.app_sneat_admin')
 
 @section('content')
-@php $sumber = old('sumber', $billingSiap ? 'billing' : 'manual'); @endphp
+@php
+    $wajibBilling = $wajibBilling ?? false;
+    $sumber = $wajibBilling ? 'billing' : old('sumber', $billingSiap ? 'billing' : 'manual');
+@endphp
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
     <div>
         <h4 class="fw-bold mb-1">Catat Tiket Pelanggan</h4>
@@ -17,12 +20,17 @@
             <div class="card">
                 <h5 class="card-header">Pelanggan</h5>
                 <div class="card-body">
+                    @if ($wajibBilling)
+                        {{-- saklar "Wajib pelanggan Billing": isi manual disembunyikan (server juga menolak) --}}
+                        <input type="radio" class="d-none" name="sumber" id="sumberBilling" value="billing" checked>
+                    @else
                     <div class="btn-group mb-3" role="group">
                         <input type="radio" class="btn-check" name="sumber" id="sumberBilling" value="billing" {{ $sumber === 'billing' ? 'checked' : '' }} {{ $billingSiap ? '' : 'disabled' }}>
                         <label class="btn btn-outline-primary" for="sumberBilling">Dari Billing</label>
                         <input type="radio" class="btn-check" name="sumber" id="sumberManual" value="manual" {{ $sumber === 'manual' ? 'checked' : '' }}>
                         <label class="btn btn-outline-primary" for="sumberManual">Isi manual</label>
                     </div>
+                    @endif
 
                     <div data-sumber="billing">
                         <input type="hidden" name="pelanggan_kode" id="pelanggan_kode" value="{{ old('pelanggan_kode') }}">

@@ -4,7 +4,8 @@
 @php
     $cakupanLama = old('cakupan', 'pelanggan');
     $kodeLama = old('pelanggan_kode', []);
-    $manualLama = old('manual', []);
+    $wajibBilling = $wajibBilling ?? false;
+    $manualLama = $wajibBilling ? [] : old('manual', []);
     $tiketLama = old('tiket_ids', $tiketDipilih);
 @endphp
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
@@ -124,7 +125,9 @@
                                 @include('admin.fsm.partials.pelanggan_manual', ['i' => $i, 'm' => $m])
                             @endforeach
                         </div>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="tambahManual"><i class="bx bx-plus"></i> Tambah manual (belum ada di Billing / Billing tidak bisa dihubungi)</button>
+                        @unless ($wajibBilling)
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="tambahManual"><i class="bx bx-plus"></i> Tambah manual (belum ada di Billing / Billing tidak bisa dihubungi)</button>
+                        @endunless
                     </div>
 
                     {{-- satu desa --}}
@@ -228,7 +231,7 @@
         if (h) { h.closest('li, .baris-manual').remove(); hitung(); if (pilihan) pilihan.segarkan(); }
     });
     let nomorManual = {{ count($manualLama) + 100 }};
-    $('#tambahManual').addEventListener('click', () => {
+    $('#tambahManual')?.addEventListener('click', () => {
         const div = document.createElement('div');
         div.innerHTML = $('#templatManual').innerHTML.replaceAll('__I__', nomorManual++);
         $('#daftarManual').appendChild(div.firstElementChild);

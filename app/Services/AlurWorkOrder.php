@@ -23,6 +23,7 @@ use InvalidArgumentException;
  *   teknisi lain boleh "gabung" selama WO berjalan.
  *   baru / ditugaskan / dikerjakan / tertunda ──batalkan (admin, wajib alasan)──▶ dibatalkan
  *   Tiket yang ditautkan ikut: WO selesai → tiket selesai; WO batal → tiket kembali terbuka.
+ *   ditugaskan / dikerjakan / tertunda ──selesaikan admin (wajib catatan)──▶ selesai (sama seperti Selesai oleh teknisi)
  *   ditugaskan / dikerjakan / tertunda ──jadwal ulang (pelanggan tidak di rumah, foto + alasan)──▶ tertunda dengan jadwal baru
  *   (langsung berlaku, maks N kali per WO oleh teknisi; admin bisa menolak → jadwal kembali ke semula).
  */
@@ -279,23 +280,135 @@ class AlurWorkOrder
                 $wo->mulai_at = now();
             }
             if ($aksi === 'selesai') {
-                $wo->selesai_at = now();
-                $wo->catatan_teknisi = $catatan;
-                Tiket::where('work_order_id', $wo->id)->whereIn('status', Tiket::AKTIF)->update(['status' => 'selesai', 'updated_at' => now()]);
+                self::isiSelesai($wo, $catatan);
             }
             $wo->save();
             self::catat($wo, $aksi, $dari, $ke, $catatan);
         });
 
-        // C4: draf laporan otomatis. Dijalankan SETELAH status tersimpan; gagal di sini tidak membatalkan WO selesai
-        // (tombol "Buat laporan kerja" manual tetap tersedia).
-        if ($aksi === 'selesai' && LaporanDariWorkOrder::aktif()) {
+        if ($aksi === 'selesai') {
+            self::setelahSelesai($wo);
+        }
+    }
+
+    /** Kolom & tiket yang ikut berubah saat WO selesai (teknisi maupun admin). Dipanggil di dalam transaksi, sebelum save. */
+    private static function isiSelesai(WorkOrder $wo, string $catatan): void
+    {
+        $wo->selesai_at = now();
+        $wo->catatan_teknisi = $catatan;
+        Tiket::where('work_order_id', $wo->id)->whereIn('status', Tiket::AKTIF)->update(['status' => 'selesai', 'updated_at' => now()]);
+    }
+
+    /**
+     * C4: draf laporan otomatis. Dijalankan SETELAH status tersimpan; gagal di sini tidak membatalkan WO selesai
+     * (tombol "Buat laporan kerja" manual tetap tersedia).
+     */
+    private static function setelahSelesai(WorkOrder $wo): void
+    {
+        if (LaporanDariWorkOrder::aktif()) {
             try {
                 LaporanDariWorkOrder::buatDraf($wo, session('user_id'));
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning('Draf laporan otomatis ' . $wo->nomor . ' gagal: ' . $e->getMessage());
             }
         }
+    }
+
+    /**
+     * Alasan WO TIDAK bisa diselesaikan admin dari panel; null = boleh.
+     * Hanya WO yang sudah diambil teknisi (KPI & garansi tetap punya teknisi), dan bukan WO garansi
+     * yang penyebab kendala berulangnya wajib diisi teknisi saat Selesai.
+     */
+    public static function alasanTidakBisaSelesaiAdmin(WorkOrder $wo): ?string
+    {
+        if (! in_array($wo->status, self::BERJALAN, true)) {
+            return $wo->status === 'baru'
+                ? 'Work order belum diambil teknisi. Tugaskan teknisi dulu, atau batalkan bila tidak jadi dikerjakan.'
+                : 'Work order sudah selesai / dibatalkan.';
+        }
+        if ($wo->garansi_dari_id && DisiplinWorkOrder::siap()
+            && \App\Models\WorkOrderCatatan::where('jenis', 'garansi')->where('referensi_wo_id', $wo->id)->exists()) {
+            return 'WO ini keluhan berulang (masa garansi): teknisi wajib menyelesaikan dari halaman tugas agar penyebab kendala tercatat.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Admin menandai WO selesai karena kendala sudah terselesaikan (mis. teknisi lupa menekan Selesai, atau
+     * beres lewat telepon). Efeknya sama dengan Selesai oleh teknisi: tiket tertaut selesai, draf laporan dibuat.
+     */
+    public static function selesaikanAdmin(WorkOrder $wo, string $catatan): void
+    {
+        $catatan = trim($catatan);
+        if ($catatan === '') {
+            throw new InvalidArgumentException('Tulis catatan penyelesaian.');
+        }
+        DB::transaction(function () use ($wo, $catatan) {
+            $segar = WorkOrder::whereKey($wo->id)->lockForUpdate()->first();
+            if ($alasan = self::alasanTidakBisaSelesaiAdmin($segar)) {
+                throw new InvalidArgumentException($alasan);
+            }
+            $dari = $segar->status;
+            self::isiSelesai($segar, $catatan);
+            $segar->status = 'selesai';
+            $segar->save();
+            // aksi 'selesai' agar segmen jam draf laporan & riwayat tetap terbaca seperti Selesai oleh teknisi
+            self::catat($segar, 'selesai', $dari, 'selesai', 'Diselesaikan admin (' . (session('user_name') ?: '#' . session('user_id')) . '): ' . $catatan);
+            $wo->setRawAttributes($segar->getAttributes(), true);
+        });
+        Audit::catat('work_order.selesai_admin', $wo, null, $wo->nomor . ' diselesaikan admin: ' . $catatan, null, ['status' => 'selesai']);
+        self::setelahSelesai($wo);
+        self::kabari($wo, $wo->penugasan()->pluck('user_id')->all(), 'Work order ditandai selesai oleh admin: ' . Str::limit($catatan, 150) . '. Lengkapi laporan kerja');
+    }
+
+    /**
+     * Tiket aktif yang kendalanya ikut beres oleh WO yang SUDAH selesai, tetapi pelanggannya terlewat dari daftar WO.
+     * Tiket ditandai selesai & tertaut ke WO itu; pelanggan tiket ditambahkan ke WO agar garansi ikut tercatat.
+     *
+     * @return \Illuminate\Support\Collection tiket yang ditutup
+     */
+    public static function tutupTiketLewatWo(WorkOrder $wo, array $tiketIds, ?string $catatan = null): \Illuminate\Support\Collection
+    {
+        if ($wo->status !== 'selesai') {
+            throw new InvalidArgumentException('Work order ' . $wo->nomor . ' belum selesai.');
+        }
+        $catatanTutup = 'Selesai lewat ' . $wo->nomor . (trim((string) $catatan) !== '' ? ': ' . trim($catatan) : ($wo->catatan_teknisi ? ': ' . $wo->catatan_teknisi : ''));
+        $hasil = DB::transaction(function () use ($wo, $tiketIds, $catatanTutup) {
+            $tiket = Tiket::whereIn('id', $tiketIds)->where('status', 'terbuka')->lockForUpdate()->get();
+            if ($tiket->isEmpty()) {
+                throw new InvalidArgumentException('Tiket yang dipilih sudah diproses / ditutup.');
+            }
+            Tiket::whereIn('id', $tiket->pluck('id'))->update([
+                'status' => 'selesai', 'work_order_id' => $wo->id, 'catatan_tutup' => mb_substr($catatanTutup, 0, 1000),
+                'ditutup_oleh' => session('user_id'), 'ditutup_at' => now(), 'updated_at' => now(),
+            ]);
+            self::tandaiDitangani($tiket->pluck('id')->all());
+            if ($wo->cakupan === 'pelanggan') {
+                $ada = $wo->pelanggan()->get();
+                foreach ($tiket as $t) {
+                    $kode = $t->pelanggan['kode'] ?? null;
+                    $sudah = $ada->contains(fn ($p) => ($t->billing_customer_id && (int) $p->billing_customer_id === (int) $t->billing_customer_id)
+                        || ($kode && ($p->snapshot['kode'] ?? null) === $kode));
+                    if ($t->pelanggan && ! $sudah) {
+                        $ada->push(WorkOrderPelanggan::create(['work_order_id' => $wo->id, 'billing_customer_id' => $t->billing_customer_id,
+                            'snapshot' => $t->pelanggan, 'manual' => $t->pelanggan_manual]));
+                    }
+                }
+            }
+            self::catat($wo, 'tutup_tiket', 'selesai', 'selesai', 'Tiket terlewat ditutup lewat WO ini: ' . $tiket->pluck('nomor')->implode(', '));
+
+            return $tiket;
+        });
+        foreach ($hasil as $t) {
+            Audit::catat('tiket.tutup_lewat_wo', $t, null, $t->nomor . ' selesai lewat ' . $wo->nomor, ['status' => 'terbuka'], ['status' => 'selesai', 'work_order_id' => $wo->id]);
+        }
+        try { // gangguan jaringan yang sudah bertiket ikut tertaut ke WO ini
+            \App\Models\GangguanJaringan::whereIn('tiket_id', $hasil->pluck('id'))->whereNull('work_order_id')->update(['work_order_id' => $wo->id]);
+        } catch (\Throwable $e) {
+        }
+
+        return $hasil;
     }
 
     /**

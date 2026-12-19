@@ -85,6 +85,24 @@
         </div>
     </div>
 
+    {{-- Pelanggan WO & tiket wajib dari Billing (WajibPelangganBilling) --}}
+    <div class="card mb-4" id="wajib-billing">
+        <h5 class="card-header">Pelanggan work order &amp; tiket</h5>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input type="hidden" name="fsm_wajib_pelanggan_billing" value="0">
+                <input class="form-check-input" type="checkbox" name="fsm_wajib_pelanggan_billing" value="1" id="fsm_wajib_pelanggan_billing"
+                    {{ (string) $v('fsm_wajib_pelanggan_billing') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="fsm_wajib_pelanggan_billing">Wajib pelanggan Billing (sembunyikan "isi manual" / pelanggan tidak terdaftar)</label>
+            </div>
+            <div class="form-text">
+                Aktif: tiket dan work order baru hanya bisa memakai pelanggan dari Billing, sehingga riwayat dan masa garansi pelanggan selalu tercatat.
+                Tiket/WO lama yang memakai pelanggan isi manual tetap tampil dan tetap bisa diproses.
+                Matikan sementara bila Billing tidak bisa dihubungi dan tiket harus tetap dicatat. Hanya berlaku bila koneksi Billing sudah diatur.
+            </div>
+        </div>
+    </div>
+
     {{-- Mitra tidak terdaftar --}}
     <div class="card mb-4" id="mitra-luar">
         <h5 class="card-header">Mitra tidak terdaftar &amp; invoice</h5>

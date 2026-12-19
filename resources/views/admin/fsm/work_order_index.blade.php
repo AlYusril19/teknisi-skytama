@@ -104,6 +104,7 @@
                     <th>Jadwal</th>
                     <th>Teknisi</th>
                     <th>Status</th>
+                    <th style="width: 1%"></th>
                 </tr>
             </thead>
             <tbody>
@@ -131,13 +132,22 @@
                             @endforelse
                         </td>
                         <td>{!! $w->badgeStatus() !!}</td>
+                        <td class="text-end">
+                            @php $tolakSelesai = in_array($w->status, \App\Services\AlurWorkOrder::BERJALAN, true) ? \App\Services\AlurWorkOrder::alasanTidakBisaSelesaiAdmin($w) : 'x'; @endphp
+                            @if ($tolakSelesai === null)
+                                <button type="button" class="btn btn-sm btn-outline-success text-nowrap tombol-selesai-wo"
+                                    data-url="{{ route('work-order.selesaikan', $w->id) }}" data-nomor="{{ $w->nomor }}" data-sasaran="{{ $w->sasaran() }}"
+                                    data-tiket="{{ $tiketAktif[$w->id] ?? 0 }}"><i class="bx bx-check-circle me-1"></i> Close</button>
+                            @endif
+                        </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="text-center text-muted py-5">Tidak ada work order.</td></tr>
+                    <tr><td colspan="7" class="text-center text-muted py-5">Tidak ada work order.</td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
     <div class="card-body">{{ $wo->links() }}</div>
 </div>
+@include('admin.fsm.partials.modal_selesai_wo')
 @endsection

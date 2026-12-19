@@ -49,7 +49,11 @@ class TiketController extends Controller
         $desaRamai = Tiket::where('status', 'terbuka')->whereNotNull('desa')->where('desa', '!=', '')
             ->selectRaw('desa, COUNT(*) as n')->groupBy('desa')->having('n', '>=', 2)->orderByDesc('n')->limit(5)->get();
 
-        return view('admin.fsm.tiket_index', compact('tiket', 'status', 'q', 'jumlah', 'desaRamai'));
+        // WO selesai 30 hari terakhir: pilihan "tutup lewat WO" untuk tiket yang pelanggannya terlewat
+        $woSelesai = WorkOrder::with('jenis')->where('status', 'selesai')->where('selesai_at', '>=', now()->subDays(30))
+            ->orderByDesc('selesai_at')->limit(100)->get();
+
+        return view('admin.fsm.tiket_index', compact('tiket', 'status', 'q', 'jumlah', 'desaRamai', 'woSelesai'));
     }
 
     public function create()
@@ -66,6 +70,7 @@ class TiketController extends Controller
             'desa' => $desa,
             'desaGalat' => $desaGalat,
             'billingSiap' => $this->billing->siap(),
+            'wajibBilling' => \App\Services\WajibPelangganBilling::berlaku($this->billing),
             // C2: kanal terakhir yang dipakai admin ini jadi bawaan (dulu selalu WhatsApp)
             'kanalTerakhir' => array_key_exists((string) session('tiket_kanal_terakhir'), Tiket::KANAL) ? session('tiket_kanal_terakhir') : 'whatsapp',
         ]);
@@ -90,6 +95,11 @@ class TiketController extends Controller
             'alamat.required_if' => 'Alamat pelanggan wajib diisi.',
         ]);
 
+        $wajibBilling = \App\Services\WajibPelangganBilling::berlaku($this->billing);
+        if ($wajibBilling && $data['sumber'] === 'manual') {
+            return back()->withInput()->with('error', 'Pelanggan wajib dipilih dari Billing (pelanggan isi manual dimatikan di Pengaturan).');
+        }
+
         $billingId = null;
         $rating = null;
         $manual = $data['sumber'] === 'manual';
@@ -102,7 +112,9 @@ class TiketController extends Controller
             try {
                 $p = $this->billing->pelanggan($data['pelanggan_kode']);
             } catch (BillingTidakTersedia $e) {
-                return back()->withInput()->with('error', $e->getMessage() . ' Pilih "isi manual" untuk tetap mencatat tiket.');
+                return back()->withInput()->with('error', $e->getMessage() . ($wajibBilling
+                    ? ' Coba lagi beberapa saat. Bila Billing lama tidak bisa dihubungi, admin bisa mematikan sementara "Wajib pelanggan Billing" di Pengaturan.'
+                    : ' Pilih "isi manual" untuk tetap mencatat tiket.'));
             }
             if (! $p) {
                 return back()->withInput()->with('error', 'Pelanggan ' . $data['pelanggan_kode'] . ' tidak ditemukan di Billing.');
@@ -225,6 +237,25 @@ class TiketController extends Controller
         Audit::catat('tiket.tutup', $tiket, null, $tiket->nomor . ' ditutup: ' . $data['catatan_tutup'], ['status' => $dari], ['status' => 'ditutup']);
 
         return back()->with('success', 'Tiket ditutup.');
+    }
+
+    /** Centang tiket terbuka di daftar lalu tutup lewat WO yang sudah selesai (pelanggan terlewat dari daftar WO). */
+    public function tutupLewatWo(Request $request)
+    {
+        $data = $request->validate([
+            'tiket_ids' => 'required|array|min:1|max:100',
+            'tiket_ids.*' => 'integer',
+            'work_order_id' => 'required|integer|exists:work_order,id',
+            'catatan' => 'nullable|string|max:500',
+        ], ['tiket_ids.required' => 'Centang minimal satu tiket terbuka.', 'work_order_id.required' => 'Pilih work order yang sudah selesai.']);
+        $wo = WorkOrder::findOrFail($data['work_order_id']);
+        try {
+            $tiket = AlurWorkOrder::tutupTiketLewatWo($wo, $data['tiket_ids'], $data['catatan'] ?? null);
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', $tiket->count() . ' tiket ditutup lewat ' . $wo->nomor . ': ' . $tiket->pluck('nomor')->implode(', ') . '.');
     }
 
     public function buka(Tiket $tiket)

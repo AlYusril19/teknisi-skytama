@@ -257,10 +257,10 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/jadwal-kerja` (pola, tanggal, hari, pilih, batch, ekspor, impor, pengajuan setujui/tolak) | shift | `JadwalKerjaController` |
 | `/pengaturan-tagihan` | pengaturan_tagihan | `PengaturanTagihanController` |
 | `/pelanggan-billing` (index/show/cari, `/pelanggan-billing-wo-aktif`) | pelanggan.lihat (+ tiket/work_order untuk cari & wo-aktif) | `PelangganBillingController` |
-| `/work-order` (resource, tugaskan, batalkan, saran, tautkan-tiket, jadwal-ulang tolak, desa) | work_order | `WorkOrderController` |
+| `/work-order` (resource, tugaskan, batalkan, selesaikan, saran, tautkan-tiket, jadwal-ulang tolak, desa) | work_order | `WorkOrderController` |
 | `/aduan` (index/show/proses/putuskan) | penagihan | `AduanMitraController` |
 | `/gangguan` (index/periksa/tindak, pengecualian store/cabut) | tiket | `GangguanController` |
-| `/tiket` (index/create/store/show, tutup/buka/tautkan) | tiket | `TiketController` |
+| `/tiket` (index/create/store/show, tutup/buka/tautkan), `/tiket-tutup-lewat-wo` | tiket | `TiketController` |
 | `/jenis-pekerjaan` | jenis_pekerjaan | `JenisPekerjaanController` |
 | `/audit-log` | audit.lihat | `AuditLogController` |
 | `/peran`, `/peran-user` | `role:superadmin` | `PeranController` |
@@ -494,6 +494,8 @@ stateDiagram-v2
     ditugaskan --> tertunda: tunda / jadwal ulang
     dikerjakan --> tertunda: tunda / jadwal ulang
     dikerjakan --> selesai: selesai
+    ditugaskan --> selesai: admin "Close" (wajib catatan)
+    tertunda --> selesai: admin "Close"
     baru --> dibatalkan: admin batalkan (wajib alasan)
     ditugaskan --> dibatalkan
     dikerjakan --> dibatalkan
@@ -510,6 +512,7 @@ stateDiagram-v2
 
 - Teknisi lain boleh **gabung** selama WO berjalan.
 - Tiket tertaut ikut: WO selesai → tiket `selesai`; WO batal → tiket kembali `terbuka`.
+- **Close oleh admin (Des 2026)** — tombol "Close" di daftar WO (per baris) dan "Close (selesai)" di detail, satu modal `partials/modal_selesai_wo`. `POST /work-order/{id}/selesaikan` → `AlurWorkOrder::selesaikanAdmin`: catatan wajib, hanya status `ditugaskan/dikerjakan/tertunda` (WO `baru` belum punya teknisi → tugaskan atau batalkan), ditolak untuk WO garansi yang penyebabnya wajib diisi teknisi (`alasanTidakBisaSelesaiAdmin`). Efeknya sama dengan Selesai oleh teknisi (`isiSelesai` + `setelahSelesai`): `selesai_at`, `catatan_teknisi`, tiket tertaut selesai, draf laporan otomatis, log aksi `selesai` berawalan "Diselesaikan admin", audit `work_order.selesai_admin`, teknisi dikabari Telegram.
 - **Jadwal ulang** (pelanggan tidak di rumah): teknisi wajib foto + alasan + jadwal baru → WO `tertunda`, langsung berlaku, maks `kpi_maks_jadwal_ulang` (2) per WO. Admin bisa **menolak** → jadwal kembali semula. Jadwal ulang yang sah tidak dihitung telat di KPI.
 - Setiap aksi dicatat di `work_order_log` (`AlurWorkOrder::catat`) dan dikabari via Telegram (`umumkan`, `kabari`).
 
@@ -564,6 +567,12 @@ Alur: admin mencari pelanggan Billing (`/pelanggan-billing/cari`) → pilih → 
 - Gagal memanggil endpoint = panel tidak muncul; simpan tiket tetap jalan seperti dulu.
 - Form Buat WO memakai endpoint yang sama untuk **peringatan** (tidak memblokir) di baris pelanggan yang sudah ada di WO berjalan.
 - Kanal "Masuk lewat" mengingat pilihan terakhir admin (sesi `tiket_kanal_terakhir`, bawaan WhatsApp).
+
+**Close dari daftar & tutup lewat WO selesai (Des 2026).**
+- Tombol "Close" per baris tiket aktif membuka modal yang mengirim ke `tiket.tutup` yang sama dengan "Tutup tanpa work order" di detail (catatan wajib, status `ditutup`, audit `tiket.tutup`).
+- Centang tiket **terbuka** → "Tutup lewat WO selesai" → pilih WO selesai 30 hari terakhir (`POST /tiket-tutup-lewat-wo`, `AlurWorkOrder::tutupTiketLewatWo`). Untuk pelanggan yang kendalanya ikut beres tetapi terlewat dari daftar WO: tiket menjadi `selesai`, tertaut ke WO itu, `catatan_tutup` = "Selesai lewat WO-…: catatan" (kosong = `catatan_teknisi` WO), pelanggan tiket ditambahkan ke `work_order_pelanggan` (WO cakupan pelanggan) agar garansi tercatat. Log WO `tutup_tiket`, audit `tiket.tutup_lewat_wo` per tiket. Cukup izin `tiket`.
+
+**Wajib pelanggan Billing (Des 2026, `App\Services\WajibPelangganBilling`).** Saklar `fsm_wajib_pelanggan_billing` di Pengaturan Tagihan, **bawaan aktif** (keputusan owner 19 Des 2026). Selama aktif dan Billing terkonfigurasi: pilihan "Isi manual" di Catat Tiket dan "Tambah manual" di Buat WO disembunyikan, dan `TiketController@store` / `WorkOrderController@store` menolak input manual di server. Data lama dengan pelanggan manual tetap tampil dan tetap bisa diproses (tautkan, buat WO dari tiket, close). Billing tidak bisa dihubungi → pesan meminta coba lagi atau mematikan saklar sementara.
 
 **Hati-hati (bug yang pernah terjadi):** form Catat Tiket memakai kotak `.alert` untuk "pelanggan terpilih". Skrip global di `assets/js/main_js.blade.php` hanya boleh menghapus `.alert.alert-dismissible:not(.alert-tetap)` (flash). Jangan perluas selektornya ke semua `.alert`.
 
@@ -896,7 +905,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `TagihanHanyaMitraTest`, `GangguanTindakLanjutTest` (revisi C6), `ShiftPerOrangTest`.
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `CloseDariDaftarTest` (close WO/tiket dari daftar, tutup lewat WO, wajib Billing), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `TagihanHanyaMitraTest`, `GangguanTindakLanjutTest` (revisi C6), `ShiftPerOrangTest`.
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.

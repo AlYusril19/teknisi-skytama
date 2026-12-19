@@ -66,6 +66,9 @@ class PengaturanTagihanController extends Controller
         if ($request->has('beranda_kerja_awal')) { // C6; form lama tanpa kotak ini tidak mengubah saklar
             $data['beranda_kerja_awal'] = $request->boolean('beranda_kerja_awal') ? '1' : '0';
         }
+        if ($request->has('fsm_wajib_pelanggan_billing')) { // form lama tanpa kotak ini tidak mengubah saklar
+            $data['fsm_wajib_pelanggan_billing'] = $request->boolean('fsm_wajib_pelanggan_billing') ? '1' : '0';
+        }
         if ($request->has('laporan_draf_otomatis_wo')) { // C4; form lama tanpa kotak ini tidak mengubah saklar
             $data['laporan_draf_otomatis_wo'] = $request->boolean('laporan_draf_otomatis_wo') ? '1' : '0';
         }

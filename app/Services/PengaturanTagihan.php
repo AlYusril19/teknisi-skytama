@@ -54,6 +54,10 @@ class PengaturanTagihan
 
         // C6 (keputusan owner K-4): Beranda Kerja jadi halaman awal admin setelah login. '0' = halaman awal lama.
         'beranda_kerja_awal' => '1',
+
+        // Keputusan owner 19 Des 2026: WO & tiket baru wajib pelanggan Billing (isi manual disembunyikan & ditolak).
+        // Hanya berlaku bila Billing terkonfigurasi. '0' = isi manual tersedia lagi seperti dulu. Lihat WajibPelangganBilling.
+        'fsm_wajib_pelanggan_billing' => '1',
     ];
 
     private static ?array $cache = null;

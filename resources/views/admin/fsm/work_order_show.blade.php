@@ -27,6 +27,11 @@
             <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#ubahWo"><i class="bx bx-edit me-1"></i> Ubah</button>
             <button class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#batalWo"><i class="bx bx-x me-1"></i> Batalkan</button>
         @endif
+        @if (in_array($wo->status, \App\Services\AlurWorkOrder::BERJALAN, true) && \App\Services\AlurWorkOrder::alasanTidakBisaSelesaiAdmin($wo) === null)
+            <button type="button" class="btn btn-outline-success btn-sm tombol-selesai-wo" data-url="{{ route('work-order.selesaikan', $wo->id) }}"
+                data-nomor="{{ $wo->nomor }}" data-sasaran="{{ $wo->sasaran() }}"
+                data-tiket="{{ \App\Models\Tiket::where('work_order_id', $wo->id)->whereIn('status', \App\Models\Tiket::AKTIF)->count() }}"><i class="bx bx-check-circle me-1"></i> Close (selesai)</button>
+        @endif
         <a href="{{ route('work-order.index') }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-arrow-back me-1"></i> Daftar</a>
     </div>
 </div>
@@ -418,4 +423,5 @@
     </div>
 </div>
 @endif
+@include('admin.fsm.partials.modal_selesai_wo')
 @endsection

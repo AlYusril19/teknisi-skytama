@@ -64,6 +64,9 @@ class WorkOrderController extends Controller
             'menungguSaran' => WorkOrder::where('saran_prioritas', 'menunggu')->whereIn('status', WorkOrder::AKTIF)->count(),
             'jenis' => JenisPekerjaan::orderBy('urutan')->get(),
             'teknisi' => $this->daftarTeknisi(),
+            // jumlah tiket aktif tertaut, untuk teks konfirmasi tombol Close
+            'tiketAktif' => Tiket::whereIn('work_order_id', $wo->getCollection()->pluck('id'))->whereIn('status', Tiket::AKTIF)
+                ->selectRaw('work_order_id, COUNT(*) as n')->groupBy('work_order_id')->pluck('n', 'work_order_id'),
         ]);
     }
 
@@ -85,6 +88,7 @@ class WorkOrderController extends Controller
         return view('admin.fsm.work_order_create', [
             'jenis' => JenisPekerjaan::aktif()->orderBy('urutan')->get(),
             'billingSiap' => $this->billing->siap(),
+            'wajibBilling' => \App\Services\WajibPelangganBilling::berlaku($this->billing),
             'desa' => $desa,
             'desaGalat' => $desaGalat,
             'tiket' => $tiket,
@@ -118,6 +122,10 @@ class WorkOrderController extends Controller
             'manual.*.alamat.required' => 'Alamat pelanggan (isi manual) wajib diisi.',
             'pelanggan_kode.max' => 'Maksimal ' . self::MAKS_PELANGGAN . ' pelanggan per work order. Untuk gangguan lebih luas, pilih sasaran desa.',
         ]);
+        $wajibBilling = \App\Services\WajibPelangganBilling::berlaku($this->billing);
+        if ($wajibBilling && $data['cakupan'] === 'pelanggan' && ! empty($data['manual'])) {
+            return back()->withInput()->with('error', 'Pelanggan wajib dipilih dari Billing (pelanggan isi manual dimatikan di Pengaturan).');
+        }
         $jenis = JenisPekerjaan::find($data['jenis_pekerjaan_id']);
         $cakupan = $data['cakupan'];
         $tiket = Tiket::whereIn('id', $data['tiket_ids'] ?? [])->where('status', 'terbuka')->get();
@@ -131,7 +139,9 @@ class WorkOrderController extends Controller
                 try {
                     $p = $this->billing->pelanggan($kode);
                 } catch (BillingTidakTersedia $e) {
-                    return back()->withInput()->with('error', $e->getMessage() . ' Tambahkan pelanggan lewat "isi manual" untuk tetap membuat work order.');
+                    return back()->withInput()->with('error', $e->getMessage() . ($wajibBilling
+                        ? ' Coba lagi beberapa saat. Bila Billing lama tidak bisa dihubungi, admin bisa mematikan sementara "Wajib pelanggan Billing" di Pengaturan.'
+                        : ' Tambahkan pelanggan lewat "isi manual" untuk tetap membuat work order.'));
                 }
                 if (! $p) {
                     return back()->withInput()->with('error', 'Pelanggan ' . $kode . ' tidak ditemukan di Billing.');
@@ -339,6 +349,19 @@ class WorkOrderController extends Controller
         return back()->with($baru ? 'success' : 'error', $baru
             ? count($baru) . ' teknisi ditambahkan ke tim dan dikabari via Telegram.'
             : 'Teknisi yang dipilih sudah ada di tim.');
+    }
+
+    /** Admin menandai WO selesai (kendala sudah terselesaikan). Dipakai dari daftar & halaman detail. */
+    public function selesaikan(Request $request, WorkOrder $workOrder)
+    {
+        $data = $request->validate(['catatan' => 'required|string|max:2000'], ['catatan.required' => 'Tulis catatan penyelesaian.']);
+        try {
+            AlurWorkOrder::selesaikanAdmin($workOrder, $data['catatan']);
+        } catch (InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', $workOrder->nomor . ' ditandai selesai. Tiket tertaut ikut selesai; teknisi diminta melengkapi laporan kerja.');
     }
 
     public function batalkan(Request $request, WorkOrder $workOrder)

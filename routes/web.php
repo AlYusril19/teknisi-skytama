@@ -302,6 +302,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/work-order/{workOrder}/tugaskan', [WorkOrderController::class, 'tugaskan'])->name('work-order.tugaskan');
         Route::post('/work-order/{workOrder}/tambah-tim', [WorkOrderController::class, 'tambahTim'])->name('work-order.tambah-tim');
         Route::post('/work-order/{workOrder}/batalkan', [WorkOrderController::class, 'batalkan'])->name('work-order.batalkan');
+        Route::post('/work-order/{workOrder}/selesaikan', [WorkOrderController::class, 'selesaikan'])->name('work-order.selesaikan');
         Route::post('/work-order/{workOrder}/jeda-pengingat', [WorkOrderController::class, 'jedaPengingat'])->name('work-order.jeda-pengingat');
         Route::post('/work-order/{workOrder}/lanjutkan-pengingat', [WorkOrderController::class, 'lanjutkanPengingat'])->name('work-order.lanjutkan-pengingat');
         Route::post('/work-order/{workOrder}/saran', [WorkOrderController::class, 'saran'])->name('work-order.saran');
@@ -336,6 +337,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/tiket/{tiket}/buka', [TiketController::class, 'buka'])->name('tiket.buka');
         Route::post('/tiket/{tiket}/jadwal-tutup', [TiketController::class, 'jadwalTutup'])->name('tiket.jadwal-tutup');
         Route::post('/tiket/{tiket}/tautkan', [TiketController::class, 'tautkan'])->name('tiket.tautkan');
+        Route::post('/tiket-tutup-lewat-wo', [TiketController::class, 'tutupLewatWo'])->name('tiket.tutup-lewat-wo');
     });
     Route::resource('/jenis-pekerjaan', JenisPekerjaanController::class)->only(['index', 'store', 'update'])->parameters(['jenis-pekerjaan' => 'jenisPekerjaan'])->middleware('izin:jenis_pekerjaan');
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index')->middleware('izin:audit.lihat');
