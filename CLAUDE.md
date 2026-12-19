@@ -18,10 +18,18 @@ mulai dari dokumen di bawah, lalu buka hanya file yang ditunjuk.
 
 ## Commit & versi (bila owner minta commit)
 
-- Web ini sudah lama production: **jangan pakai kata "Beta"** di pesan commit atau nomor versi baru.
-- Format pesan commit rilis: `Version-x.y.z.w (ringkasan singkat)`, melanjutkan nomor terakhir
-  (commit terakhir yang masih ber-Beta: `Beta-Version-1.9.10.9` → berikutnya `Version-1.9.10.10`).
-- Penyebutan "Beta 1.9.x" di docs lama adalah riwayat; biarkan, jangan diubah.
+- Pakai **Semantic Versioning** (semver.org): `MAJOR.MINOR.PATCH`, tanpa "Beta", tanpa angka ke-4.
+  - **MAJOR** naik bila ada perubahan yang tidak kompatibel: respons/kontrak API berubah sehingga web lain wajib
+    ikut diubah, atau alur lama dihapus. MINOR dan PATCH kembali ke 0.
+  - **MINOR** naik untuk fitur atau menu baru yang kompatibel ke belakang. PATCH kembali ke 0.
+  - **PATCH** naik untuk perbaikan bug, keamanan, tampilan, atau dokumentasi tanpa fitur baru.
+- Pesan commit rilis: `vX.Y.Z: ringkasan singkat` (contoh `v1.12.0: ekspor laporan stok ke Excel`). Isi detail di
+  badan commit. Commit kecil yang bukan rilis (mis. hanya docs/aturan) boleh tanpa nomor versi.
+- Satu commit rilis = satu nomor versi, tidak dipakai ulang. Bila owner minta push, buat juga tag beranotasi
+  `git tag -a vX.Y.Z -m "ringkasan"` dan push tag-nya (`git push <remote> vX.Y.Z`).
+- Format lama ("Beta-...", "Version ...", "Version-1.9.10.x", "Billing_v0.1.x") adalah riwayat; jangan diubah.
+- Versi terakhir format lama: `Version-1.9.10.12` → rilis berikutnya `v1.10.0` (angka ke-4 dihapus), lalu lanjut
+  sesuai aturan di atas.
 - Push ke branch `master` (remote `skytama`, github teknisi-skytama).
 
 ## Ketergantungan ke Web Gudang
