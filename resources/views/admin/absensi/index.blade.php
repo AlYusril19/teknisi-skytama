@@ -89,7 +89,7 @@
                     <td class="small">
                         @if ($a && $a->{$j . '_at'})
                             <div class="d-flex align-items-center gap-2">
-                                @if ($a->{$j . '_foto'})<a href="{{ route('absensi.foto', [$a->id, $j]) }}" target="_blank"><img src="{{ route('absensi.foto', [$a->id, $j]) }}" alt="" width="36" height="36" class="rounded" style="object-fit:cover" loading="lazy"></a>@endif
+                                @if ($a->{$j . '_foto'})<a href="{{ route('absensi.foto', [$a->id, $j]) }}" class="foto-absen" data-judul="{{ $u->name }} · absen {{ $j }} {{ $a->{$j . '_at'}->format('d-m-Y H:i') }}"><img src="{{ route('absensi.foto', [$a->id, $j]) }}" alt="Selfie absen {{ $j }} {{ $u->name }}" width="36" height="36" class="rounded" style="object-fit:cover" loading="lazy"></a>@endif
                                 <div>
                                     <strong>{{ $a->{$j . '_at'}->format('H:i') }}</strong>
                                     @if ($j === 'masuk' && $a->status)<span class="badge bg-label-{{ $statusBadge[$a->status] ?? 'secondary' }}">{{ $a->status === 'telat' ? 'Telat ' . $a->menit_telat . 'm' : ($a->status === 'awal' ? 'Awal ' . $a->menit_awal . 'm' : \App\Models\Absensi::STATUS[$a->status]) }}</span>@endif
@@ -164,7 +164,7 @@
                         <td class="small">{{ $a->tanggal->format('d-m-Y') }}<div class="text-muted">{{ $a->jadwal_label }}</div></td>
                         <td class="small"><span class="badge bg-label-primary">{{ ucfirst($j) }}</span> {{ $a->{$j . '_at'}->format('H:i') }}
                             @if ($j === 'masuk' && $a->status)<div><span class="badge bg-label-{{ $statusBadge[$a->status] ?? 'secondary' }}">{{ \App\Models\Absensi::STATUS[$a->status] }}</span></div>@endif</td>
-                        <td>@if ($a->{$j . '_foto'})<a href="{{ route('absensi.foto', [$a->id, $j]) }}" target="_blank"><img src="{{ route('absensi.foto', [$a->id, $j]) }}" alt="" width="64" height="64" class="rounded" style="object-fit:cover" loading="lazy"></a>@endif</td>
+                        <td>@if ($a->{$j . '_foto'})<a href="{{ route('absensi.foto', [$a->id, $j]) }}" class="foto-absen" data-judul="{{ $nama[$a->user_id] ?? '#' . $a->user_id }} · absen {{ $j }} {{ $a->{$j . '_at'}->format('d-m-Y H:i') }}"><img src="{{ route('absensi.foto', [$a->id, $j]) }}" alt="Selfie absen {{ $j }}" width="64" height="64" class="rounded" style="object-fit:cover" loading="lazy"></a>@endif</td>
                         <td class="small">{{ $a->{$j . '_alasan'} }}
                             @if ($a->{$j . '_wajah_jarak'} !== null)<div class="text-muted">Jarak wajah {{ number_format($a->{$j . '_wajah_jarak'}, 2) }} (batas {{ $pengaturan['absen_wajah_ambang'] }})</div>@endif
                             @if ($a->{$j . '_lat'} !== null)<div><a href="{{ $peta($a->{$j . '_lat'}, $a->{$j . '_lng'}) }}" target="_blank" rel="noopener"><i class="bx bx-map"></i> Lihat lokasi</a></div>@endif
@@ -349,7 +349,7 @@
                 <tr>
                     <td>{{ $nama[$w->user_id] ?? '#' . $w->user_id }}</td>
                     <td class="small">{{ $w->created_at->format('d-m-Y H:i') }}</td>
-                    <td>@if ($w->foto)<a href="{{ route('absensi.foto-wajah', $w->id) }}" target="_blank"><img src="{{ route('absensi.foto-wajah', $w->id) }}" alt="" width="72" height="72" class="rounded" style="object-fit:cover" loading="lazy"></a>@endif</td>
+                    <td>@if ($w->foto)<a href="{{ route('absensi.foto-wajah', $w->id) }}" class="foto-absen" data-judul="{{ $nama[$w->user_id] ?? '#' . $w->user_id }} · foto cek wajah {{ $w->created_at->format('d-m-Y H:i') }}"><img src="{{ route('absensi.foto-wajah', $w->id) }}" alt="Foto cek wajah" width="72" height="72" class="rounded" style="object-fit:cover" loading="lazy"></a>@endif</td>
                     <td>{{ $w->jumlah_sampel }}</td>
                     @if ($bolehPutus)
                     <td>
@@ -576,4 +576,41 @@
     </div>
 </div>
 @endif
+
+{{-- foto selfie / foto cek wajah dibuka sebagai popup, bukan tab baru (tanpa JS: tautan tetap membuka fotonya) --}}
+<div class="modal fade" id="modalFotoAbsen" tabindex="-1" aria-labelledby="judulFotoAbsen" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title" id="judulFotoAbsen">Foto absen</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body p-2 text-center">
+                <img id="gambarFotoAbsen" src="" alt="" class="img-fluid rounded" style="max-height:75vh">
+            </div>
+        </div>
+    </div>
+</div>
+@endsection
+
+@section('js')
+<script>
+(function () {
+    const el = document.getElementById('modalFotoAbsen');
+    if (!el || !window.bootstrap) return;
+    const modal = bootstrap.Modal.getOrCreateInstance(el);
+    const gambar = document.getElementById('gambarFotoAbsen');
+    const judul = document.getElementById('judulFotoAbsen');
+    document.addEventListener('click', function (e) {
+        const a = e.target.closest('a.foto-absen');
+        if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        judul.textContent = a.dataset.judul || 'Foto absen';
+        gambar.alt = a.dataset.judul || 'Foto absen';
+        gambar.src = a.href;
+        modal.show();
+    });
+    el.addEventListener('hidden.bs.modal', () => { gambar.src = ''; });
+})();
+</script>
 @endsection
