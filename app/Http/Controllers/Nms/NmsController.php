@@ -10,6 +10,7 @@ use App\Nms\Models\Perangkat;
 use App\Nms\Models\Tautan;
 use App\Nms\Pengumpul;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /** Halaman NMS (hanya baca). Semua data dari tabel nms_*, tidak ada probe saat halaman dibuka. */
 class NmsController extends Controller
@@ -70,15 +71,35 @@ class NmsController extends Controller
             return $i ? ['nama' => $i->nama, 'alias' => $i->alias, 'id' => $i->id, 'in' => $i->in_bps, 'out' => $i->out_bps, 'oper' => $i->oper_status, 'mbps' => $i->kecepatan_mbps] : null;
         };
         $acuan = $perangkat->where('jenis', 'acuan');
+        $tautan = Tautan::with('a', 'b')->get();
+        // riwayat 1 jam untuk grafik mini di panel peta: trafik interface link/ISP & ping router (satu query per sensor)
+        $sejak = now()->subMinutes(65);
+        $idIf = $tautan->flatMap(fn ($t) => [$if($t->a_perangkat_id, $t->a_if)['id'] ?? null, $if($t->b_perangkat_id, $t->b_if)['id'] ?? null])
+            ->merge($perangkat->where('jenis', 'isp')->map(fn ($p) => $if($p->induk_id, $p->if_wan)['id'] ?? null))->filter()->unique()->values();
+        $riwayatIf = $idIf->isEmpty() ? collect() : DB::table('nms_sampel')->where('sensor', 'if')->whereIn('interface_id', $idIf)->where('waktu', '>=', $sejak)
+            ->orderBy('waktu')->get(['interface_id', 'nilai1', 'nilai2'])->groupBy('interface_id')
+            ->map(fn ($g) => $g->map(fn ($b) => [round((float) $b->nilai1), round((float) $b->nilai2)])->values());
+        $riwayatPing = DB::table('nms_sampel')->where('sensor', 'ping')->whereIn('perangkat_id', $perangkat->pluck('id'))->where('waktu', '>=', $sejak)
+            ->orderBy('waktu')->get(['perangkat_id', 'nilai1'])->groupBy('perangkat_id')
+            ->map(fn ($g) => $g->map(fn ($b) => $b->nilai1 === null ? null : round((float) $b->nilai1, 1))->values());
+        $ifLengkap = function ($pid, $nama) use ($if, $riwayatIf) {
+            $i = $if($pid, $nama);
+
+            return $i ? $i + ['riwayat' => $riwayatIf->get($i['id'], [])] : null;
+        };
 
         return response()->json([
             'simpul' => $perangkat->whereIn('jenis', ['server', 'router_core', 'router_distribusi', 'isp'])->map(fn ($p) => [
                 'id' => $p->id, 'nama' => $p->nama, 'jenis' => $p->jenis, 'status' => $p->status, 'x' => $p->peta_x, 'y' => $p->peta_y, 'grup' => $p->grup,
                 'latensi' => $p->latensi_ms, 'loss' => $p->loss_persen, 'cpu' => $p->cpu_persen, 'induk' => $p->induk_id,
-                'peran' => $p->peran_isp, 'urutan' => $p->urutan, 'wan' => $p->jenis === 'isp' ? $if($p->induk_id, $p->if_wan) : null,
+                'peran' => $p->peran_isp, 'urutan' => $p->urutan, 'wan' => $p->jenis === 'isp' ? $ifLengkap($p->induk_id, $p->if_wan) : null,
                 'url' => route('nms.perangkat', $p->id),
+                // tambahan untuk panel info peta (desktop)
+                'ip' => $p->ip, 'mem' => $p->mem_persen, 'uptime' => $p->uptime_detik, 'sejak' => $p->status_sejak?->format('d M H:i'),
+                'snmp' => $p->snmp_aktif ? $p->snmp_ok : null, 'inet' => $p->jenis === 'isp' && $p->internet_ok !== null ? ['ok' => $p->internet_ok, 'ms' => $p->internet_ms] : null,
+                'riwayat_ping' => $riwayatPing->get($p->id, []),
             ])->values(),
-            'tautan' => Tautan::with('a', 'b')->get()->map(fn ($t) => [
+            'tautan' => $tautan->map(fn ($t) => [
                 'id' => $t->id, 'a' => $t->a_perangkat_id, 'b' => $t->b_perangkat_id, 'jenis' => $t->jenis, 'status' => $t->status,
                 'label' => $t->nama(), 'kapasitas' => $t->kapasitas_mbps,
                 'port' => collect([[$t->a_perangkat_id, $t->a_if], [$t->b_perangkat_id, $t->b_if]])->map(function ($x) use ($interfaces) {
@@ -94,6 +115,8 @@ class NmsController extends Controller
                     'ok' => $t->ping_ok, 'ms' => $t->ping_ms, 'loss' => $t->ping_loss, 'kualitas' => $t->kualitasPing(),
                     'error' => $t->ping_error, 'jam' => $t->ping_at?->format('H:i'),
                 ] : null,
+                'if_a' => $ifLengkap($t->a_perangkat_id, $t->a_if), 'if_b' => $ifLengkap($t->b_perangkat_id, $t->b_if),
+                'nama_a' => $t->a?->nama, 'nama_b' => $t->b?->nama, 'sejak' => $t->status_sejak?->format('d M H:i'),
             ])->values(),
             'internet' => $acuan->isEmpty() ? null : $acuan->contains(fn ($a) => in_array($a->status, ['up', 'peringatan'], true)),
             'kejadian_terbuka' => Kejadian::terbuka()->count(),

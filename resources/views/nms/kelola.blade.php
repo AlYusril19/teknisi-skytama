@@ -58,8 +58,10 @@
 
 <div class="panel" id="tautan">
   <h2>Link peta jaringan</h2>
-  <form method="POST" action="{{ route('nms.tautan.simpan') }}" class="form-grid" style="margin-bottom:14px">
+  <div id="judul-ubah-link" class="pesan info" hidden style="display:flex;justify-content:space-between;align-items:center;gap:10px"></div>
+  <form method="POST" action="{{ route('nms.tautan.simpan') }}" id="form-link" data-tambah="{{ route('nms.tautan.simpan') }}" data-ubah="{{ route('nms.tautan.ubah', 999999999) }}" class="form-grid" style="margin-bottom:14px">
     @csrf
+    <input type="hidden" name="_method" value="PUT" disabled>
     <div><label>Dari</label><select name="a_perangkat_id" class="pilih-simpul" data-if="a_if" required><option value="">Pilih…</option>@foreach ($simpul as $s)<option value="{{ $s->id }}">{{ $s->nama }}</option>@endforeach</select></div>
     <div><label>Interface (opsional)</label><input name="a_if" list="dl-a_if" maxlength="64" placeholder="mis. sfp-sfpplus1"><datalist id="dl-a_if"></datalist></div>
     <div><label>Ke</label><select name="b_perangkat_id" class="pilih-simpul" data-if="b_if" required><option value="">Pilih…</option>@foreach ($simpul as $s)<option value="{{ $s->id }}">{{ $s->nama }}</option>@endforeach</select></div>
@@ -69,7 +71,8 @@
     <div><label>Label (opsional)</label><input name="label" maxlength="80"></div>
     <div><label>IP ujung “Ke” untuk ping (opsional)</label><input name="ping_ip" maxlength="45" placeholder="kosong = IP router tujuan"></div>
     <div><label><input type="hidden" name="ping_aktif" value="0"><input type="checkbox" name="ping_aktif" value="1" checked> Ping antar router</label></div>
-    <div><button class="tombol utama"><i class="bx bx-link"></i> Tambah link</button></div>
+    <div style="display:flex;gap:6px"><button class="tombol utama" id="tombol-link"><i class="bx bx-link"></i> Tambah link</button>
+      <button type="button" class="tombol" id="batal-ubah-link" hidden><i class="bx bx-x"></i> Batal</button></div>
   </form>
   <div id="saran-if" class="redup" style="font-size:12px;margin:-6px 0 10px"></div>
   <p class="redup" style="font-size:12px">Interface dipakai untuk status link (down bila interface down) dan angka trafik di peta. Daftar interface beserta <b>comment</b>-nya
@@ -98,7 +101,9 @@
             <button class="tombol kecil" title="Simpan"><i class="bx bx-save"></i></button>
           </form>
         </td>
-        <td><form method="POST" action="{{ route('nms.tautan.hapus', $t->id) }}" onsubmit="return confirm('Hapus link ini?')">@csrf @method('DELETE')<button class="tombol kecil bahaya"><i class="bx bx-trash"></i></button></form></td>
+        <td style="white-space:nowrap">
+          <button type="button" class="tombol kecil ubah-link" title="Ubah link" data-link="{{ json_encode(['id' => $t->id, 'nama' => $t->nama(), 'a_perangkat_id' => $t->a_perangkat_id, 'a_if' => $t->a_if, 'b_perangkat_id' => $t->b_perangkat_id, 'b_if' => $t->b_if, 'kapasitas_mbps' => $t->kapasitas_mbps, 'jenis' => $t->jenis, 'label' => $t->label, 'ping_ip' => $t->ping_ip, 'ping_aktif' => (bool) $t->ping_aktif]) }}"><i class="bx bx-edit"></i></button>
+          <form method="POST" action="{{ route('nms.tautan.hapus', $t->id) }}" onsubmit="return confirm('Hapus link ini?')" style="display:inline">@csrf @method('DELETE')<button class="tombol kecil bahaya" title="Hapus link"><i class="bx bx-trash"></i></button></form></td>
       </tr>
     @empty
       <tr><td colspan="8" class="redup">Belum ada link.</td></tr>
@@ -201,7 +206,7 @@
     dl.innerHTML = (IF[perangkat] || []).map(i => `<option value="${esc(i.n)}"${i.a ? ` label="${esc(i.a)}"` : ''}>${i.a ? esc(i.a) : ''}</option>`).join('');
   };
   // saran pasangan: interface yang comment-nya menyebut nama router seberang
-  const formLink = document.querySelector('#tautan form');
+  const formLink = document.getElementById('form-link');
   const namaSimpul = id => { const o = formLink.querySelector(`[name=a_perangkat_id] option[value="${id}"]`); return o ? o.textContent.trim() : ''; };
   const cocok = (dari, ke) => {
     const kunci = namaSimpul(ke).toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -221,6 +226,28 @@
     });
   };
   document.querySelectorAll('.pilih-simpul').forEach(s => s.addEventListener('change', () => { formLink.querySelector(`[name=${s.dataset.if}]`).value = ''; isiDatalist('dl-' + s.dataset.if, s.value); saran(); }));
+  // ubah link: isi form di atas dengan data link, kirim sebagai PUT; Batal = kembali ke mode tambah
+  const judulUbah = document.getElementById('judul-ubah-link'), batal = document.getElementById('batal-ubah-link'), tombolLink = document.getElementById('tombol-link');
+  const modeTambah = () => {
+    formLink.reset(); formLink.action = formLink.dataset.tambah;
+    formLink.querySelector('[name=_method]').disabled = true;
+    tombolLink.innerHTML = '<i class="bx bx-link"></i> Tambah link'; batal.hidden = true; judulUbah.hidden = true;
+    document.getElementById('saran-if').innerHTML = '';
+  };
+  document.querySelectorAll('.ubah-link').forEach(b => b.addEventListener('click', () => {
+    const d = JSON.parse(b.dataset.link);
+    formLink.action = formLink.dataset.ubah.replace('999999999', d.id);
+    formLink.querySelector('[name=_method]').disabled = false;
+    ['a_perangkat_id', 'a_if', 'b_perangkat_id', 'b_if', 'kapasitas_mbps', 'jenis', 'label', 'ping_ip'].forEach(k => { formLink.querySelector(`[name=${k}]`).value = d[k] ?? ''; });
+    formLink.querySelector('[name=ping_aktif][type=checkbox]').checked = !!d.ping_aktif;
+    isiDatalist('dl-a_if', d.a_perangkat_id); isiDatalist('dl-b_if', d.b_perangkat_id);
+    tombolLink.innerHTML = '<i class="bx bx-save"></i> Simpan perubahan'; batal.hidden = false;
+    judulUbah.hidden = false; judulUbah.innerHTML = `<span><i class="bx bx-edit"></i> Mengubah link <b>${esc(d.nama)}</b>. Ganti router atau interface akan mengulang status & ping link ini.</span>`;
+    document.getElementById('saran-if').innerHTML = '';
+    document.getElementById('tautan').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  batal.addEventListener('click', modeTambah);
+
   // form perangkat: tampilkan field sesuai jenis
   document.querySelectorAll('.form-perangkat').forEach(f => {
     const jenis = f.querySelector('[name=jenis]');

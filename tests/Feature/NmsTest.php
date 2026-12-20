@@ -376,6 +376,28 @@ class NmsTest extends TestCase
         $this->assertSame(1, Tautan::count());
         $this->masuk(1, 'superadmin')->post(route('nms.tautan.simpan'), ['a_perangkat_id' => $r->id, 'b_perangkat_id' => $r->id, 'jenis' => 'ring'])->assertSessionHasErrors('b_perangkat_id');
 
+        // ubah link lengkap: ganti interface, kapasitas, jenis, label; status & ping lama direset karena ujung berubah
+        $t = Tautan::sole();
+        $t->update(['status' => 'down', 'ping_ok' => false, 'ping_error' => 'timeout']);
+        Kejadian::create(['jenis' => 'tautan_putus', 'tautan_id' => $t->id, 'mulai' => now()]);
+        $this->masuk(1, 'superadmin')->get(route('nms.kelola'))->assertOk()->assertSee('ubah-link', false);
+        $this->masuk(1, 'superadmin')->put(route('nms.tautan.ubah', $t->id), [
+            'a_perangkat_id' => $r->id, 'a_if' => ' sfp1 ', 'b_perangkat_id' => $r2->id, 'b_if' => 'sfp2', 'kapasitas_mbps' => 10000,
+            'jenis' => 'uplink', 'label' => 'FO utama', 'ping_ip' => '10.9.9.2', 'ping_aktif' => '1',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $t->refresh();
+        $this->assertSame(['sfp1', 'sfp2', 10000, 'uplink', 'FO utama', '10.9.9.2', true], [$t->a_if, $t->b_if, $t->kapasitas_mbps, $t->jenis, $t->label, $t->ping_ip, (bool) $t->ping_aktif]);
+        $this->assertSame(['unknown', null, null], [$t->status, $t->ping_ok, $t->ping_error]);
+        $this->assertSame(0, Kejadian::terbuka()->where('tautan_id', $t->id)->count());
+        $this->assertDatabaseHas('audit_log', ['aksi' => 'nms.tautan.ubah']);
+        $this->masuk(1, 'superadmin')->put(route('nms.tautan.ubah', $t->id), ['a_perangkat_id' => $r->id, 'b_perangkat_id' => $r->id, 'jenis' => 'ring'])->assertSessionHasErrors('b_perangkat_id');
+        // hanya ganti label: status tidak direset
+        $t->update(['status' => 'up']);
+        $this->masuk(1, 'superadmin')->put(route('nms.tautan.ubah', $t->id), [
+            'a_perangkat_id' => $r->id, 'a_if' => 'sfp1', 'b_perangkat_id' => $r2->id, 'b_if' => 'sfp2', 'kapasitas_mbps' => 10000, 'jenis' => 'uplink', 'label' => 'FO', 'ping_ip' => '10.9.9.2', 'ping_aktif' => '1',
+        ])->assertRedirect();
+        $this->assertSame(['FO', 'up'], [$t->fresh()->label, $t->fresh()->status]);
+
         // ubah tanpa mengisi community: community lama tetap
         $this->masuk(1, 'superadmin')->put(route('nms.perangkat.ubah', $r->id), ['nama' => 'Core-1 Baru', 'jenis' => 'router_core', 'ip' => '10.0.0.1', 'snmp_aktif' => 1, 'aktif' => 1])->assertRedirect();
         $this->assertSame('rahasia-ro', $r->fresh()->snmp_community);
@@ -769,6 +791,12 @@ class NmsTest extends TestCase
         $json = $admin->getJson(route('nms.peta.data'))->assertOk()->json();
         $this->assertSame('Area Utara', collect($json['simpul'])->firstWhere('id', $a->id)['grup']);
         $this->assertSame('sfp1 (ke-Core-2 FO) ↔ sfp2', $json['tautan'][0]['port']);
+        // data panel info peta: port & comment tiap ujung, nama ujung, riwayat 1 jam
+        $this->assertSame('ke-Core-2 FO', $json['tautan'][0]['if_a']['alias']);
+        $this->assertSame('sfp2', $json['tautan'][0]['if_b']['nama']);
+        $this->assertSame('Core-2', $json['tautan'][0]['nama_b']);
+        $this->assertSame([], $json['tautan'][0]['if_a']['riwayat']);
+        $this->assertArrayHasKey('mem', $json['simpul'][0]);
         $admin->get(route('nms.peta'))->assertOk()->assertSee('ciut-semua', false);
     }
     public function test_ping_antar_link_lewat_api_mikrotik(): void

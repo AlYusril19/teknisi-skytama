@@ -124,10 +124,11 @@ class KelolaNmsController extends Controller
         return redirect()->route('nms.kelola')->with('success', "Perangkat {$perangkat->nama} dihapus.");
     }
 
-    public function simpanTautan(Request $request)
+    private function aturanTautan(): array
     {
         $simpul = Rule::exists('nms_perangkat', 'id')->whereIn('jenis', Perangkat::SIMPUL);
-        $d = $request->validate([
+
+        return [
             'a_perangkat_id' => ['required', 'integer', $simpul],
             'a_if' => ['nullable', 'string', 'max:64'],
             'b_perangkat_id' => ['required', 'integer', 'different:a_perangkat_id', $simpul],
@@ -137,7 +138,12 @@ class KelolaNmsController extends Controller
             'label' => ['nullable', 'string', 'max:80'],
             'ping_ip' => ['nullable', 'ip'],
             'ping_aktif' => ['nullable', 'boolean'],
-        ]);
+        ];
+    }
+
+    public function simpanTautan(Request $request)
+    {
+        $d = $request->validate($this->aturanTautan());
         $d['ping_aktif'] = ! array_key_exists('ping_aktif', $d) || ! empty($d['ping_aktif']);
         $t = Tautan::create($d);
         Audit::catat('nms.tautan.tambah', $t, null, 'Tambah link NMS ' . $t->nama());
@@ -145,15 +151,41 @@ class KelolaNmsController extends Controller
         return redirect()->route('nms.kelola')->with('success', 'Link ' . $t->nama() . ' ditambahkan.');
     }
 
-    /** Ubah pengaturan ping antar-link (IP tujuan, aktif). */
+    /**
+     * Ubah link. Dari tombol Ubah (semua kolom: ujung, interface, kapasitas, jenis, label, ping) atau
+     * dari form ping di tabel (hanya ping_ip & ping_aktif, tanpa a_perangkat_id).
+     */
     public function ubahTautan(Request $request, Tautan $tautan)
     {
-        $d = $request->validate(['ping_ip' => ['nullable', 'ip'], 'ping_aktif' => ['nullable', 'boolean']]);
-        $tautan->update(['ping_ip' => $d['ping_ip'] ?? null, 'ping_aktif' => ! empty($d['ping_aktif'])]
-            + (empty($d['ping_aktif']) ? ['ping_ok' => null, 'ping_ms' => null, 'ping_loss' => null, 'ping_error' => null] : []));
-        Audit::catat('nms.tautan.ubah', $tautan, null, 'Ubah ping link NMS ' . $tautan->nama());
+        if (! $request->has('a_perangkat_id')) {
+            $d = $request->validate(['ping_ip' => ['nullable', 'ip'], 'ping_aktif' => ['nullable', 'boolean']]);
+            $tautan->update(['ping_ip' => $d['ping_ip'] ?? null, 'ping_aktif' => ! empty($d['ping_aktif'])]
+                + (empty($d['ping_aktif']) ? ['ping_ok' => null, 'ping_ms' => null, 'ping_loss' => null, 'ping_error' => null] : []));
+            Audit::catat('nms.tautan.ubah', $tautan, null, 'Ubah ping link NMS ' . $tautan->nama());
 
-        return redirect()->to(route('nms.kelola') . '#tautan')->with('success', 'Link ' . $tautan->nama() . ' disimpan.');
+            return redirect()->to(route('nms.kelola') . '#tautan')->with('success', 'Link ' . $tautan->nama() . ' disimpan.');
+        }
+
+        $d = $request->validate($this->aturanTautan());
+        $d['ping_aktif'] = ! empty($d['ping_aktif']);
+        $d['a_if'] = filled($d['a_if'] ?? null) ? trim($d['a_if']) : null;
+        $d['b_if'] = filled($d['b_if'] ?? null) ? trim($d['b_if']) : null;
+        $namaLama = $tautan->nama();
+        $tautan->fill($d);
+        $ujungBerubah = $tautan->isDirty(['a_perangkat_id', 'b_perangkat_id', 'a_if', 'b_if', 'ping_ip']);
+        if ($ujungBerubah || ! $d['ping_aktif']) {
+            // hasil ping & status lama tidak berlaku lagi untuk ujung / interface baru; diukur ulang putaran berikutnya
+            $tautan->fill(['ping_ok' => null, 'ping_ms' => null, 'ping_loss' => null, 'ping_error' => null, 'ping_at' => null]);
+        }
+        if ($tautan->isDirty(['a_perangkat_id', 'b_perangkat_id', 'a_if', 'b_if'])) {
+            $tautan->fill(['status' => 'unknown', 'status_sejak' => now()]);
+            Kejadian::where('tautan_id', $tautan->id)->whereNull('selesai')->update(['selesai' => now()]);
+        }
+        $tautan->save();
+        $tautan->load('a', 'b');
+        Audit::catat('nms.tautan.ubah', $tautan, null, "Ubah link NMS {$namaLama}" . ($namaLama !== $tautan->nama() ? ' → ' . $tautan->nama() : ''));
+
+        return redirect()->to(route('nms.kelola') . '#tautan')->with('success', 'Link ' . $tautan->nama() . ' diperbarui.');
     }
 
     public function hapusTautan(Tautan $tautan)
