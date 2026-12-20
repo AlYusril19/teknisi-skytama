@@ -40,63 +40,70 @@ class Rangkuman
         ];
 
         $pppoe = \App\Nms\Models\Pppoe::tersedia() ? $this->rangkumPppoe($kini) : null;
+        // mitra dedicated: struktur tabel sama dengan PPPoE, lama simpan ikut nms.pppoe
+        $mitra = \App\Nms\Models\Mitra::tersedia() ? $this->rangkumPppoe($kini, 'nms_mitra', 'mitra_id') : null;
 
-        return ['jam' => $jam, 'hari' => $hari, 'hapus' => $hapus, 'pppoe' => $pppoe];
+        return ['jam' => $jam, 'hari' => $hari, 'hapus' => $hapus, 'pppoe' => $pppoe, 'mitra' => $mitra];
     }
 
-    /** Rollup sampel PPPoE (Tahap 2/3): per jam (bps rata-rata & puncak, byte, ping) lalu per hari; hapus data lama. */
-    private function rangkumPppoe(Carbon $kini): array
+    /**
+     * Rollup sampel pelanggan (PPPoE Tahap 2/3, juga mitra dedicated): per jam (bps rata-rata & puncak, byte, ping) lalu per hari;
+     * hapus data lama. Tabel {$awalan}_sampel & {$awalan}_rollup, kolom id = $kolomId.
+     */
+    private function rangkumPppoe(Carbon $kini, string $awalan = 'nms_pppoe', string $kolomId = 'pppoe_id'): array
     {
+        $sampel = $awalan . '_sampel';
+        $rollup = $awalan . '_rollup';
         $c = config('nms.pppoe');
         $mulai = $kini->copy()->subHours(max(2, (int) $c['simpan_mentah_jam']))->startOfHour();
-        $terakhir = DB::table('nms_pppoe_rollup')->where('tingkat', 'jam')->max('waktu');
+        $terakhir = DB::table($rollup)->where('tingkat', 'jam')->max('waktu');
         if ($terakhir && Carbon::parse($terakhir)->gt($mulai)) {
             $mulai = Carbon::parse($terakhir)->startOfHour();
         }
         $jam = 0;
         if ($mulai->lt($kini->copy()->startOfHour())) {
-            $baris = DB::table('nms_pppoe_sampel')->where('waktu', '>=', $mulai)->where('waktu', '<', $kini->copy()->startOfHour())
-                ->selectRaw("pppoe_id, DATE_FORMAT(waktu, '%Y-%m-%d %H:00:00') as ember,
+            $baris = DB::table($sampel)->where('waktu', '>=', $mulai)->where('waktu', '<', $kini->copy()->startOfHour())
+                ->selectRaw("{$kolomId} as kid, DATE_FORMAT(waktu, '%Y-%m-%d %H:00:00') as ember,
                     AVG(unduh_bps) as unduh_avg, MAX(unduh_bps) as unduh_max, AVG(unggah_bps) as unggah_avg, MAX(unggah_bps) as unggah_max,
                     COALESCE(SUM(byte_unduh), 0) as byte_unduh, COALESCE(SUM(byte_unggah), 0) as byte_unggah,
                     AVG(ping_ms) as ping_ms, AVG(ping_loss) as ping_loss, COUNT(unduh_bps) as jumlah, COUNT(ping_loss) as jumlah_ping")
-                ->groupBy('pppoe_id', 'ember')->get();
-            $jam = $this->simpanPppoe('jam', $baris);
+                ->groupBy($kolomId, 'ember')->get();
+            $jam = $this->simpanPppoe('jam', $baris, $rollup, $kolomId);
         }
 
         $mulaiHari = $kini->copy()->subDays(max(2, (int) $c['simpan_jam_hari']))->startOfDay();
-        $terakhirHari = DB::table('nms_pppoe_rollup')->where('tingkat', 'hari')->max('waktu');
+        $terakhirHari = DB::table($rollup)->where('tingkat', 'hari')->max('waktu');
         if ($terakhirHari && Carbon::parse($terakhirHari)->gt($mulaiHari)) {
             $mulaiHari = Carbon::parse($terakhirHari)->startOfDay();
         }
         $hari = 0;
         if ($mulaiHari->lt($kini->copy()->startOfDay())) {
-            $baris = DB::table('nms_pppoe_rollup')->where('tingkat', 'jam')->where('waktu', '>=', $mulaiHari)->where('waktu', '<', $kini->copy()->startOfDay())
-                ->selectRaw("pppoe_id, DATE_FORMAT(waktu, '%Y-%m-%d 00:00:00') as ember,
+            $baris = DB::table($rollup)->where('tingkat', 'jam')->where('waktu', '>=', $mulaiHari)->where('waktu', '<', $kini->copy()->startOfDay())
+                ->selectRaw("{$kolomId} as kid, DATE_FORMAT(waktu, '%Y-%m-%d 00:00:00') as ember,
                     SUM(unduh_avg * jumlah) / NULLIF(SUM(CASE WHEN unduh_avg IS NULL THEN 0 ELSE jumlah END), 0) as unduh_avg, MAX(unduh_max) as unduh_max,
                     SUM(unggah_avg * jumlah) / NULLIF(SUM(CASE WHEN unggah_avg IS NULL THEN 0 ELSE jumlah END), 0) as unggah_avg, MAX(unggah_max) as unggah_max,
                     SUM(byte_unduh) as byte_unduh, SUM(byte_unggah) as byte_unggah,
                     SUM(ping_ms * jumlah_ping) / NULLIF(SUM(CASE WHEN ping_ms IS NULL THEN 0 ELSE jumlah_ping END), 0) as ping_ms,
                     SUM(ping_loss * jumlah_ping) / NULLIF(SUM(jumlah_ping), 0) as ping_loss,
                     SUM(jumlah) as jumlah, SUM(jumlah_ping) as jumlah_ping")
-                ->groupBy('pppoe_id', 'ember')->get();
-            $hari = $this->simpanPppoe('hari', $baris);
+                ->groupBy($kolomId, 'ember')->get();
+            $hari = $this->simpanPppoe('hari', $baris, $rollup, $kolomId);
         }
 
         return ['jam' => $jam, 'hari' => $hari, 'hapus' => [
-            'mentah' => DB::table('nms_pppoe_sampel')->where('waktu', '<', $kini->copy()->subHours((int) $c['simpan_mentah_jam']))->delete(),
-            'jam' => DB::table('nms_pppoe_rollup')->where('tingkat', 'jam')->where('waktu', '<', $kini->copy()->subDays((int) $c['simpan_jam_hari']))->delete(),
-            'hari' => DB::table('nms_pppoe_rollup')->where('tingkat', 'hari')->where('waktu', '<', $kini->copy()->subDays((int) $c['simpan_harian_hari']))->delete(),
+            'mentah' => DB::table($sampel)->where('waktu', '<', $kini->copy()->subHours((int) $c['simpan_mentah_jam']))->delete(),
+            'jam' => DB::table($rollup)->where('tingkat', 'jam')->where('waktu', '<', $kini->copy()->subDays((int) $c['simpan_jam_hari']))->delete(),
+            'hari' => DB::table($rollup)->where('tingkat', 'hari')->where('waktu', '<', $kini->copy()->subDays((int) $c['simpan_harian_hari']))->delete(),
         ]];
     }
 
-    private function simpanPppoe(string $tingkat, $baris): int
+    private function simpanPppoe(string $tingkat, $baris, string $rollup = 'nms_pppoe_rollup', string $kolomId = 'pppoe_id'): int
     {
         $kolom = ['unduh_avg', 'unduh_max', 'unggah_avg', 'unggah_max', 'byte_unduh', 'byte_unggah', 'ping_ms', 'ping_loss', 'jumlah', 'jumlah_ping'];
-        $data = $baris->map(fn ($b) => ['tingkat' => $tingkat, 'pppoe_id' => $b->pppoe_id, 'waktu' => $b->ember]
+        $data = $baris->map(fn ($b) => ['tingkat' => $tingkat, $kolomId => $b->kid, 'waktu' => $b->ember]
             + collect($kolom)->mapWithKeys(fn ($k) => [$k => in_array($k, ['byte_unduh', 'byte_unggah', 'jumlah', 'jumlah_ping'], true) ? (int) $b->$k : $b->$k])->all())->all();
         foreach (array_chunk($data, 500) as $potong) {
-            DB::table('nms_pppoe_rollup')->upsert($potong, ['tingkat', 'pppoe_id', 'waktu'], $kolom);
+            DB::table($rollup)->upsert($potong, ['tingkat', $kolomId, 'waktu'], $kolom);
         }
 
         return count($data);

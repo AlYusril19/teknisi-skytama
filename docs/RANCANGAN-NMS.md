@@ -49,6 +49,7 @@ Perkiraan beban tahap 2+3 (500 PPPoE, 5 menit): bulkwalk ±0,5–1 detik per rou
 | Kredensial | `App\Nms\KredensialNms`: key Billing, token bot Telegram, user & password API MikroTik bisa diisi di Kelola (tabel `pengaturan`, kunci `nms_kred_*`, rahasia dienkripsi APP_KEY). Nilai web dipakai lebih dulu, kosong = `.env` |
 | Notifikasi | `App\Nms\NotifikasiNms` (dipanggil `Pengumpul` di akhir putaran; pengaturan di tabel `pengaturan` kunci `nms_notif_*`) |
 | PPPoE (Tahap 2/3) | `ProbePppoe` (memakai `Putaran::$dinamis` hasil `ProbeSnmp`), `ProbePingPelanggan`, `App\Nms\BillingNms` (Klien API read-only), model `Pppoe` |
+| Mitra dedicated | `ProbeMitra` (setelah SNMP): daftar `BillingNms::daftarDedicated()` (`GET network/monitoring/clients?state=all&type=dedicated`, endpoint lama, tanpa ubah Billing). VLAN otomatis = interface router yang subnetnya memuat IP mitra, prefix terpanjang (`SnmpExt` membaca IP-MIB `ipAddrTable` hanya saat `NMS_MITRA_AKTIF`, diteruskan lewat `Putaran::$ipInterface`); bisa dipilih manual (`PUT /nms/mitra/{id}/vlan`, `vlan_manual`). Bandwidth = selisih counter interface VLAN (`Putaran::$byteInterface`; keluar router = unduh mitra). Ping IP mitra dari server (`NMS_MITRA_PING`). Status: router tak menjawab = `unknown`; VLAN down atau IP tak membalas = `down` → kejadian `mitra_down` (`nms_kejadian.mitra_id`, ikut notifikasi Telegram); latensi/loss di atas `NMS_MITRA_AMBANG_*` = `peringatan`. Mitra yang hilang dari Billing ditandai `di_billing=false` (tidak dipantau, data tetap) |
 
 **Menambah probe baru** (misalnya `ProbeMikrotikApi`, `ProbePppoe`): buat kelas yang mengimplementasikan `App\Nms\Probe\Probe`,
 simpan hasilnya ke tabel sendiri atau `nms_sampel` dengan nilai `sensor` baru (maks 10 karakter), lalu daftarkan di `config/nms.php`.
@@ -84,6 +85,7 @@ Probe menerima `Putaran` (waktu sampel, `waktuHabis()`, hasil probe sebelumnya, 
 | `nms_pppoe` | Sesi PPPoE per router + username: online, counter & bps terakhir (unduh = keluar dari router), data Billing (kode, nama, paket, IP), ping & kualitas terakhir |
 | `nms_pppoe_sampel` | Sampel 5 menit per sesi: unduh/unggah bps, byte unduh/unggah (untuk kuota), ping & loss. Simpan 48 jam |
 | `nms_pppoe_rollup` | `jam` (35 hari) & `hari` (400 hari): rata-rata & puncak bps, total byte, rata-rata ping/loss. Kuota bulan = rollup hari bulan ini + sampel hari ini |
+| `nms_mitra`, `nms_mitra_sampel`, `nms_mitra_rollup` | Mitra dedicated (migrasi `2027_01_12_100005`): data Billing per `layanan_id`, VLAN (router, interface, subnet, manual), status & nilai terakhir. Sampel & rollup sama bentuknya dengan PPPoE (`Rangkuman`/`Grafik`/`Kuota` dipakai bersama), lama simpan ikut `nms.pppoe` |
 
 - bps = selisih counter 64-bit × 8 / detik. Counter turun (reboot / interface dibuat ulang) atau jeda > 3 putaran = sampel dilewati, bukan lonjakan palsu.
 - Simpan: mentah 48 jam (`NMS_SIMPAN_MENTAH_JAM`), rollup jam 35 hari, rollup hari 400 hari. Grafik 1 jam & 1 hari dari mentah, 1 minggu & 1 bulan dari rollup jam (garis rata-rata + puncak, seperti MRTG).
@@ -100,6 +102,8 @@ Probe menerima `Putaran` (waktu sampel, `waktuHabis()`, hasil probe sebelumnya, 
 | Riwayat down/up | `GET /nms/riwayat` | sama |
 | Pelanggan PPPoE (cari, filter router/status/kualitas buruk, urut trafik/kuota/ping) | `GET /nms/pppoe` | `nms.lihat` atau `nms.kelola` |
 | Detail pelanggan (grafik bandwidth & ping, pemakaian harian 31 hari, grafik live) | `GET /nms/pppoe/{id}`, `/grafik`, `/live` (dibatasi 1×/2 detik per user) | sama |
+| Mitra dedicated (status, VLAN, bandwidth, kuota, ping; filter bermasalah / VLAN belum diketahui) | `GET /nms/mitra` | `nms.lihat` atau `nms.kelola` |
+| Detail mitra (grafik bandwidth VLAN & ping, harian 31 hari, riwayat down, live VLAN) | `GET /nms/mitra/{id}`, `/grafik`, `/live`; pilih VLAN manual `PUT /nms/mitra/{id}/vlan` (`nms.kelola`) | sama |
 | Kredensial khusus baca (simpan terenkripsi, hapus = kembali ke `.env`) dan uji koneksi Billing / bot Telegram / API MikroTik (1×/10 detik per jenis) | `POST /nms/kredensial`, `POST /nms/kredensial/uji` | `nms.kelola` |
 | Pengaturan notifikasi Telegram (aktif/nonaktif, chat, jenis, tunda, pulih), kirim pesan uji (1×/30 detik) | `POST /nms/notifikasi`, `POST /nms/notifikasi/uji` | `nms.kelola` |
 | Kelola perangkat & link, simpan posisi peta, Periksa sekarang (dibatasi 1×/menit) | `/nms/kelola*`, `POST /nms/peta/posisi`, `POST /nms/periksa` | `nms.kelola` |

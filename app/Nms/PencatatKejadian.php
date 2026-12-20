@@ -16,13 +16,14 @@ class PencatatKejadian
      * @param  array<string, array{jenis: string, perangkat_id: ?int, tautan_id: ?int, keterangan: ?string}>  $aktif  kunci = jenis:perangkat:tautan
      * @param  int[]  $perangkatDiperiksa
      * @param  int[]  $tautanDiperiksa
+     * @param  int[]  $mitraDiperiksa  mitra dedicated yang statusnya ditentukan putaran ini (kunci $aktif memuat mitra_id)
      * @return array{buka: int, tutup: int}
      */
-    public static function sinkron(array $aktif, Carbon $waktu, array $perangkatDiperiksa, array $tautanDiperiksa): array
+    public static function sinkron(array $aktif, Carbon $waktu, array $perangkatDiperiksa, array $tautanDiperiksa, array $mitraDiperiksa = []): array
     {
         $buka = 0;
         $tutup = 0;
-        $terbuka = Kejadian::terbuka()->get()->keyBy(fn ($k) => self::kunci($k->jenis, $k->perangkat_id, $k->tautan_id));
+        $terbuka = Kejadian::terbuka()->get()->keyBy(fn ($k) => self::kunci($k->jenis, $k->perangkat_id, $k->tautan_id, $k->mitra_id ?? null));
 
         foreach ($aktif as $kunci => $k) {
             if ($ada = $terbuka->get($kunci)) {
@@ -34,7 +35,7 @@ class PencatatKejadian
             Kejadian::create([
                 'jenis' => $k['jenis'], 'perangkat_id' => $k['perangkat_id'], 'tautan_id' => $k['tautan_id'],
                 'mulai' => $waktu, 'keterangan' => $k['keterangan'] ? mb_substr($k['keterangan'], 0, 255) : null,
-            ]);
+            ] + (! empty($k['mitra_id']) ? ['mitra_id' => $k['mitra_id']] : []));
             $buka++;
         }
 
@@ -42,9 +43,11 @@ class PencatatKejadian
             if (isset($aktif[$kunci])) {
                 continue;
             }
-            $milikPutaran = $k->tautan_id
-                ? in_array($k->tautan_id, $tautanDiperiksa, true)
-                : ($k->perangkat_id === null || in_array($k->perangkat_id, $perangkatDiperiksa, true));
+            $milikPutaran = match (true) {
+                ! empty($k->mitra_id) => in_array((int) $k->mitra_id, $mitraDiperiksa, true),
+                (bool) $k->tautan_id => in_array($k->tautan_id, $tautanDiperiksa, true),
+                default => $k->perangkat_id === null || in_array($k->perangkat_id, $perangkatDiperiksa, true),
+            };
             if ($milikPutaran) {
                 $k->update(['selesai' => $waktu]);
                 $tutup++;
@@ -54,8 +57,8 @@ class PencatatKejadian
         return ['buka' => $buka, 'tutup' => $tutup];
     }
 
-    public static function kunci(string $jenis, ?int $perangkatId, ?int $tautanId): string
+    public static function kunci(string $jenis, ?int $perangkatId, ?int $tautanId, ?int $mitraId = null): string
     {
-        return $jenis . ':' . ($perangkatId ?? '-') . ':' . ($tautanId ?? '-');
+        return $jenis . ':' . ($perangkatId ?? '-') . ':' . ($tautanId ?? '-') . ($mitraId ? ':m' . $mitraId : '');
     }
 }

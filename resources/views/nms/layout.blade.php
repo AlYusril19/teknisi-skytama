@@ -86,6 +86,9 @@
       @if (config('nms.pppoe.aktif'))
         <a href="{{ route('nms.pppoe') }}" class="{{ request()->routeIs('nms.pppoe*') ? 'aktif' : '' }}"><i class="bx bx-user-voice"></i> Pelanggan PPPoE</a>
       @endif
+      @if (config('nms.mitra.aktif'))
+        <a href="{{ route('nms.mitra') }}" class="{{ request()->routeIs('nms.mitra*') ? 'aktif' : '' }}"><i class="bx bx-buildings"></i> Mitra dedicated</a>
+      @endif
       {{-- Halaman NMS berikutnya ditambahkan di sini. --}}
       @if (punyaIzin('nms.kelola'))
         <div class="pisah">Pengaturan</div>

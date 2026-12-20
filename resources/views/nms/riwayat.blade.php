@@ -15,7 +15,7 @@
     @forelse ($kejadian as $k)
       <tr>
         <td><span class="lencana s-{{ in_array($k->jenis, ['peringatan', 'failover', 'tautan_putus']) ? 'peringatan' : ($k->jenis === 'terdampak' ? 'terdampak' : 'down') }}">{{ $k->labelJenis() }}</span></td>
-        <td>@if ($k->perangkat)<a href="{{ route('nms.perangkat', $k->perangkat_id) }}">{{ $k->perangkat->nama }}</a>@else{{ $k->tautan?->nama() ?? 'Jaringan' }}@endif</td>
+        <td>@if ($k->perangkat)<a href="{{ route('nms.perangkat', $k->perangkat_id) }}">{{ $k->perangkat->nama }}</a>@elseif ($k->mitra_id && $k->mitra)<a href="{{ route('nms.mitra.detail', $k->mitra_id) }}">{{ $k->namaObjek() }}</a>@else{{ $k->namaObjek() }}@endif</td>
         <td class="mono">{{ $k->mulai->format('d M Y H:i') }}</td>
         <td class="mono">@if ($k->selesai){{ $k->selesai->format('d M H:i') }}@else<span class="lencana s-down">Berlangsung</span>@endif</td>
         <td class="mono">{{ \App\Nms\Format::durasi($k->durasiDetik()) }}</td>

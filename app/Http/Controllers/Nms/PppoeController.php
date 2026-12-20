@@ -27,30 +27,9 @@ class PppoeController extends Controller
         return ProbePppoe::aktif() ? null : response()->view('nms.pppoe_nonaktif');
     }
 
-    /** Kuota (byte) hari ini dari sampel mentah, dan bulan ini = rollup harian bulan berjalan + hari ini. */
     private function kuota(?array $ids = null): array
     {
-        $hariIni = now()->startOfDay();
-        $q = DB::table('nms_pppoe_sampel')->where('waktu', '>=', $hariIni)
-            ->selectRaw('pppoe_id, COALESCE(SUM(byte_unduh), 0) as u, COALESCE(SUM(byte_unggah), 0) as g')->groupBy('pppoe_id');
-        $ids !== null && $q->whereIn('pppoe_id', $ids);
-        $hari = $q->get()->keyBy('pppoe_id');
-        $q = DB::table('nms_pppoe_rollup')->where('tingkat', 'hari')->where('waktu', '>=', now()->startOfMonth())->where('waktu', '<', $hariIni)
-            ->selectRaw('pppoe_id, SUM(byte_unduh) as u, SUM(byte_unggah) as g')->groupBy('pppoe_id');
-        $ids !== null && $q->whereIn('pppoe_id', $ids);
-        $bulan = $q->get()->keyBy('pppoe_id');
-
-        $hasil = [];
-        foreach ($hari->keys()->merge($bulan->keys())->unique() as $id) {
-            $h = $hari->get($id);
-            $b = $bulan->get($id);
-            $hasil[$id] = [
-                'hari' => (int) ($h->u ?? 0) + (int) ($h->g ?? 0),
-                'bulan' => (int) ($h->u ?? 0) + (int) ($h->g ?? 0) + (int) ($b->u ?? 0) + (int) ($b->g ?? 0),
-            ];
-        }
-
-        return $hasil;
+        return \App\Nms\Kuota::hitung('nms_pppoe', 'pppoe_id', $ids);
     }
 
     public function index(Request $request)

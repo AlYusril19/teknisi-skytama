@@ -11,7 +11,8 @@ interface PengujiSnmp
      * @return array{
      *   sistem: array{nama: ?string, deskripsi: ?string, uptime_detik: ?int},
      *   cpu_persen: ?float, mem_persen: ?float,
-     *   interfaces: array<int, array{nama: string, alias: ?string, kecepatan_mbps: ?int, oper_status: ?int, in: ?string, out: ?string}>
+     *   interfaces: array<int, array{nama: string, alias: ?string, kecepatan_mbps: ?int, oper_status: ?int, in: ?string, out: ?string}>,
+     *   ip?: list<array{if_index: int, ip: string, mask: string}>  (IPv4 per interface; hanya saat nms.mitra.aktif)
      * }
      *
      * @throws \RuntimeException bila perangkat tidak menjawab / SNMP tidak tersedia

@@ -34,6 +34,18 @@ class Putaran
     /** Hasil ping antar router per link putaran ini. @var array<int, bool> tautan_id => berhasil */
     public array $linkPing = [];
 
+    /** IPv4 per interface router putaran ini (untuk mitra). @var array<int, list<array{if_index: int, ip: string, mask: string}>> */
+    public array $ipInterface = [];
+
+    /** Byte terpakai interface sejak putaran lalu. @var array<int, array{0: ?int, 1: ?int}> interface_id => [masuk, keluar] */
+    public array $byteInterface = [];
+
+    /** Mitra yang statusnya ditentukan putaran ini. @var int[] */
+    public array $mitraDiperiksa = [];
+
+    /** Mitra down putaran ini. @var array<int, string> mitra_id => keterangan */
+    public array $mitraDown = [];
+
     public function __construct(?Carbon $waktu = null, private ?int $batasDetik = null)
     {
         $this->waktu = ($waktu ?? now())->copy()->second(0);

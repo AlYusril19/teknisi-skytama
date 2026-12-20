@@ -27,6 +27,8 @@ class SnmpExt implements PengujiSnmp
     private const HR_STOR_DESCR = '1.3.6.1.2.1.25.2.3.1.3';
     private const HR_STOR_SIZE = '1.3.6.1.2.1.25.2.3.1.5';
     private const HR_STOR_USED = '1.3.6.1.2.1.25.2.3.1.6';
+    private const IP_AD_IFINDEX = '1.3.6.1.2.1.4.20.1.2';   // IP-MIB ipAddrTable (IPv4), index = alamat IP
+    private const IP_AD_MASK = '1.3.6.1.2.1.4.20.1.3';
 
     public function baca(Perangkat $perangkat): array
     {
@@ -76,7 +78,19 @@ class SnmpExt implements PengujiSnmp
                 }
             }
 
+            // alamat IP per interface hanya dibaca bila fitur mitra aktif (cocokkan VLAN mitra lewat subnet)
+            $ip = [];
+            if (config('nms.mitra.aktif')) {
+                $mask = $this->walk($snmp, self::IP_AD_MASK);
+                foreach ($this->walk($snmp, self::IP_AD_IFINDEX) as $alamat => $idx) {
+                    if (filter_var($alamat, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && filter_var($mask[$alamat] ?? '', FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                        $ip[] = ['if_index' => (int) $idx, 'ip' => $alamat, 'mask' => $mask[$alamat]];
+                    }
+                }
+            }
+
             return [
+                'ip' => $ip,
                 'sistem' => [
                     'nama' => $sys[self::SYS_NAME] ?? null,
                     'deskripsi' => isset($sys[self::SYS_DESCR]) ? mb_substr((string) $sys[self::SYS_DESCR], 0, 190) : null,

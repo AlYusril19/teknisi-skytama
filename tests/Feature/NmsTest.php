@@ -43,7 +43,8 @@ class NmsTest extends TestCase
         $this->palsukanApi();
         // saklar dipatok di tes, tidak ikut .env lokal
         config(['nms.aktif' => true, 'nms.pppoe.aktif' => false, 'nms.ping_pelanggan.aktif' => false,
-            'nms.mikrotik.aktif' => false, 'nms.mikrotik.user' => null, 'nms.mikrotik.ping_link' => false, 'nms.telegram.bot_token' => null]);
+            'nms.mikrotik.aktif' => false, 'nms.mikrotik.user' => null, 'nms.mikrotik.ping_link' => false, 'nms.telegram.bot_token' => null,
+            'nms.mitra.aktif' => false]);
         $this->app->instance(\App\Nms\Probe\PengujiMikrotik::class, new class($this) implements \App\Nms\Probe\PengujiMikrotik {
             public function __construct(private $uji) {}
 
@@ -830,5 +831,112 @@ class NmsTest extends TestCase
         $this->assertContains($this->masuk(3, 'operator')->put(route('nms.tautan.ubah', $ab->id), ['ping_aktif' => '1'])->status(), [302, 403]);
         $this->masuk(1, 'superadmin')->delete(route('nms.tautan.hapus', $ab->id))->assertRedirect();
         $this->assertSame(0, DB::table('nms_sampel')->where('sensor', 'link')->where('interface_id', $ab->id)->count());
+    }
+
+    private function snmpMitra(int $vlanIn, int $vlanOut, int $oper = 1): array
+    {
+        $d = $this->snmpData(['ether1' => [0, 0, 1], 'vlan101-mitra' => [$vlanIn, $vlanOut, $oper]]);
+        $d['interfaces'][2]['alias'] = 'PT Maju Jaya PTP';
+        $d['ip'] = [['if_index' => 1, 'ip' => '10.0.1.1', 'mask' => '255.255.255.0'], ['if_index' => 2, 'ip' => '10.50.1.1', 'mask' => '255.255.255.252']];
+
+        return $d;
+    }
+
+    public function test_mitra_dedicated_vlan_dari_subnet_bandwidth_ping_dan_kejadian(): void
+    {
+        config(['nms.mitra.aktif' => true, 'nms.billing.key' => 'kunci-nms-ro']);
+        $this->palsukanApi(['network/monitoring/clients' => \Illuminate\Support\Facades\Http::response(['data' => [
+            ['type' => 'dedicated', 'service_id' => 71, 'service_number' => 'DED-071', 'package_name' => 'Dedicated 50 Mbps', 'ip_address' => '10.50.1.2',
+                'customer' => ['code' => 'MTR01', 'name' => 'PT Maju Jaya', 'alias' => null], 'router' => ['id' => 3, 'name' => 'Dist A']],
+            ['type' => 'dedicated', 'service_id' => 72, 'service_number' => 'DED-072', 'package_name' => 'Dedicated 20 Mbps', 'ip_address' => '203.0.113.10',
+                'customer' => ['code' => 'MTR02', 'name' => 'CV Sinar', 'alias' => null], 'router' => ['id' => 3, 'name' => 'Dist A']],
+        ], 'meta' => ['last_page' => 1]])]);
+        $r = Perangkat::create(['nama' => 'Dist-A', 'jenis' => 'router_distribusi', 'ip' => '10.0.1.1', 'snmp_aktif' => true]);
+        $this->ping = ['10.0.1.1' => true, '10.50.1.2' => [4, 0], '203.0.113.10' => [9, 0]];
+
+        $this->snmp['10.0.1.1'] = $this->snmpMitra(0, 0);
+        $this->putaran('2026-12-20 10:00:00');
+        $this->snmp['10.0.1.1'] = $this->snmpMitra(7_500_000, 75_000_000);
+        $this->putaran('2026-12-20 10:05:00');
+
+        $maju = \App\Nms\Models\Mitra::where('layanan_id', 71)->sole();
+        $vlan = \App\Nms\Models\InterfaceNms::where('nama', 'vlan101-mitra')->sole();
+        $this->assertSame($r->id, $maju->perangkat_id);
+        $this->assertSame($vlan->id, $maju->interface_id);
+        $this->assertSame('10.50.1.0/30', $maju->subnet);
+        $this->assertSame('up', $maju->status);
+        $this->assertEqualsWithDelta(2_000_000, $maju->unduh_bps, 1);   // keluar dari router = unduh mitra
+        $this->assertEqualsWithDelta(200_000, $maju->unggah_bps, 1);
+        $this->assertEquals(4, $maju->ping_ms);
+        $this->assertSame(75_000_000, (int) DB::table('nms_mitra_sampel')->where('mitra_id', $maju->id)->where('waktu', '2026-12-20 10:05:00')->value('byte_unduh'));
+        $sinar = \App\Nms\Models\Mitra::where('layanan_id', 72)->sole();
+        $this->assertNull($sinar->interface_id); // IP publik di luar subnet VLAN: VLAN belum diketahui, tetap di-ping
+        $this->assertSame('up', $sinar->status);
+        $this->assertTrue(collect(\Illuminate\Support\Facades\Http::recorded())->contains(fn ($x) => str_contains($x[0]->url(), 'type=dedicated') && $x[0]->header('X-API-Key') === ['kunci-nms-ro']));
+
+        // VLAN down = mitra down, dicatat & dikabarkan sebagai kejadian mitra
+        $this->snmp['10.0.1.1'] = $this->snmpMitra(7_600_000, 76_000_000, 2);
+        $this->putaran('2026-12-20 10:10:00');
+        $k = Kejadian::where('jenis', 'mitra_down')->sole();
+        $this->assertSame($maju->id, (int) $k->mitra_id);
+        $this->assertNull($k->perangkat_id);
+        $this->assertStringContainsString('VLAN vlan101-mitra down', $k->keterangan);
+        $this->assertSame('down', $maju->fresh()->status);
+
+        // router tidak menjawab: status mitra tidak diketahui, kejadian tetap terbuka (bukan pulih palsu)
+        $this->ping['10.0.1.1'] = false;
+        $this->putaran('2026-12-20 10:15:00');
+        $this->assertSame('unknown', $maju->fresh()->status);
+        $this->assertNull($k->fresh()->selesai);
+
+        // VLAN up tapi IP tidak membalas = tetap down; lalu pulih
+        $this->ping['10.0.1.1'] = true;
+        $this->ping['10.50.1.2'] = false;
+        $this->snmp['10.0.1.1'] = $this->snmpMitra(7_700_000, 77_000_000);
+        $this->putaran('2026-12-20 10:20:00');
+        $this->assertStringContainsString('tidak membalas ping', $k->fresh()->keterangan);
+        $this->ping['10.50.1.2'] = [6, 0];
+        $this->putaran('2026-12-20 10:25:00');
+        $this->assertNotNull($k->fresh()->selesai);
+        $this->assertSame('up', $maju->fresh()->status);
+
+        Carbon::setTestNow('2026-12-20 10:27:00');
+        $this->masuk(1, 'superadmin')->get(route('nms.mitra'))->assertOk()->assertSee('PT Maju Jaya')->assertSee('vlan101-mitra')->assertSee('PT Maju Jaya PTP')->assertSee('CV Sinar');
+        $this->masuk(1, 'superadmin')->get(route('nms.mitra.detail', $maju->id))->assertOk()->assertSee('Riwayat down')->assertSee('10.50.1.0/30')->assertSee('VLAN mitra');
+        $this->masuk(1, 'superadmin')->get(route('nms.riwayat'))->assertOk()->assertSee('Mitra PT Maju Jaya');
+        $g = $this->masuk(1, 'superadmin')->getJson(route('nms.mitra.grafik', [$maju->id, 'rentang' => '1h']))->assertOk()->json();
+        $this->assertNull($g['titik'][0][1]);           // 10:00 baru ping (counter pertama)
+        $this->assertEquals(2_000_000, $g['titik'][1][1]);
+        $this->counterLive = ['nama' => 'vlan101-mitra', 'in' => '10', 'out' => '20'];
+        $this->masuk(1, 'superadmin')->getJson(route('nms.mitra.live', $maju->id))->assertOk()->assertJson(['unduh' => '20', 'unggah' => '10']);
+
+        // VLAN manual untuk mitra IP publik; hanya nms.kelola
+        $this->masuk(3, 'operator')->put(route('nms.mitra.vlan', $sinar->id), ['interface_id' => $vlan->id])->assertForbidden();
+        $this->assertFalse($sinar->fresh()->vlan_manual);
+        $this->masuk(1, 'superadmin')->put(route('nms.mitra.vlan', $sinar->id), ['interface_id' => $vlan->id])->assertRedirect(route('nms.mitra.detail', $sinar->id));
+        $this->assertTrue($sinar->fresh()->vlan_manual);
+        $this->putaran('2026-12-20 10:30:00');
+        $this->assertSame($vlan->id, $sinar->fresh()->interface_id); // manual tidak ditimpa pencocokan subnet
+        $this->masuk(1, 'superadmin')->put(route('nms.mitra.vlan', $sinar->id), ['otomatis' => 1])->assertRedirect();
+        $this->putaran('2026-12-20 10:35:00');
+        $this->assertNull($sinar->fresh()->interface_id);
+
+        // rollup & kuota mitra
+        app(Rangkuman::class)->jalankan(Carbon::parse('2026-12-21 01:00:00'));
+        $hari = DB::table('nms_mitra_rollup')->where('tingkat', 'hari')->where('mitra_id', $maju->id)->sole();
+        $this->assertSame(77_000_000, (int) $hari->byte_unduh);
+        Carbon::setTestNow();
+    }
+
+    public function test_mitra_saklar_mati(): void
+    {
+        $this->ping['10.0.1.1'] = true;
+        Perangkat::create(['nama' => 'Dist-A', 'jenis' => 'router_distribusi', 'ip' => '10.0.1.1', 'snmp_aktif' => true]);
+        $this->snmp['10.0.1.1'] = $this->snmpMitra(0, 0);
+        $this->putaran('2026-12-20 10:00:00');
+        $this->assertSame(0, \App\Nms\Models\Mitra::count());
+        $this->masuk(1, 'superadmin')->get(route('nms.mitra'))->assertOk()->assertSee('Belum aktif');
+        $this->masuk(1, 'superadmin')->get(route('nms.index'))->assertOk()->assertDontSee('Mitra dedicated');
+        $this->masuk(3, 'operator')->get(route('nms.mitra'))->assertRedirect();
     }
 }

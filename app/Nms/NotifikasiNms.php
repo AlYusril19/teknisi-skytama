@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class NotifikasiNms
 {
-    public const JENIS_BAWAAN = ['down', 'isp_down', 'tautan_putus', 'failover', 'internet_putus'];
+    public const JENIS_BAWAAN = ['down', 'isp_down', 'tautan_putus', 'failover', 'internet_putus', 'mitra_down'];
 
     public const TUNDA = [0 => 'Langsung', 5 => '5 menit', 10 => '10 menit', 15 => '15 menit', 30 => '30 menit'];
 
@@ -177,13 +177,6 @@ class NotifikasiNms
 
     private function nama(Kejadian $k): string
     {
-        if ($k->perangkat) {
-            return $k->perangkat->nama;
-        }
-        if ($k->tautan_id && ($t = \App\Nms\Models\Tautan::find($k->tautan_id))) {
-            return $t->nama();
-        }
-
-        return $k->jenis === 'internet_putus' ? 'Acuan internet' : '-';
+        return $k->namaObjek();
     }
 }

@@ -83,4 +83,52 @@ class BillingNms
             return $hasil;
         });
     }
+
+    /**
+     * Layanan dedicated (mitra IP statis) dari Billing: GET network/monitoring/clients?state=all&type=dedicated.
+     *
+     * @return array<int, array{layanan_no: ?string, kode: ?string, nama: ?string, paket: ?string, ip: ?string, router: ?string}> kunci = service_id
+     *
+     * @throws \RuntimeException
+     */
+    public function daftarDedicated(): array
+    {
+        if (! $this->siap()) {
+            return [];
+        }
+
+        return Cache::remember('nms:billing:dedicated', max(30, (int) config('nms.billing.cache_detik', 240)), function () {
+            $hasil = [];
+            for ($hal = 1; $hal <= 20; $hal++) {
+                $res = Http::baseUrl(config('services.billing.url') . '/api/v1/')
+                    ->withHeaders(['X-API-Key' => (string) KredensialNms::ambil('billing_key'), 'Accept' => 'application/json'])
+                    ->timeout(max(2, (int) config('services.billing.timeout', 5)))
+                    ->get('network/monitoring/clients', ['state' => 'all', 'type' => 'dedicated', 'per_page' => 500, 'page' => $hal]);
+                if (! $res->successful()) {
+                    Log::info('NMS Billing dedicated ditolak', ['status' => $res->status()]);
+                    throw new \RuntimeException('API Billing NMS (dedicated) gagal (HTTP ' . $res->status() . ').');
+                }
+                foreach ($res->json('data') ?? [] as $c) {
+                    $id = (int) ($c['service_id'] ?? 0);
+                    if ($id <= 0 || ($c['type'] ?? 'dedicated') !== 'dedicated') {
+                        continue;
+                    }
+                    $ip = trim((string) ($c['ip_address'] ?? ''));
+                    $hasil[$id] = [
+                        'layanan_no' => $c['service_number'] ?? null,
+                        'kode' => $c['customer']['code'] ?? null,
+                        'nama' => ($c['customer']['name'] ?? null) ?: ($c['customer']['alias'] ?? null),
+                        'paket' => $c['package_name'] ?? null,
+                        'ip' => filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null,
+                        'router' => $c['router']['name'] ?? null,
+                    ];
+                }
+                if ($hal >= (int) ($res->json('meta.last_page') ?? 1)) {
+                    break;
+                }
+            }
+
+            return $hasil;
+        });
+    }
 }

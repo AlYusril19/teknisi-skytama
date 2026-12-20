@@ -82,7 +82,7 @@
     @forelse ($terbuka as $k)
       <div style="padding:6px 0;border-bottom:1px solid #172033">
         <span class="lencana s-{{ in_array($k->jenis, ['peringatan', 'failover', 'tautan_putus']) ? 'peringatan' : ($k->jenis === 'terdampak' ? 'terdampak' : 'down') }}">{{ $k->labelJenis() }}</span>
-        <b>{{ $k->perangkat?->nama ?? $k->tautan?->nama() ?? 'Jaringan' }}</b>
+        <b>{{ $k->namaObjek() }}</b>
         <span class="redup">· sejak {{ $k->mulai->format('d M H:i') }} ({{ \App\Nms\Format::durasi($k->durasiDetik()) }})</span>
         @if ($k->keterangan)<div class="redup" style="font-size:12px">{{ $k->keterangan }}</div>@endif
       </div>

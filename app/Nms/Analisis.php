@@ -184,7 +184,13 @@ class Analisis
             }
         }
 
-        $kejadian = PencatatKejadian::sinkron($aktif, $putaran->waktu, $ids, $tautan->pluck('id')->all());
+        // 8. mitra dedicated (ProbeMitra): VLAN down / IP tidak membalas saat router hidup
+        foreach ($putaran->mitraDown as $mitraId => $ket) {
+            $aktif[PencatatKejadian::kunci('mitra_down', null, null, $mitraId)] = ['jenis' => 'mitra_down', 'perangkat_id' => null, 'tautan_id' => null,
+                'mitra_id' => $mitraId, 'keterangan' => $ket];
+        }
+
+        $kejadian = PencatatKejadian::sinkron($aktif, $putaran->waktu, $ids, $tautan->pluck('id')->all(), $putaran->mitraDiperiksa);
 
         return ['ring_terbuka' => $ringTerbuka, 'tautan_putus' => $putus, 'internet' => $internet, 'kejadian' => $kejadian];
     }

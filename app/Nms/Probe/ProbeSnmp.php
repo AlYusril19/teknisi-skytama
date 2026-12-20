@@ -62,6 +62,7 @@ class ProbeSnmp implements Probe
 
             $lama = InterfaceNms::where('perangkat_id', $p->id)->get()->keyBy('nama');
             $putaran->dinamis[$p->id] = [];
+            $putaran->ipInterface[$p->id] = $data['ip'] ?? [];
             foreach ($data['interfaces'] as $idx => $if) {
                 if ($if['nama'] === '') {
                     continue;
@@ -71,7 +72,7 @@ class ProbeSnmp implements Probe
                     continue;
                 }
                 $baris = $lama->get($if['nama']) ?? new InterfaceNms(['perangkat_id' => $p->id, 'nama' => $if['nama']]);
-                [$inBps, $outBps] = $this->bps($baris, $if, $putaran, $intervalMaks);
+                [$inBps, $outBps, $byteIn, $byteOut] = $this->bps($baris, $if, $putaran, $intervalMaks);
                 $baris->fill([
                     'if_index' => (int) $idx,
                     'alias' => $if['alias'],
@@ -85,6 +86,9 @@ class ProbeSnmp implements Probe
                     'terlihat_at' => $putaran->waktu,
                 ]);
                 $baris->save();
+                if ($byteIn !== null || $byteOut !== null) {
+                    $putaran->byteInterface[$baris->id] = [$byteIn, $byteOut];
+                }
                 if ($baris->dipantau && ($inBps !== null || $outBps !== null)) {
                     $sampel[] = [
                         'sensor' => 'if', 'perangkat_id' => $p->id, 'interface_id' => $baris->id, 'waktu' => $putaran->waktu,
@@ -99,29 +103,31 @@ class ProbeSnmp implements Probe
     }
 
     /**
-     * bps dari selisih counter. Counter turun (router reboot / interface dibuat ulang) atau jeda terlalu lama
+     * bps (dan byte) dari selisih counter. Counter turun (router reboot / interface dibuat ulang) atau jeda terlalu lama
      * = sampel dilewati (null), supaya tidak muncul lonjakan palsu.
      *
-     * @return array{0: ?float, 1: ?float}
+     * @return array{0: ?float, 1: ?float, 2: ?int, 3: ?int} [in bps, out bps, byte masuk, byte keluar]
      */
     private function bps(InterfaceNms $lama, array $baru, Putaran $putaran, int $intervalMaks): array
     {
         if (! $lama->exists || ! $lama->counter_at) {
-            return [null, null];
+            return [null, null, null, null];
         }
         $detik = $lama->counter_at->diffInSeconds($putaran->waktu, false);
         if ($detik <= 0 || $detik > $intervalMaks) {
-            return [null, null];
+            return [null, null, null, null];
         }
-        $hitung = function ($dulu, $kini) use ($detik): ?float {
+        $selisih = function ($dulu, $kini): ?int {
             if ($dulu === null || $kini === null || $kini === '' || $dulu === '') {
                 return null;
             }
-            $selisih = (float) $kini - (float) $dulu;
+            $d = (float) $kini - (float) $dulu;
 
-            return $selisih < 0 ? null : round($selisih * 8 / $detik, 1);
+            return $d < 0 ? null : (int) round($d);
         };
+        $in = $selisih($lama->counter_in, $baru['in']);
+        $out = $selisih($lama->counter_out, $baru['out']);
 
-        return [$hitung($lama->counter_in, $baru['in']), $hitung($lama->counter_out, $baru['out'])];
+        return [$in === null ? null : round($in * 8 / $detik, 1), $out === null ? null : round($out * 8 / $detik, 1), $in, $out];
     }
 }

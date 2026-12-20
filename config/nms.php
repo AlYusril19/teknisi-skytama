@@ -18,6 +18,19 @@ return [
         App\Nms\Probe\ProbeMikrotik::class,       // Tahap 1b, saklar NMS_PROBE_MIKROTIK
         App\Nms\Probe\ProbePppoe::class,          // Tahap 2, saklar NMS_PPPOE_AKTIF
         App\Nms\Probe\ProbePingPelanggan::class,  // Tahap 3, saklar NMS_PING_PELANGGAN
+        App\Nms\Probe\ProbeMitra::class,          // mitra dedicated IP statis, saklar NMS_MITRA_AKTIF
+    ],
+
+    // Mitra dedicated IP statis (PTP per VLAN). Daftar dari Billing (type=dedicated, key read-only di bawah),
+    // VLAN dicocokkan otomatis lewat subnet IP interface router (SNMP ipAddrTable), bisa dipilih manual.
+    // Ping dari server; VLAN down / ping gagal saat router hidup = kejadian "Mitra dedicated down".
+    'mitra' => [
+        'aktif' => (bool) env('NMS_MITRA_AKTIF', false),
+        'ping' => (bool) env('NMS_MITRA_PING', true),
+        'jumlah' => (int) env('NMS_MITRA_PING_JUMLAH', 3),
+        'ambang_latensi_ms' => (float) env('NMS_MITRA_AMBANG_MS', 50),
+        'ambang_loss_persen' => (float) env('NMS_MITRA_AMBANG_LOSS', 10),
+        'live_detik' => 300,
     ],
 
     // Tahap 1b: uji internet per ISP. Router induk menjalankan /ping ke target lewat jalur ISP tertentu

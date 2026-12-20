@@ -53,22 +53,28 @@ class Grafik
     /**
      * Grafik pelanggan PPPoE. titik: [waktu ms, unduh bps, unggah bps, ping ms, loss %, unduh maks, unggah maks]
      */
-    public function seriPppoe(int $pppoeId, string $rentang, ?Carbon $kini = null): array
+    public function seriPppoe(int $pppoeId, string $rentang, ?Carbon $kini = null, string $awalan = 'nms_pppoe', string $kolomId = 'pppoe_id'): array
     {
         $r = self::RENTANG[$rentang] ?? self::RENTANG['1h'];
         $kini = ($kini ?? now())->copy();
         $dari = $kini->copy()->subMinutes($r['menit']);
         if ($r['sumber'] === 'mentah') {
-            $titik = DB::table('nms_pppoe_sampel')->where('pppoe_id', $pppoeId)->where('waktu', '>=', $dari)->orderBy('waktu')
+            $titik = DB::table($awalan . '_sampel')->where($kolomId, $pppoeId)->where('waktu', '>=', $dari)->orderBy('waktu')
                 ->get()->map(fn ($b) => [Carbon::parse($b->waktu)->getTimestampMs(), self::angka($b->unduh_bps), self::angka($b->unggah_bps),
                     self::angka($b->ping_ms), self::angka($b->ping_loss), null, null])->all();
         } else {
-            $titik = DB::table('nms_pppoe_rollup')->where('tingkat', 'jam')->where('pppoe_id', $pppoeId)->where('waktu', '>=', $dari->copy()->startOfHour())
+            $titik = DB::table($awalan . '_rollup')->where('tingkat', 'jam')->where($kolomId, $pppoeId)->where('waktu', '>=', $dari->copy()->startOfHour())
                 ->orderBy('waktu')->get()->map(fn ($b) => [Carbon::parse($b->waktu)->getTimestampMs(), self::angka($b->unduh_avg), self::angka($b->unggah_avg),
                     self::angka($b->ping_ms), self::angka($b->ping_loss), self::angka($b->unduh_max), self::angka($b->unggah_max)])->all();
         }
 
         return ['rentang' => $rentang, 'sumber' => $r['sumber'], 'titik' => array_values($titik)];
+    }
+
+    /** Grafik mitra dedicated: bentuk titik sama dengan seriPppoe. */
+    public function seriMitra(int $mitraId, string $rentang, ?Carbon $kini = null): array
+    {
+        return $this->seriPppoe($mitraId, $rentang, $kini, 'nms_mitra', 'mitra_id');
     }
 
     private static function angka($v): ?float

@@ -361,6 +361,15 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
             Route::get('/pppoe/{pppoe}/grafik', 'grafik')->name('pppoe.grafik')->whereNumber('pppoe');
             Route::get('/pppoe/{pppoe}/live', 'live')->name('pppoe.live')->whereNumber('pppoe');
         });
+        // mitra dedicated IP statis (saklar NMS_MITRA_AKTIF)
+        Route::middleware('izin:nms.lihat,nms.kelola')->controller(\App\Http\Controllers\Nms\MitraController::class)->group(function () {
+            Route::get('/mitra', 'index')->name('mitra');
+            Route::get('/mitra/{mitra}', 'detail')->name('mitra.detail')->whereNumber('mitra');
+            Route::get('/mitra/{mitra}/grafik', 'grafik')->name('mitra.grafik')->whereNumber('mitra');
+            Route::get('/mitra/{mitra}/live', 'live')->name('mitra.live')->whereNumber('mitra');
+        });
+        Route::put('/mitra/{mitra}/vlan', [\App\Http\Controllers\Nms\MitraController::class, 'ubahVlan'])
+            ->middleware('izin:nms.kelola')->name('mitra.vlan')->whereNumber('mitra');
         Route::middleware('izin:nms.kelola')->controller(\App\Http\Controllers\Nms\KelolaNmsController::class)->group(function () {
             Route::get('/kelola', 'index')->name('kelola');
             Route::post('/kelola/perangkat', 'simpanPerangkat')->name('perangkat.simpan');
