@@ -6,6 +6,7 @@
 > Rancangan tracking lokasi teknisi selama WO (untuk aplikasi Android, belum dikerjakan): [`RANCANGAN-TRACKING-ANDROID.md`](RANCANGAN-TRACKING-ANDROID.md).
 > Absensi karyawan (selfie + lokasi, terhubung ke jadwal shift; tahap A1 dikerjakan, A2–A5 belum): [`RANCANGAN-ABSENSI.md`](RANCANGAN-ABSENSI.md).
 > Rancangan integrasi data transaksi ke web finance (API, uang masuk & reimburse keluar, belum dikerjakan): [`RANCANGAN-INTEGRASI-FINANCE.md`](RANCANGAN-INTEGRASI-FINANCE.md).
+> Monitoring jaringan gaya NMS (router core/distribusi, ISP, peta ring, grafik MRTG; uji internet per ISP, bandwidth & ping pelanggan PPPoE, notifikasi Telegram; tiap tahap punya saklar sendiri, bawaan mati): [`RANCANGAN-NMS.md`](RANCANGAN-NMS.md).
 
 **Cara memakai dokumen ini saat mau mengubah sesuatu**
 
@@ -695,6 +696,21 @@ flowchart TD
 
 ---
 
+### 11.5 Monitoring jaringan NMS (`/nms`, Des 2026)
+
+Modul terpisah dari pemantau gangguan Billing di atas: web teknisi sendiri memantau **router core & distribusi, ISP per router, dan acuan internet**
+dengan kredensial **hanya baca** (ping dari server + SNMP read-only; tidak memakai akses write Billing/router). Rancangan lengkap, aturan analisis, dan langkah deploy: [`RANCANGAN-NMS.md`](RANCANGAN-NMS.md).
+
+- **Saklar** `NMS_AKTIF` (`config/nms.php`, bawaan `false`): mati = menu tersembunyi, halaman "Modul belum aktif", `nms:kumpulkan` langsung selesai.
+- **Kode:** `app/Nms` (probe `ProbePing`/`ProbeSnmp` + driver `PingSistem`/`SnmpExt`, `Pengumpul`, `Analisis`, `PencatatKejadian`, `Rangkuman`, `Grafik`), `Http/Controllers/Nms/{NmsController, KelolaNmsController}`, view `resources/views/nms/*` (layout gelap sendiri).
+- **Tabel:** `nms_perangkat`, `nms_interface`, `nms_tautan`, `nms_sampel` (mentah 48 jam), `nms_rollup` (jam 35 hari, hari 400 hari), `nms_kejadian`.
+- **Izin:** `nms.lihat` (ringkasan, peta, detail + grafik, riwayat) dan `nms.kelola` (perangkat, link, posisi peta, Periksa sekarang). Prefix route `/nms` karena `/admin/{id}` sudah dipakai.
+- **Status:** `up` / `peringatan` / `down` / `terdampak` (tak terjangkau karena semua tetangga di peta mati) / `unknown`. Link putus tanpa router mati = "ring terbuka". ISP utama tidak membawa trafik dan backup membawa = `failover`. Semua acuan gagal = internet putus.
+- **Tahap 1b – uji internet per ISP** (saklar `NMS_PROBE_MIKROTIK`, bawaan `false`): router induk mem-ping 8.8.8.8 lewat jalur tiap ISP memakai user API MikroTik **khusus baca** (`read,api,test`; `NMS_MIKROTIK_USER/PASSWORD`). Gateway menjawab tapi internet gagal = ISP down.
+- **Notifikasi Telegram NMS:** aktif/nonaktif & chat tujuan diatur di `/nms/kelola` (bawaan nonaktif, kunci `pengaturan.nms_notif_*`), dikirim lewat bot sendiri `NMS_TELEGRAM_BOT_TOKEN` (scheduler tidak punya token Gudang). Ada tunda anti-kedip dan kabar pulih.
+- **Tahap 2/3 – pelanggan PPPoE** (`/nms/pppoe`, saklar `NMS_PPPOE_AKTIF` dan `NMS_PING_PELANGGAN`, bawaan `false`): bandwidth, kuota harian/bulanan, grafik & live per pelanggan dari interface `<pppoe-user>` router distribusi; ping kualitas ke IP PPPoE. Nama/IP pelanggan dari Billing lewat Klien API **khusus baca** `NMS_BILLING_API_KEY` (bukan `BILLING_API_KEY`). Tabel `nms_pppoe`, `nms_pppoe_sampel`, `nms_pppoe_rollup`.
+- Data diambil hanya oleh scheduler (bukan saat halaman dibuka), kecuali grafik live yang dibuka manual. Tes: `NmsTest`.
+
 ## 12. KPI & skema KPI
 
 **File kunci:** `Services/Kpi/HitungKpi` (teknisi + perakit nilai), `Services/Kpi/HitungKpiOperator` (tugas kantor), `Services/Kpi/SkemaKpi`, `Services/Kpi/PengaturanKpi`, `Services/Kpi/JamKantor`, `KpiController`, `KpiSkemaController`, `KpiSayaController`, view `admin/kpi/*` (rincian generik: `admin/kpi/partials/rincian.blade.php`).
@@ -838,6 +854,8 @@ Web ini **sudah production**. Setiap push ke `master` harus aman untuk data dan 
 | `fsm:pantau-jaringan` | tiap 5 menit, `withoutOverlapping(10)` | §11 |
 | `fsm:ingat-jadwal` | tiap 15 menit (kirim sekali per hari pada jamnya) | §13.3 |
 | `fsm:tutup-otomatis` | tiap 5 menit, cadangan bila tidak ada yang membuka web (tanpa Telegram) | §10.2b |
+| `nms:kumpulkan` | tiap 5 menit, `withoutOverlapping(10)`, background | §11.5: ping + SNMP + analisis ring (saklar `NMS_AKTIF`) |
+| `nms:rangkum` | tiap jam menit 7 | §11.5: rollup jam/hari + hapus sampel lama |
 | `bersihkan-notifikasi` (closure) | harian 02:30 | hapus riwayat pusat notifikasi > 90 hari |
 | `detak-scheduler` (closure) | tiap menit | menulis cache `sistem:detak-scheduler`; dibaca halaman Status Server untuk tahu cron masih jalan |
 

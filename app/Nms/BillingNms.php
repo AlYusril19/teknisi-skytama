@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Nms;
+
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Baca data PPPoE dari Billing dengan Klien API KHUSUS BACA milik NMS (NMS_BILLING_API_KEY, izin network.monitoring.view).
+ * Tidak memakai BILLING_API_KEY web teknisi dan tidak pernah menulis ke Billing.
+ * Sumber: GET /api/v1/network/monitoring/clients?state=all&type=pppoe (pppoe_username, customer, ppp_address, paket).
+ */
+class BillingNms
+{
+    public function siap(): bool
+    {
+        return filled(config('services.billing.url')) && filled(config('nms.billing.key'));
+    }
+
+    /**
+     * @return array<string, array{kode: ?string, nama: ?string, paket: ?string, ip: ?string}> kunci = username PPPoE (huruf kecil)
+     *
+     * @throws \RuntimeException
+     */
+    public function petaPppoe(): array
+    {
+        if (! $this->siap()) {
+            return [];
+        }
+
+        return Cache::remember('nms:billing:pppoe', max(30, (int) config('nms.billing.cache_detik', 240)), function () {
+            $hasil = [];
+            for ($hal = 1; $hal <= 20; $hal++) {
+                $res = Http::baseUrl(config('services.billing.url') . '/api/v1/')
+                    ->withHeaders(['X-API-Key' => (string) config('nms.billing.key'), 'Accept' => 'application/json'])
+                    ->timeout(max(2, (int) config('services.billing.timeout', 5)))
+                    ->get('network/monitoring/clients', ['state' => 'all', 'type' => 'pppoe', 'per_page' => 500, 'page' => $hal]);
+                if (! $res->successful()) {
+                    Log::info('NMS Billing ditolak', ['status' => $res->status()]);
+                    throw new \RuntimeException('API Billing NMS gagal (HTTP ' . $res->status() . ').');
+                }
+                foreach ($res->json('data') ?? [] as $c) {
+                    $u = mb_strtolower(trim((string) ($c['pppoe_username'] ?? '')));
+                    if ($u === '') {
+                        continue;
+                    }
+                    $hasil[$u] = [
+                        'kode' => $c['customer']['code'] ?? null,
+                        'nama' => ($c['customer']['name'] ?? null) ?: ($c['customer']['alias'] ?? null),
+                        'paket' => $c['package_name'] ?? null,
+                        'ip' => filter_var($c['ppp_address'] ?? null, FILTER_VALIDATE_IP) ? $c['ppp_address'] : null,
+                    ];
+                }
+                if ($hal >= (int) ($res->json('meta.last_page') ?? 1)) {
+                    break;
+                }
+            }
+
+            return $hasil;
+        });
+    }
+}

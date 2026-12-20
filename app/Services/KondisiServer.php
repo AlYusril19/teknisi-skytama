@@ -49,6 +49,9 @@ class KondisiServer
             'Layanan latar (cron & antrean)' => fn () => self::layanan(),
             'Koneksi API' => fn () => self::api(),
         ];
+        if (config('nms.aktif')) { // grup hanya tampil bila modul NMS dinyalakan
+            $grup['Monitoring jaringan (NMS)'] = fn () => self::nms();
+        }
         $hasil = [];
         foreach ($grup as $judul => $fn) {
             try {
@@ -363,6 +366,110 @@ class KondisiServer
                 ? self::baris('Tugas latar gagal', self::PERINGATAN, $gagal . ' tugas (terakhir ' . DB::table('failed_jobs')->max('failed_at') . ')',
                     'Lihat `php artisan queue:failed`. Setelah penyebabnya diperbaiki: `php artisan queue:retry all`, atau bersihkan dengan `php artisan queue:flush`.')
                 : self::baris('Tugas latar gagal', self::OK, 'tidak ada');
+        }
+
+        return $b;
+    }
+
+    // --------------------------------------------------------------- NMS
+
+    /** Kebutuhan modul NMS (docs/RANCANGAN-NMS.md): ekstensi, binary ping, putaran scheduler, saklar & kredensial tiap tahap. */
+    private static function nms(): array
+    {
+        $b = [];
+        if (! \App\Nms\Models\Perangkat::tersedia()) {
+            return [self::baris('Tabel NMS', self::MASALAH, 'belum ada', 'Jalankan `php artisan migrate --force`.')];
+        }
+        $perangkat = \App\Nms\Models\Perangkat::where('aktif', true)->get(['id', 'jenis', 'snmp_aktif', 'snmp_ok', 'uji_lewat']);
+        $pakaiSnmp = $perangkat->where('snmp_aktif', true)->isNotEmpty();
+        $terakhir = \App\Nms\Pengumpul::terakhir();
+        $cli = $terakhir['lingkungan'] ?? null;
+
+        // ekstensi snmp: web (halaman ini) & CLI (scheduler, dari putaran terakhir)
+        $snmpWeb = extension_loaded('snmp');
+        $snmpCli = $cli['snmp'] ?? null;
+        if ($snmpWeb && $snmpCli !== false) {
+            $b[] = self::baris('Ekstensi PHP snmp', self::OK, 'terpasang' . ($snmpCli === null ? ' (PHP web; CLI belum terbaca)' : ' (web & CLI)'));
+        } else {
+            $kurang = implode(' & ', array_filter([$snmpWeb ? null : 'PHP web', $snmpCli === false ? 'PHP CLI (scheduler)' : null]));
+            $b[] = self::baris('Ekstensi PHP snmp', $pakaiSnmp ? self::MASALAH : self::PERINGATAN, 'belum aktif di ' . $kurang,
+                'Trafik, CPU & memori router dibaca lewat SNMP. Pasang `apt install ' . self::paketApt(['snmp']) . '` lalu restart PHP-FPM; pastikan `php -m | grep -i snmp` di CLI juga muncul.');
+        }
+
+        $ping = \App\Nms\Probe\PingSistem::biner();
+        $b[] = $ping !== 'ping' && is_file($ping)
+            ? self::baris('Binary ping', self::OK, $ping . (($cli['ping'] ?? true) ? '' : ' (CLI: tidak ditemukan)'))
+            : self::baris('Binary ping', self::MASALAH, 'tidak ditemukan', 'Status perangkat ditentukan dari ping. Pasang `apt install iputils-ping`, atau isi NMS_PING_BINARY dengan path lengkap.');
+
+        // putaran nms:kumpulkan
+        $interval = max(1, (int) config('nms.interval_menit', 5));
+        if (! $terakhir || empty($terakhir['waktu'])) {
+            $b[] = self::baris('Putaran pengumpulan', self::PERINGATAN, 'belum pernah berjalan',
+                'Data diambil oleh scheduler (`nms:kumpulkan` tiap ' . $interval . ' menit). Pastikan Cron (schedule:run) di atas OK, atau uji: `php artisan nms:kumpulkan`.');
+        } else {
+            $menit = (int) floor((time() - strtotime($terakhir['waktu'])) / 60);
+            $lama = (float) ($terakhir['lama_detik'] ?? 0);
+            $batas = max(1, (int) config('nms.batas_detik', 150));
+            $nilai = 'terakhir ' . ($menit ? self::lalu($menit) : 'kurang dari 1 menit lalu') . ', ' . ($terakhir['perangkat'] ?? 0) . ' perangkat dalam ' . $lama . ' detik';
+            if ($menit > $interval * 3) {
+                $b[] = self::baris('Putaran pengumpulan', self::MASALAH, $nilai, 'Grafik & status NMS berhenti diperbarui. Periksa Cron (schedule:run) dan log `storage/logs/laravel.log`.');
+            } elseif ($lama > $batas * 0.8) {
+                $b[] = self::baris('Putaran pengumpulan', self::PERINGATAN, $nilai,
+                    'Hampir menyentuh batas ' . $batas . ' detik; SNMP / uji internet router terakhir bisa dilewati. Kurangi perangkat, naikkan NMS_BATAS_DETIK, atau pindahkan NMS ke server terpisah.');
+            } else {
+                $b[] = self::baris('Putaran pengumpulan', self::OK, $nilai);
+            }
+            if (! empty($terakhir['catatan'])) {
+                $b[] = self::baris('Catatan putaran terakhir', self::PERINGATAN, count($terakhir['catatan']) . ' catatan', implode(' · ', array_slice($terakhir['catatan'], 0, 5)));
+            }
+        }
+        $gagalSnmp = $perangkat->where('snmp_aktif', true)->where('snmp_ok', false)->count();
+        if ($pakaiSnmp) {
+            $b[] = $gagalSnmp
+                ? self::baris('SNMP router', self::PERINGATAN, $gagalSnmp . ' router gagal dibaca', 'Alasan per router tampil di NMS → Kelola perangkat (community, akses IP server, UDP 161).')
+                : self::baris('SNMP router', self::OK, $perangkat->where('snmp_aktif', true)->count() . ' router terbaca');
+        }
+
+        $rollup = DB::table('nms_rollup')->where('tingkat', 'jam')->max('waktu');
+        if ($terakhir && ! empty($terakhir['waktu'])) {
+            $jam = $rollup ? (int) floor((time() - strtotime($rollup)) / 3600) : null;
+            $b[] = $jam !== null && $jam <= 3
+                ? self::baris('Rangkuman grafik (nms:rangkum)', self::OK, 'rollup jam terakhir ' . $rollup)
+                : self::baris('Rangkuman grafik (nms:rangkum)', self::PERINGATAN, $rollup ? 'terakhir ' . $rollup : 'belum ada',
+                    'Grafik 1 minggu/1 bulan & penghapusan sampel lama memakai `nms:rangkum` (tiap jam). Pastikan scheduler jalan; uji: `php artisan nms:rangkum`.');
+        }
+
+        // saklar per tahap & kredensialnya
+        if (config('nms.mikrotik.aktif')) {
+            $b[] = filled(config('nms.mikrotik.user'))
+                ? self::baris('Uji internet ISP (API MikroTik)', self::OK, 'aktif, ' . $perangkat->where('jenis', 'isp')->whereNotNull('uji_lewat')->count() . ' ISP diuji')
+                : self::baris('Uji internet ISP (API MikroTik)', self::MASALAH, 'aktif tanpa user', 'Isi NMS_MIKROTIK_USER & NMS_MIKROTIK_PASSWORD (user khusus baca, policy read,api,test).');
+        }
+        if (config('nms.pppoe.aktif')) {
+            $siap = app(\App\Nms\BillingNms::class)->siap();
+            $b[] = self::baris('Pelanggan PPPoE', $siap ? self::OK : self::PERINGATAN, $siap ? 'aktif, data pelanggan dari Billing' : 'aktif, tanpa data Billing',
+                $siap ? null : 'Nama & IP pelanggan butuh NMS_BILLING_API_KEY (Klien API Billing izin network.monitoring.view) dan BILLING_API_URL.');
+            if (config('nms.ping_pelanggan.aktif') && ! $siap) {
+                $b[] = self::baris('Ping kualitas pelanggan', self::PERINGATAN, 'aktif tapi tidak berjalan', 'IP pelanggan berasal dari Billing: isi NMS_BILLING_API_KEY.');
+            }
+        }
+        $notif = \App\Nms\NotifikasiNms::pengaturan();
+        if ($notif['aktif']) {
+            $b[] = \App\Nms\NotifikasiNms::tokenAda()
+                ? self::baris('Notifikasi Telegram NMS', self::OK, 'aktif, ' . count(\App\Nms\NotifikasiNms::daftarChat($notif['chat'])) . ' chat tujuan')
+                : self::baris('Notifikasi Telegram NMS', self::MASALAH, 'aktif tanpa token bot', 'Isi NMS_TELEGRAM_BOT_TOKEN; pesan gangguan jaringan belum terkirim.');
+        }
+
+        // ukuran data (perkiraan dari information_schema, tanpa COUNT(*) di tabel besar)
+        try {
+            $ukuran = DB::table('information_schema.tables')->where('table_schema', DB::getDatabaseName())->where('table_name', 'like', 'nms\_%')
+                ->selectRaw('SUM(data_length + index_length) as b, SUM(table_rows) as r')->first();
+            if ($ukuran && $ukuran->b !== null) {
+                $b[] = self::baris('Ukuran data NMS', (int) $ukuran->b > 5 * 1024 ** 3 ? self::PERINGATAN : self::INFO,
+                    self::ukuran((float) $ukuran->b) . ' · ±' . number_format((int) $ukuran->r, 0, ',', '.') . ' baris',
+                    'Sampel mentah disimpan ' . config('nms.simpan_mentah_jam') . ' jam, rollup jam ' . config('nms.simpan_jam_hari') . ' hari, harian ' . config('nms.simpan_harian_hari') . ' hari.');
+            }
+        } catch (\Throwable) {
         }
 
         return $b;

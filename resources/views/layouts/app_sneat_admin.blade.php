@@ -156,7 +156,7 @@
                  Utama → Operasional → Keuangan → SDM & Kinerja → Divisi Magang → Master Data → Sistem → Akun Saya.
                  Judul kelompok hanya tampil bila ada menu di dalamnya. --}}
             @php
-              $lihatOperasional = punyaIzin('work_order', 'tiket', 'laporan.approve', 'laporan.lihat', 'pelanggan.lihat');
+              $lihatOperasional = punyaIzin('work_order', 'tiket', 'laporan.approve', 'laporan.lihat', 'pelanggan.lihat') || (config('nms.aktif') && punyaIzin('nms.lihat', 'nms.kelola'));
               $lihatKeuangan = punyaIzin('penagihan', 'pembayaran', 'reimburse', 'rekening_bank');
               $lihatSdm = punyaIzin('gaji', 'shift', 'hari_libur', 'absen.setujui', 'absen.kelola');
               $superadmin = session('user_role') === 'superadmin';
@@ -273,6 +273,14 @@
               </a>
             </li>
             @endif
+            @endif
+            @if (config('nms.aktif') && punyaIzin('nms.lihat', 'nms.kelola'))
+            <li class="menu-item {{ \Route::is('nms.*') ? 'active' : '' }}">
+              <a href="{{ route('nms.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-radar"></i>
+                <div>Monitoring Jaringan (NMS)</div>
+              </a>
+            </li>
             @endif
             @if (punyaIzin('pelanggan.lihat'))
             <li class="menu-item {{ \Route::is('pelanggan-billing.*') ? 'active' : '' }}">

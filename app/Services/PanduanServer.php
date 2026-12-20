@@ -39,7 +39,10 @@ class PanduanServer
             }
         }
         $paketPhp = array_map(fn ($p) => 'php' . $versi . '-' . $p,
-            array_unique(array_merge(['cli', 'fpm', 'common'], array_values(self::EKSTENSI))));
+            array_unique(array_merge(['cli', 'fpm', 'common'], array_values(self::EKSTENSI), config('nms.aktif') ? ['snmp'] : [])));
+        if (config('nms.aktif') && ! extension_loaded('snmp')) {
+            $kurang['snmp'] = 'snmp'; // modul NMS membaca router lewat SNMP
+        }
 
         $ringkas = [
             ['Sistem operasi', $cron['distro'] ?? trim(PHP_OS_FAMILY . ' ' . self::aman('php_uname', 'r'))],
@@ -83,7 +86,7 @@ class PanduanServer
                 'ket' => $kurang
                     ? 'Ekstensi yang BELUM aktif di PHP web ini: ' . implode(', ', array_values($kurang)) . '. Pasang paketnya lalu restart PHP-FPM.'
                     : 'Semua ekstensi yang dibutuhkan sudah aktif di PHP web ini. Daftar di bawah untuk server baru.',
-                'kode' => "sudo apt-get update\nsudo apt-get install -y " . implode(' ', $paketPhp) . " cron git unzip curl\n"
+                'kode' => "sudo apt-get update\nsudo apt-get install -y " . implode(' ', $paketPhp) . ' cron git unzip curl' . (config('nms.aktif') ? ' iputils-ping' : '') . "\n"
                     . 'sudo systemctl restart php' . $versi . '-fpm',
             ],
             [

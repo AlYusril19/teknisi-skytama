@@ -1,0 +1,50 @@
+<?php
+
+namespace App\Nms\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+/** Riwayat down/up dan kejadian jaringan lain. selesai = null berarti masih berlangsung. */
+class Kejadian extends Model
+{
+    protected $table = 'nms_kejadian';
+
+    protected $guarded = ['id'];
+
+    public const JENIS = [
+        'down' => 'Down',
+        'terdampak' => 'Tak terjangkau (terdampak)',
+        'peringatan' => 'Latensi / loss tinggi',
+        'tautan_putus' => 'Link putus',
+        'isp_down' => 'ISP down',
+        'failover' => 'Berjalan di ISP backup',
+        'internet_putus' => 'Internet putus',
+    ];
+
+    protected $casts = ['mulai' => 'datetime', 'selesai' => 'datetime', 'notif_buka_at' => 'datetime', 'notif_tutup_at' => 'datetime'];
+
+    public function perangkat()
+    {
+        return $this->belongsTo(Perangkat::class, 'perangkat_id');
+    }
+
+    public function tautan()
+    {
+        return $this->belongsTo(Tautan::class, 'tautan_id');
+    }
+
+    public function scopeTerbuka($q)
+    {
+        return $q->whereNull('selesai');
+    }
+
+    public function labelJenis(): string
+    {
+        return self::JENIS[$this->jenis] ?? $this->jenis;
+    }
+
+    public function durasiDetik(): int
+    {
+        return (int) $this->mulai->diffInSeconds($this->selesai ?? now());
+    }
+}

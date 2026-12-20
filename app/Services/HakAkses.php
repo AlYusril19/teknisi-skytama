@@ -59,6 +59,10 @@ class HakAkses
             'pengaturan_tagihan' => 'Pengaturan tagihan (rumus, lembur, markup)',
             'sistem.status' => 'Status server (PHP, paket, penyimpanan, cron, API: hanya baca)',
         ],
+        'Monitoring jaringan (NMS)' => [
+            'nms.lihat' => 'Lihat NMS: status router & ISP, peta jaringan, grafik MRTG, riwayat down/up (hanya baca)',
+            'nms.kelola' => 'Kelola NMS: tambah / ubah perangkat, link peta, posisi peta, periksa sekarang',
+        ],
         'Absensi' => [
             'absen.kelola' => 'Kelola absensi: area kerja, pengaturan & saklar absensi',
             'absen.setujui' => 'Rekap absensi staf, setujui / tolak absen, pendaftaran wajah, izin telat & catatan disiplin absen',

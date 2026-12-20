@@ -1,0 +1,29 @@
+<?php
+
+namespace App\Nms\Probe;
+
+use App\Nms\Models\Perangkat;
+
+/** Driver SNMP (hanya baca). Produksi: SnmpExt (ekstensi php-snmp). Tes: driver palsu. */
+interface PengujiSnmp
+{
+    /**
+     * @return array{
+     *   sistem: array{nama: ?string, deskripsi: ?string, uptime_detik: ?int},
+     *   cpu_persen: ?float, mem_persen: ?float,
+     *   interfaces: array<int, array{nama: string, alias: ?string, kecepatan_mbps: ?int, oper_status: ?int, in: ?string, out: ?string}>
+     * }
+     *
+     * @throws \RuntimeException bila perangkat tidak menjawab / SNMP tidak tersedia
+     */
+    public function baca(Perangkat $perangkat): array;
+
+    /**
+     * Counter satu interface (grafik live per pelanggan PPPoE). nama dipakai memastikan ifIndex masih milik sesi yang sama.
+     *
+     * @return array{nama: ?string, in: ?string, out: ?string}
+     *
+     * @throws \RuntimeException
+     */
+    public function counter(Perangkat $perangkat, int $ifIndex): array;
+}

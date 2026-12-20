@@ -13,7 +13,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // NMS: driver probe (diganti driver palsu di tes)
+        $this->app->bind(\App\Nms\Probe\PengujiPing::class, \App\Nms\Probe\PingSistem::class);
+        $this->app->bind(\App\Nms\Probe\PengujiSnmp::class, \App\Nms\Probe\SnmpExt::class);
+        $this->app->bind(\App\Nms\Probe\PengujiMikrotik::class, \App\Nms\Probe\RouterOsApi::class);
     }
 
     /**

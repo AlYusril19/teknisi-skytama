@@ -29,6 +29,9 @@ class Kernel extends ConsoleKernel
         // cadangan tutup otomatis WO & tiket bila tidak ada yang membuka web (tanpa Telegram; lonceng + push tetap)
         $schedule->command('fsm:tutup-otomatis')->everyFiveMinutes()->withoutOverlapping(10);
         // pengingat rekening pencairan reimburse yang belum diisi (integrasi finance), sekali per bulan menjelang akhir bulan
+        // NMS (saklar NMS_AKTIF): ping + SNMP router tiap 5 menit, rollup tiap jam. Mati = perintah langsung selesai.
+        $schedule->command('nms:kumpulkan')->everyFiveMinutes()->withoutOverlapping(10)->runInBackground();
+        $schedule->command('nms:rangkum')->hourlyAt(7)->withoutOverlapping(30);
         $schedule->command('finance:ingat-rekening')->monthlyOn(25, '08:00')->withoutOverlapping(10);
     }
 

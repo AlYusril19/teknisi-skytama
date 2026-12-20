@@ -343,6 +343,37 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index')->middleware('izin:audit.lihat');
     Route::get('/status-server', [\App\Http\Controllers\StatusServerController::class, 'index'])->name('status-server.index')->middleware('izin:sistem.status');
     Route::get('/status-server/pasang-scheduler.sh', [\App\Http\Controllers\StatusServerController::class, 'skripCron'])->name('status-server.skrip-cron')->middleware('izin:sistem.status');
+
+    // Monitoring jaringan (NMS, docs/RANCANGAN-NMS.md). Saklar NMS_AKTIF; mati = halaman "belum aktif".
+    Route::prefix('nms')->name('nms.')->controller(\App\Http\Controllers\Nms\NmsController::class)->group(function () {
+        Route::middleware('izin:nms.lihat,nms.kelola')->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/peta', 'peta')->name('peta');
+            Route::get('/peta/data', 'petaData')->name('peta.data');
+            Route::get('/perangkat/{perangkat}', 'perangkat')->name('perangkat')->whereNumber('perangkat');
+            Route::get('/grafik', 'grafik')->name('grafik');
+            Route::get('/riwayat', 'riwayat')->name('riwayat');
+        });
+        // Tahap 2/3: pelanggan PPPoE (saklar NMS_PPPOE_AKTIF / NMS_PING_PELANGGAN)
+        Route::middleware('izin:nms.lihat,nms.kelola')->controller(\App\Http\Controllers\Nms\PppoeController::class)->group(function () {
+            Route::get('/pppoe', 'index')->name('pppoe');
+            Route::get('/pppoe/{pppoe}', 'detail')->name('pppoe.detail')->whereNumber('pppoe');
+            Route::get('/pppoe/{pppoe}/grafik', 'grafik')->name('pppoe.grafik')->whereNumber('pppoe');
+            Route::get('/pppoe/{pppoe}/live', 'live')->name('pppoe.live')->whereNumber('pppoe');
+        });
+        Route::middleware('izin:nms.kelola')->controller(\App\Http\Controllers\Nms\KelolaNmsController::class)->group(function () {
+            Route::get('/kelola', 'index')->name('kelola');
+            Route::post('/kelola/perangkat', 'simpanPerangkat')->name('perangkat.simpan');
+            Route::put('/kelola/perangkat/{perangkat}', 'ubahPerangkat')->name('perangkat.ubah')->whereNumber('perangkat');
+            Route::delete('/kelola/perangkat/{perangkat}', 'hapusPerangkat')->name('perangkat.hapus')->whereNumber('perangkat');
+            Route::post('/kelola/tautan', 'simpanTautan')->name('tautan.simpan');
+            Route::delete('/kelola/tautan/{tautan}', 'hapusTautan')->name('tautan.hapus')->whereNumber('tautan');
+            Route::post('/peta/posisi', 'simpanPosisi')->name('peta.posisi');
+            Route::post('/periksa', 'periksa')->name('periksa');
+            Route::post('/notifikasi', 'simpanNotifikasi')->name('notifikasi');
+            Route::post('/notifikasi/uji', 'ujiNotifikasi')->name('notifikasi.uji');
+        });
+    });
 });
 
 // Role & hak akses: khusus superadmin (tidak bisa diberikan lewat checklist)
