@@ -16,4 +16,11 @@ interface PengujiMikrotik
      * @throws \RuntimeException bila router tidak bisa dihubungi / login ditolak
      */
     public function ping(Perangkat $router, array $jalur, string $target, int $jumlah): array;
+
+    /**
+     * Uji login API: nama identitas router (/system/identity/print).
+     *
+     * @throws \RuntimeException
+     */
+    public function identitas(Perangkat $router): string;
 }

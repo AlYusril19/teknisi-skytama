@@ -62,7 +62,7 @@ class NotifikasiNms
 
     public static function tokenAda(): bool
     {
-        return filled(config('nms.telegram.bot_token'));
+        return filled(KredensialNms::ambil('telegram_token'));
     }
 
     /** @return string[] */
@@ -132,10 +132,29 @@ class NotifikasiNms
         return ['terkirim' => $baru->count() + $pulih->count()];
     }
 
+    /** Uji token bot (getMe). @throws \RuntimeException */
+    public function ujiToken(): string
+    {
+        $token = (string) KredensialNms::ambil('telegram_token');
+        if ($token === '') {
+            throw new \RuntimeException('token bot belum diisi.');
+        }
+        try {
+            $r = Http::withoutRedirecting()->timeout((int) config('nms.telegram.timeout', 10))->get("https://api.telegram.org/bot{$token}/getMe");
+        } catch (\Throwable $e) {
+            throw new \RuntimeException(str_replace($token, '***', $e->getMessage()));
+        }
+        if (! $r->successful() || ! $r->json('ok')) {
+            throw new \RuntimeException('Telegram menolak token (' . ($r->json('description') ?? 'HTTP ' . $r->status()) . ').');
+        }
+
+        return 'Token bot sah: @' . $r->json('result.username') . '.';
+    }
+
     /** Kirim ke semua chat tujuan. true bila minimal satu berhasil. */
     public function kirim(string $pesan, string $chat): bool
     {
-        $token = (string) config('nms.telegram.bot_token');
+        $token = (string) KredensialNms::ambil('telegram_token');
         $ok = false;
         foreach (self::daftarChat($chat) as $c) {
             try {

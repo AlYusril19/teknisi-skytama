@@ -441,23 +441,23 @@ class KondisiServer
 
         // saklar per tahap & kredensialnya
         if (config('nms.mikrotik.aktif')) {
-            $b[] = filled(config('nms.mikrotik.user'))
+            $b[] = filled(\App\Nms\KredensialNms::ambil('mikrotik_user'))
                 ? self::baris('Uji internet ISP (API MikroTik)', self::OK, 'aktif, ' . $perangkat->where('jenis', 'isp')->whereNotNull('uji_lewat')->count() . ' ISP diuji')
-                : self::baris('Uji internet ISP (API MikroTik)', self::MASALAH, 'aktif tanpa user', 'Isi NMS_MIKROTIK_USER & NMS_MIKROTIK_PASSWORD (user khusus baca, policy read,api,test).');
+                : self::baris('Uji internet ISP (API MikroTik)', self::MASALAH, 'aktif tanpa user', 'Isi user & password API MikroTik di NMS → Kelola → Kredensial (atau NMS_MIKROTIK_USER/PASSWORD; user khusus baca, policy read,api,test).');
         }
         if (config('nms.pppoe.aktif')) {
             $siap = app(\App\Nms\BillingNms::class)->siap();
             $b[] = self::baris('Pelanggan PPPoE', $siap ? self::OK : self::PERINGATAN, $siap ? 'aktif, data pelanggan dari Billing' : 'aktif, tanpa data Billing',
-                $siap ? null : 'Nama & IP pelanggan butuh NMS_BILLING_API_KEY (Klien API Billing izin network.monitoring.view) dan BILLING_API_URL.');
+                $siap ? null : 'Nama & IP pelanggan butuh key Klien API Billing (izin network.monitoring.view) di NMS → Kelola → Kredensial atau NMS_BILLING_API_KEY, dan BILLING_API_URL.');
             if (config('nms.ping_pelanggan.aktif') && ! $siap) {
-                $b[] = self::baris('Ping kualitas pelanggan', self::PERINGATAN, 'aktif tapi tidak berjalan', 'IP pelanggan berasal dari Billing: isi NMS_BILLING_API_KEY.');
+                $b[] = self::baris('Ping kualitas pelanggan', self::PERINGATAN, 'aktif tapi tidak berjalan', 'IP pelanggan berasal dari Billing: isi key Billing di NMS → Kelola → Kredensial.');
             }
         }
         $notif = \App\Nms\NotifikasiNms::pengaturan();
         if ($notif['aktif']) {
             $b[] = \App\Nms\NotifikasiNms::tokenAda()
                 ? self::baris('Notifikasi Telegram NMS', self::OK, 'aktif, ' . count(\App\Nms\NotifikasiNms::daftarChat($notif['chat'])) . ' chat tujuan')
-                : self::baris('Notifikasi Telegram NMS', self::MASALAH, 'aktif tanpa token bot', 'Isi NMS_TELEGRAM_BOT_TOKEN; pesan gangguan jaringan belum terkirim.');
+                : self::baris('Notifikasi Telegram NMS', self::MASALAH, 'aktif tanpa token bot', 'Isi token bot di NMS → Kelola → Kredensial (atau NMS_TELEGRAM_BOT_TOKEN); pesan gangguan jaringan belum terkirim.');
         }
 
         // ukuran data (perkiraan dari information_schema, tanpa COUNT(*) di tabel besar)

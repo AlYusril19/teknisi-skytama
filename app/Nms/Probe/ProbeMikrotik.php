@@ -23,7 +23,7 @@ class ProbeMikrotik implements Probe
 
     public static function aktif(): bool
     {
-        return (bool) config('nms.mikrotik.aktif') && filled(config('nms.mikrotik.user'));
+        return (bool) config('nms.mikrotik.aktif') && filled(\App\Nms\KredensialNms::ambil('mikrotik_user'));
     }
 
     public function jalankan(Collection $perangkat, Putaran $putaran): void

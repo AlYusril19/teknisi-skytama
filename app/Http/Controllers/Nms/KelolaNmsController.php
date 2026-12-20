@@ -185,7 +185,7 @@ class KelolaNmsController extends Controller
     public function ujiNotifikasi(\App\Nms\NotifikasiNms $notif)
     {
         if (! \App\Nms\NotifikasiNms::tokenAda()) {
-            return back()->with('error', 'NMS_TELEGRAM_BOT_TOKEN belum diisi di server.');
+            return back()->with('error', 'Token bot Telegram belum diisi (bagian Kredensial di bawah).');
         }
         $chat = \App\Nms\NotifikasiNms::pengaturan()['chat'];
         if (! \App\Nms\NotifikasiNms::daftarChat($chat)) {
@@ -199,6 +199,52 @@ class KelolaNmsController extends Controller
 
         return back()->with($ok ? 'success' : 'error', $ok ? 'Pesan uji terkirim. Cek Telegram.'
             : 'Pesan uji gagal. Pastikan bot sudah di-Start oleh akun tujuan / sudah dimasukkan ke grup, dan chat ID benar.');
+    }
+
+    public function simpanKredensial(Request $request)
+    {
+        $d = $request->validate([
+            'billing_key' => ['nullable', 'string', 'max:200'],
+            'telegram_token' => ['nullable', 'string', 'max:100', 'regex:/^\d{5,15}:[A-Za-z0-9_-]{20,60}$/'],
+            'mikrotik_user' => ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z0-9._@-]+$/'],
+            'mikrotik_password' => ['nullable', 'string', 'max:128'],
+            'hapus' => ['nullable', 'array'],
+            'hapus.*' => [Rule::in(array_keys(\App\Nms\KredensialNms::DAFTAR))],
+        ], ['telegram_token.regex' => 'Format token bot tidak sah (contoh 123456789:AAH…).', 'mikrotik_user.regex' => 'User hanya huruf, angka, titik, minus, garis bawah.']);
+        $ubah = \App\Nms\KredensialNms::simpan($d, $d['hapus'] ?? [], session('user_id'));
+        if (! $ubah) {
+            return back()->with('error', 'Tidak ada kredensial yang diubah.');
+        }
+        Cache::forget('nms:billing:pppoe');
+        // hanya nama kolom yang dicatat, bukan nilainya
+        Audit::catat('nms.kredensial', null, null, 'Kredensial NMS diubah: ' . implode(', ', $ubah));
+
+        return back()->with('success', 'Kredensial disimpan (terenkripsi): ' . implode(', ', array_map(fn ($n) => \App\Nms\KredensialNms::DAFTAR[$n][3], $ubah)) . '.');
+    }
+
+    public function ujiKredensial(Request $request, \App\Nms\BillingNms $billing, \App\Nms\Probe\PengujiMikrotik $mikrotik)
+    {
+        $d = $request->validate([
+            'jenis' => ['required', Rule::in(['billing', 'telegram', 'mikrotik'])],
+            'router' => ['nullable', 'integer', Rule::requiredIf(fn () => $request->input('jenis') === 'mikrotik'),
+                Rule::exists('nms_perangkat', 'id')->whereIn('jenis', ['router_core', 'router_distribusi'])],
+        ]);
+        if (! Cache::add('nms:uji-kredensial:' . $d['jenis'], 1, 10)) {
+            return back()->with('error', 'Uji baru saja dijalankan. Coba lagi beberapa detik lagi.');
+        }
+        try {
+            $pesan = match ($d['jenis']) {
+                'billing' => $billing->uji(),
+                'telegram' => app(\App\Nms\NotifikasiNms::class)->ujiToken(),
+                'mikrotik' => 'Login API berhasil ke router "' . $mikrotik->identitas(Perangkat::findOrFail($d['router'])) . '".',
+            };
+            $hasil = ['success', $pesan];
+        } catch (\Throwable $e) {
+            $hasil = ['error', 'Uji ' . $d['jenis'] . ' gagal: ' . $e->getMessage()];
+        }
+        Audit::catat('nms.kredensial', null, null, 'Uji kredensial ' . $d['jenis'] . ': ' . ($hasil[0] === 'success' ? 'berhasil' : 'gagal'));
+
+        return back()->with($hasil[0], $hasil[1]);
     }
 
     public function periksa(Pengumpul $pengumpul)

@@ -62,6 +62,15 @@ class NmsTest extends TestCase
                         : ['ok' => true, 'latensi_ms' => $h[0], 'loss_persen' => $h[1], 'error' => null];
                 })->all();
             }
+
+            public function identitas(Perangkat $router): string
+            {
+                if (\App\Nms\KredensialNms::ambil('mikrotik_password') !== 'sandi-ro') {
+                    throw new \RuntimeException('Router menolak: invalid user name or password (6)');
+                }
+
+                return 'SKYNET-' . $router->nama;
+            }
         });
         $uji = $this;
         $this->app->instance(PengujiPing::class, new class($uji) implements PengujiPing {
@@ -670,5 +679,59 @@ class NmsTest extends TestCase
         $this->masuk(1, 'superadmin')->get(route('status-server.index'))->assertOk()
             ->assertSee('Putaran pengumpulan')->assertSee('1 router gagal dibaca')
             ->assertSee('aktif tanpa user')->assertSee('aktif tanpa token bot')->assertSee('Ukuran data NMS');
+    }
+    public function test_kredensial_nms_diisi_dari_web_terenkripsi(): void
+    {
+        $r = $this->router('Core-1', '10.0.0.1');
+        config(['nms.billing.key' => 'kunci-dari-env', 'services.billing.url' => 'https://billing.uji']);
+        $this->palsukanApi([
+            'network/monitoring/clients' => fn ($req) => $req->header('X-API-Key') === ['kunci-web-ro']
+                ? \Illuminate\Support\Facades\Http::response(['data' => [], 'meta' => ['total' => 287, 'last_page' => 1]])
+                : \Illuminate\Support\Facades\Http::response(['message' => 'Unauthorized'], 401),
+            'getMe' => \Illuminate\Support\Facades\Http::response(['ok' => true, 'result' => ['username' => 'skytama_noc_bot']]),
+        ]);
+        $admin = $this->masuk(1, 'superadmin');
+        $admin->get(route('nms.kelola'))->assertOk()->assertSee('Kredensial (khusus baca)')->assertSee('dari .env');
+        $this->assertSame('kunci-dari-env', \App\Nms\KredensialNms::ambil('billing_key'));
+
+        // format salah ditolak
+        $admin->post(route('nms.kredensial'), ['telegram_token' => 'bukan-token'])->assertSessionHasErrors('telegram_token');
+        $admin->post(route('nms.kredensial'), [])->assertSessionHas('error');
+
+        $admin->post(route('nms.kredensial'), ['billing_key' => 'kunci-web-ro', 'telegram_token' => '123456789:AAHabcdefghijklmnopqrstuvwxyz012345',
+            'mikrotik_user' => 'nms-ro', 'mikrotik_password' => 'sandi-ro'])->assertSessionHasNoErrors()->assertSessionHas('success');
+        // terenkripsi di DB, web lebih dulu dari .env
+        $mentah = DB::table('pengaturan')->where('kunci', 'nms_kred_billing_key')->value('nilai');
+        $this->assertNotSame('kunci-web-ro', $mentah);
+        $this->assertSame('kunci-web-ro', \App\Nms\KredensialNms::ambil('billing_key'));
+        $this->assertSame('nms-ro', DB::table('pengaturan')->where('kunci', 'nms_kred_mikrotik_user')->value('nilai'));
+        $this->assertSame('web', \App\Nms\KredensialNms::sumber('telegram_token'));
+        // nilai rahasia tidak pernah tampil, audit tanpa nilai
+        $admin->get(route('nms.kelola'))->assertOk()->assertSee('tersimpan di web')->assertSee('nms-ro')
+            ->assertDontSee('kunci-web-ro')->assertDontSee('sandi-ro')->assertDontSee('AAHabcdefghij');
+        $audit = DB::table('audit_log')->where('aksi', 'nms.kredensial')->get()->toJson();
+        $this->assertStringNotContainsString('kunci-web-ro', $audit);
+        $this->assertStringNotContainsString('sandi-ro', $audit);
+        // kosong = nilai lama tetap
+        $admin->post(route('nms.kredensial'), ['billing_key' => '', 'mikrotik_user' => 'nms-ro2'])->assertSessionHasNoErrors();
+        $this->assertSame('kunci-web-ro', \App\Nms\KredensialNms::ambil('billing_key'));
+
+        // uji koneksi
+        $admin->post(route('nms.kredensial.uji'), ['jenis' => 'billing'])->assertSessionHas('success', fn ($p) => str_contains($p, '287'));
+        $admin->post(route('nms.kredensial.uji'), ['jenis' => 'telegram'])->assertSessionHas('success', fn ($p) => str_contains($p, '@skytama_noc_bot'));
+        $admin->post(route('nms.kredensial.uji'), ['jenis' => 'mikrotik', 'router' => $r->id])->assertSessionHas('success', fn ($p) => str_contains($p, 'SKYNET-Core-1'));
+        \Illuminate\Support\Facades\Cache::flush();
+        $admin->post(route('nms.kredensial'), ['mikrotik_password' => 'salah'])->assertSessionHasNoErrors();
+        $admin->post(route('nms.kredensial.uji'), ['jenis' => 'mikrotik', 'router' => $r->id])->assertSessionHas('error', fn ($p) => str_contains($p, 'invalid user name'));
+
+        // hapus = kembali ke .env; billing ditolak → pesan jelas
+        $admin->post(route('nms.kredensial'), ['hapus' => ['billing_key']])->assertSessionHasNoErrors();
+        $this->assertSame('env', \App\Nms\KredensialNms::sumber('billing_key'));
+        \Illuminate\Support\Facades\Cache::flush();
+        $admin->post(route('nms.kredensial.uji'), ['jenis' => 'billing'])->assertSessionHas('error', fn ($p) => str_contains($p, 'menolak key'));
+
+        // izin
+        $this->assertContains($this->masuk(3, 'operator')->post(route('nms.kredensial'), ['billing_key' => 'x'])->status(), [302, 403]);
+        $this->assertSame('env', \App\Nms\KredensialNms::sumber('billing_key'));
     }
 }

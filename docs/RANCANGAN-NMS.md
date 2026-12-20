@@ -43,6 +43,7 @@ Perkiraan beban tahap 2+3 (500 PPPoE, 5 menit): bulkwalk ±0,5–1 detik per rou
 | Perintah | `nms:kumpulkan` (tiap 5 menit, `withoutOverlapping`, `runInBackground`), `nms:rangkum` (tiap jam menit 7) |
 | Halaman | `NmsController` (lihat), `KelolaNmsController` (kelola), `PppoeController` (Tahap 2/3); view `resources/views/nms/*` dengan layout gelap sendiri `nms.layout` |
 | Uji internet ISP (Tahap 1b) | `ProbeMikrotik` → `PengujiMikrotik` → `RouterOsApi` (klien API RouterOS minimal, login cara baru ≥ 6.43, hanya `/ping`); hasil di `Putaran::$internetIsp` untuk `Analisis` |
+| Kredensial | `App\Nms\KredensialNms`: key Billing, token bot Telegram, user & password API MikroTik bisa diisi di Kelola (tabel `pengaturan`, kunci `nms_kred_*`, rahasia dienkripsi APP_KEY). Nilai web dipakai lebih dulu, kosong = `.env` |
 | Notifikasi | `App\Nms\NotifikasiNms` (dipanggil `Pengumpul` di akhir putaran; pengaturan di tabel `pengaturan` kunci `nms_notif_*`) |
 | PPPoE (Tahap 2/3) | `ProbePppoe` (memakai `Putaran::$dinamis` hasil `ProbeSnmp`), `ProbePingPelanggan`, `App\Nms\BillingNms` (Klien API read-only), model `Pppoe` |
 
@@ -96,6 +97,7 @@ Probe menerima `Putaran` (waktu sampel, `waktuHabis()`, hasil probe sebelumnya, 
 | Riwayat down/up | `GET /nms/riwayat` | sama |
 | Pelanggan PPPoE (cari, filter router/status/kualitas buruk, urut trafik/kuota/ping) | `GET /nms/pppoe` | `nms.lihat` atau `nms.kelola` |
 | Detail pelanggan (grafik bandwidth & ping, pemakaian harian 31 hari, grafik live) | `GET /nms/pppoe/{id}`, `/grafik`, `/live` (dibatasi 1×/2 detik per user) | sama |
+| Kredensial khusus baca (simpan terenkripsi, hapus = kembali ke `.env`) dan uji koneksi Billing / bot Telegram / API MikroTik (1×/10 detik per jenis) | `POST /nms/kredensial`, `POST /nms/kredensial/uji` | `nms.kelola` |
 | Pengaturan notifikasi Telegram (aktif/nonaktif, chat, jenis, tunda, pulih), kirim pesan uji (1×/30 detik) | `POST /nms/notifikasi`, `POST /nms/notifikasi/uji` | `nms.kelola` |
 | Kelola perangkat & link, simpan posisi peta, Periksa sekarang (dibatasi 1×/menit) | `/nms/kelola*`, `POST /nms/peta/posisi`, `POST /nms/periksa` | `nms.kelola` |
 
@@ -137,7 +139,8 @@ Saklar mati: halaman menampilkan "Modul belum aktif", scheduler langsung selesai
    ```
    Firewall input router harus mengizinkan TCP 8728 (atau 8729) dari IP server. Di Kelola, isi tiap ISP: **Uji internet lewat**
    `Routing table` (nama tabel routing ISP, v7; di v6 nama routing-mark), `Interface` (interface WAN ISP), atau `Src address` (IP WAN ISP bila policy routing memakai src-address).
-   Notifikasi: buat bot di @BotFather (atau pakai bot yang ada), isi `NMS_TELEGRAM_BOT_TOKEN`, masukkan bot ke grup NOC, lalu aktifkan di Kelola → Notifikasi Telegram dan tekan **Kirim pesan uji**.
+   Key Billing, token bot, dan user/password API MikroTik boleh diisi di **Kelola → Kredensial** (terenkripsi, tidak perlu ubah `.env`), lalu tekan tombol **Uji koneksi** masing-masing.
+   Notifikasi: buat bot di @BotFather (atau pakai bot yang ada), isi token di Kelola → Kredensial (atau `NMS_TELEGRAM_BOT_TOKEN`), masukkan bot ke grup NOC, lalu aktifkan di Kelola → Notifikasi Telegram dan tekan **Kirim pesan uji**.
 4. `php artisan migrate --force` (tabel `nms_*`, aditif), `php artisan config:cache`, `php artisan route:cache`.
 5. Pastikan cron `schedule:run` jalan. Uji manual: `php artisan nms:kumpulkan` dan `php artisan nms:rangkum`. Halaman **Status Server** punya grup "Monitoring jaringan (NMS)" (tampil bila `NMS_AKTIF=true`): ekstensi snmp di PHP web & CLI, binary ping, umur & lama putaran terakhir, SNMP router gagal, rollup `nms:rangkum`, kredensial tiap tahap (API MikroTik, Billing, token Telegram), dan ukuran data NMS. Panduan server ikut menambahkan paket `php-snmp` & `iputils-ping`.
 6. Beri izin `nms.lihat` (dan `nms.kelola` untuk yang mengatur) ke role yang perlu di menu Role.

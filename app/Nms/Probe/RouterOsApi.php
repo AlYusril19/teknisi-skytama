@@ -16,15 +16,46 @@ class RouterOsApi implements PengujiMikrotik
     /** @var resource|null */
     private $soket = null;
 
-    public function ping(Perangkat $router, array $jalur, string $target, int $jumlah): array
+    public function identitas(Perangkat $router): string
+    {
+        $this->masuk($router);
+        try {
+            $balas = $this->perintah(['/system/identity/print']);
+
+            return (string) (collect($balas)->firstWhere('!', 're')['name'] ?? '?');
+        } finally {
+            $this->tutup();
+        }
+    }
+
+    private function masuk(Perangkat $router): void
     {
         $c = config('nms.mikrotik');
-        if (! filled($c['user'])) {
-            throw new RuntimeException('NMS_MIKROTIK_USER belum diisi.');
+        $user = \App\Nms\KredensialNms::ambil('mikrotik_user');
+        if (! filled($user)) {
+            throw new RuntimeException('User API MikroTik belum diisi (NMS → Kelola atau NMS_MIKROTIK_USER).');
         }
         $this->sambung($router->ip, (int) $c['port'], (bool) $c['tls'], max(2, (int) $c['timeout']));
         try {
-            $this->perintah(['/login', '=name=' . $c['user'], '=password=' . (string) $c['password']]);
+            $this->perintah(['/login', '=name=' . $user, '=password=' . (string) \App\Nms\KredensialNms::ambil('mikrotik_password')]);
+        } catch (\Throwable $e) {
+            $this->tutup();
+            throw $e;
+        }
+    }
+
+    private function tutup(): void
+    {
+        if ($this->soket) {
+            @fclose($this->soket);
+            $this->soket = null;
+        }
+    }
+
+    public function ping(Perangkat $router, array $jalur, string $target, int $jumlah): array
+    {
+        $this->masuk($router);
+        try {
             $hasil = [];
             foreach ($jalur as $k => $j) {
                 $param = self::LEWAT[$j['lewat']] ?? null;
@@ -42,10 +73,7 @@ class RouterOsApi implements PengujiMikrotik
 
             return $hasil;
         } finally {
-            if ($this->soket) {
-                @fclose($this->soket);
-                $this->soket = null;
-            }
+            $this->tutup();
         }
     }
 

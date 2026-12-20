@@ -6,7 +6,7 @@
   <div><h1>Pelanggan PPPoE</h1><div class="sub">Bandwidth rata-rata 5 menit dari SNMP router · status online resmi tetap dari Billing (menu Gangguan) · diperbarui tiap 5 menit</div></div>
 </div>
 @unless ($billingSiap)
-  <div class="pesan info">Nama pelanggan &amp; IP belum terhubung: <span class="mono">NMS_BILLING_API_KEY</span> (Klien API Billing read-only) belum diisi. Daftar tampil dengan username PPPoE saja, dan ping kualitas tidak berjalan.</div>
+  <div class="pesan info">Nama pelanggan &amp; IP belum terhubung: key Klien API Billing read-only belum diisi (NMS → Kelola → Kredensial). Daftar tampil dengan username PPPoE saja, dan ping kualitas tidak berjalan.</div>
 @endunless
 <div class="kartu-baris">
   <div class="kartu"><div class="lbl">Sesi online</div><div class="nilai">{{ $ringkas['online'] }}<small> / {{ $ringkas['total'] }}</small></div></div>

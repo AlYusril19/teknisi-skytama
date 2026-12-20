@@ -88,13 +88,51 @@
     </tbody>
   </table>
 </div>
+<div class="panel" id="kredensial">
+  <h2>Kredensial (khusus baca)</h2>
+  <p class="redup" style="font-size:12px;margin:0 0 10px">Disimpan terenkripsi di database dan tidak pernah ditampilkan kembali. Kosongkan kolom untuk tetap memakai nilai lama.
+    Nilai dari web dipakai lebih dulu; bila kosong, server memakai nilai <span class="mono">.env</span>.</p>
+  <form method="POST" action="{{ route('nms.kredensial') }}" autocomplete="off">
+    @csrf
+    <table class="tabel">
+      <thead><tr><th>Kredensial</th><th>Status</th><th>Isi baru</th><th></th></tr></thead>
+      <tbody>
+      @foreach (\App\Nms\KredensialNms::DAFTAR as $nama => [$kunci, $cfg, $rahasia, $label])
+        @php($sumber = \App\Nms\KredensialNms::sumber($nama))
+        <tr>
+          <td>{{ \Illuminate\Support\Str::before($label, ' (') }}<div class="redup mono" style="font-size:11px">{{ \Illuminate\Support\Str::between($label, '(', ')') }}</div></td>
+          <td>@if ($sumber === 'web')<span class="lencana s-up">tersimpan di web</span>@if (! $rahasia) <span class="mono">{{ \App\Nms\KredensialNms::tampil($nama) }}</span>@endif
+              @elseif ($sumber === 'env')<span class="lencana s-unknown">dari .env</span>
+              @else<span class="lencana s-peringatan">kosong</span>@endif</td>
+          <td><input name="{{ $nama }}" type="{{ $rahasia ? 'password' : 'text' }}" autocomplete="new-password" maxlength="200" style="width:100%"
+                placeholder="{{ $sumber ? 'isi untuk mengganti' : 'belum diisi' }}">
+              @error($nama)<div style="color:var(--down);font-size:12px">{{ $message }}</div>@enderror</td>
+          <td>@if ($sumber === 'web')<label style="font-weight:normal;white-space:nowrap"><input type="checkbox" name="hapus[]" value="{{ $nama }}"> hapus</label>@endif</td>
+        </tr>
+      @endforeach
+      </tbody>
+    </table>
+    <div style="margin-top:10px"><button class="tombol utama"><i class="bx bx-lock-alt"></i> Simpan kredensial</button></div>
+  </form>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
+    <span class="redup" style="font-size:12px">Uji koneksi:</span>
+    <form method="POST" action="{{ route('nms.kredensial.uji') }}">@csrf<input type="hidden" name="jenis" value="billing"><button class="tombol"><i class="bx bx-data"></i> Billing</button></form>
+    <form method="POST" action="{{ route('nms.kredensial.uji') }}">@csrf<input type="hidden" name="jenis" value="telegram"><button class="tombol"><i class="bx bxl-telegram"></i> Bot Telegram</button></form>
+    @if ($router->isNotEmpty())
+      <form method="POST" action="{{ route('nms.kredensial.uji') }}" style="display:flex;gap:6px">@csrf<input type="hidden" name="jenis" value="mikrotik">
+        <select name="router">@foreach ($router as $r)<option value="{{ $r->id }}">{{ $r->nama }}</option>@endforeach</select>
+        <button class="tombol"><i class="bx bx-chip"></i> API MikroTik</button></form>
+    @endif
+  </div>
+</div>
+
 <div class="panel" id="notifikasi">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
     <h2 style="margin:0">Notifikasi Telegram</h2>
     @if ($notif['aktif'])<span class="lencana s-up">Aktif</span>@else<span class="lencana s-unknown">Nonaktif</span>@endif
   </div>
   @unless (\App\Nms\NotifikasiNms::tokenAda())
-    <div class="pesan info" style="margin-top:10px">Token bot belum diisi di server (<span class="mono">NMS_TELEGRAM_BOT_TOKEN</span>). Pengaturan bisa disimpan, tapi pesan belum terkirim sebelum token diisi programmer.</div>
+    <div class="pesan info" style="margin-top:10px">Token bot belum diisi (bagian Kredensial di atas). Pengaturan bisa disimpan, tapi pesan belum terkirim sebelum token diisi.</div>
   @endunless
   <form method="POST" action="{{ route('nms.notifikasi') }}" style="margin-top:12px">
     @csrf
@@ -127,7 +165,7 @@
     <p>Aktif. Router induk menjalankan ping ke <span class="mono">{{ config('nms.mikrotik.target') }}</span> lewat jalur tiap ISP yang diisi "Uji internet lewat" pada form ISP.
       Gateway menjawab tapi internet gagal = ISP dianggap down.</p>
   @else
-    <p class="redup">Belum aktif. Programmer mengisi <span class="mono">NMS_PROBE_MIKROTIK=true</span>, <span class="mono">NMS_MIKROTIK_USER</span> dan <span class="mono">NMS_MIKROTIK_PASSWORD</span>
+    <p class="redup">Belum aktif. Programmer menyalakan <span class="mono">NMS_PROBE_MIKROTIK=true</span>, lalu isi user &amp; password API di bagian Kredensial di atas
       (user MikroTik khusus baca, group dengan policy <span class="mono">read,api,test</span>). Detail di <span class="mono">docs/RANCANGAN-NMS.md</span>.</p>
   @endif
 </div>

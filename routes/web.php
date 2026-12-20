@@ -372,6 +372,8 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
             Route::post('/periksa', 'periksa')->name('periksa');
             Route::post('/notifikasi', 'simpanNotifikasi')->name('notifikasi');
             Route::post('/notifikasi/uji', 'ujiNotifikasi')->name('notifikasi.uji');
+            Route::post('/kredensial', 'simpanKredensial')->name('kredensial');
+            Route::post('/kredensial/uji', 'ujiKredensial')->name('kredensial.uji');
         });
     });
 });

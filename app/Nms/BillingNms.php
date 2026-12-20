@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Baca data PPPoE dari Billing dengan Klien API KHUSUS BACA milik NMS (NMS_BILLING_API_KEY, izin network.monitoring.view).
+ * Baca data PPPoE dari Billing dengan Klien API KHUSUS BACA milik NMS (NMS_BILLING_API_KEY atau diisi di NMS → Kelola, izin network.monitoring.view).
  * Tidak memakai BILLING_API_KEY web teknisi dan tidak pernah menulis ke Billing.
  * Sumber: GET /api/v1/network/monitoring/clients?state=all&type=pppoe (pppoe_username, customer, ppp_address, paket).
  */
@@ -15,7 +15,30 @@ class BillingNms
 {
     public function siap(): bool
     {
-        return filled(config('services.billing.url')) && filled(config('nms.billing.key'));
+        return filled(config('services.billing.url')) && filled(KredensialNms::ambil('billing_key'));
+    }
+
+    /** Uji key: ambil 1 baris. @throws \RuntimeException */
+    public function uji(): string
+    {
+        if (! filled(config('services.billing.url'))) {
+            throw new \RuntimeException('BILLING_API_URL belum diisi di server.');
+        }
+        if (! filled(KredensialNms::ambil('billing_key'))) {
+            throw new \RuntimeException('key Billing belum diisi.');
+        }
+        $res = Http::baseUrl(config('services.billing.url') . '/api/v1/')
+            ->withHeaders(['X-API-Key' => (string) KredensialNms::ambil('billing_key'), 'Accept' => 'application/json'])
+            ->timeout(max(2, (int) config('services.billing.timeout', 5)))
+            ->get('network/monitoring/clients', ['state' => 'all', 'type' => 'pppoe', 'per_page' => 1]);
+        if (in_array($res->status(), [401, 403], true)) {
+            throw new \RuntimeException('Billing menolak key (HTTP ' . $res->status() . '). Pastikan izin network.monitoring.view dan IP server diizinkan.');
+        }
+        if (! $res->successful()) {
+            throw new \RuntimeException('Billing menjawab HTTP ' . $res->status() . '.');
+        }
+
+        return 'Billing menerima key. Total pelanggan PPPoE: ' . ($res->json('meta.total') ?? count($res->json('data') ?? [])) . '.';
     }
 
     /**
@@ -33,7 +56,7 @@ class BillingNms
             $hasil = [];
             for ($hal = 1; $hal <= 20; $hal++) {
                 $res = Http::baseUrl(config('services.billing.url') . '/api/v1/')
-                    ->withHeaders(['X-API-Key' => (string) config('nms.billing.key'), 'Accept' => 'application/json'])
+                    ->withHeaders(['X-API-Key' => (string) KredensialNms::ambil('billing_key'), 'Accept' => 'application/json'])
                     ->timeout(max(2, (int) config('services.billing.timeout', 5)))
                     ->get('network/monitoring/clients', ['state' => 'all', 'type' => 'pppoe', 'per_page' => 500, 'page' => $hal]);
                 if (! $res->successful()) {
