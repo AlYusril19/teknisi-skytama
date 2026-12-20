@@ -24,4 +24,13 @@ interface PengujiMikrotik
      * @throws \RuntimeException
      */
     public function identitas(Perangkat $router): string;
+
+    /**
+     * Daftar interface VLAN router (/interface/vlan/print, hanya baca).
+     *
+     * @return array<int, array{nama: string, vlan_id: ?int, induk: ?string}>
+     *
+     * @throws \RuntimeException
+     */
+    public function vlan(Perangkat $router): array;
 }

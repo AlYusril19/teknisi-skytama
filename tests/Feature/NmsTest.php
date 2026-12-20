@@ -37,6 +37,14 @@ class NmsTest extends TestCase
 
     public ?array $counterLive = null;
 
+    public array $counterBanyak = [];
+
+    public array $vlan = [];
+
+    public array $vlanDipanggil = [];
+
+    public array $counterBanyakDipanggil = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -44,7 +52,7 @@ class NmsTest extends TestCase
         // saklar dipatok di tes, tidak ikut .env lokal
         config(['nms.aktif' => true, 'nms.pppoe.aktif' => false, 'nms.ping_pelanggan.aktif' => false,
             'nms.mikrotik.aktif' => false, 'nms.mikrotik.user' => null, 'nms.mikrotik.ping_link' => false, 'nms.telegram.bot_token' => null,
-            'nms.mitra.aktif' => false]);
+            'nms.mitra.aktif' => false, 'nms.peta_live.aktif' => false]);
         $this->app->instance(\App\Nms\Probe\PengujiMikrotik::class, new class($this) implements \App\Nms\Probe\PengujiMikrotik {
             public function __construct(private $uji) {}
 
@@ -62,6 +70,13 @@ class NmsTest extends TestCase
                     return $h === false ? ['ok' => false, 'latensi_ms' => null, 'loss_persen' => 100, 'error' => 'Tidak ada balasan lewat jalur ini.']
                         : ['ok' => true, 'latensi_ms' => $h[0], 'loss_persen' => $h[1], 'error' => null];
                 })->all();
+            }
+
+            public function vlan(Perangkat $router): array
+            {
+                $this->uji->vlanDipanggil[] = $router->nama;
+
+                return $this->uji->vlan[$router->ip] ?? [];
             }
 
             public function identitas(Perangkat $router): string
@@ -107,6 +122,17 @@ class NmsTest extends TestCase
             public function counter(Perangkat $perangkat, int $ifIndex): array
             {
                 return $this->uji->counterLive ?? throw new \RuntimeException('tidak menjawab');
+            }
+
+            public function counterBanyak(Perangkat $perangkat, array $ifIndex): array
+            {
+                $this->uji->counterBanyakDipanggil[] = $perangkat->nama;
+                $d = $this->uji->counterBanyak[$perangkat->ip] ?? new \RuntimeException('tidak menjawab');
+                if ($d instanceof \Throwable) {
+                    throw $d;
+                }
+
+                return array_intersect_key($d, array_flip($ifIndex));
             }
         });
     }
@@ -954,6 +980,107 @@ class NmsTest extends TestCase
         $hari = DB::table('nms_mitra_rollup')->where('tingkat', 'hari')->where('mitra_id', $maju->id)->sole();
         $this->assertSame(77_000_000, (int) $hari->byte_unduh);
         Carbon::setTestNow();
+    }
+
+    public function test_mode_live_peta_bps_dari_snmp_dibagi_dan_saklar(): void
+    {
+        Carbon::setTestNow('2027-01-12 10:00:00');
+        $a = $this->router('Core-1', '10.0.0.1', ['jenis' => 'router_core', 'status' => 'up', 'snmp_aktif' => true]);
+        $b = $this->router('Core-2', '10.0.0.2', ['jenis' => 'router_core', 'status' => 'up', 'snmp_aktif' => true]);
+        $c = $this->router('Core-3', '10.0.0.3', ['jenis' => 'router_core', 'status' => 'down', 'snmp_aktif' => true]);
+        $ifA = InterfaceNms::create(['perangkat_id' => $a->id, 'if_index' => 7, 'nama' => 'sfp1', 'in_bps' => 1, 'out_bps' => 2, 'dipantau' => true]);
+        InterfaceNms::create(['perangkat_id' => $c->id, 'if_index' => 3, 'nama' => 'ether3', 'dipantau' => true]);
+        Tautan::create(['a_perangkat_id' => $a->id, 'b_perangkat_id' => $b->id, 'a_if' => 'sfp1', 'jenis' => 'ring']);
+        Tautan::create(['a_perangkat_id' => $c->id, 'b_perangkat_id' => $b->id, 'a_if' => 'ether3', 'jenis' => 'ring']);
+        $admin = $this->masuk(1, 'superadmin');
+
+        // saklar mati (bawaan): endpoint 404, peta tanpa pilihan live
+        config(['nms.peta_live.aktif' => false]);
+        $admin->get(route('nms.peta.live'))->assertNotFound();
+        $admin->get(route('nms.peta'))->assertOk()->assertDontSee('id="live-interval"', false);
+
+        config(['nms.peta_live.aktif' => true]);
+        $admin->get(route('nms.peta'))->assertOk()->assertSee('id="live-interval"', false);
+        $this->counterBanyak['10.0.0.1'] = [7 => ['nama' => 'sfp1', 'in' => '1000000', 'out' => '5000000']];
+        $j = $admin->get(route('nms.peta.live'))->assertOk()->json();
+        $this->assertFalse($j['siap']); // pembacaan pertama belum punya selisih
+        $this->assertSame(['Core-1'], $this->counterBanyakDipanggil); // router down tidak ditanya
+
+        // penonton lain dalam 4 detik memakai hasil yang sama, router tidak ditanya lagi
+        Carbon::setTestNow('2027-01-12 10:00:03');
+        $this->masuk(2, 'superadmin')->get(route('nms.peta.live'))->assertOk();
+        $this->assertCount(1, $this->counterBanyakDipanggil);
+        // user yang sama terlalu cepat
+        $admin->get(route('nms.peta.live'))->assertStatus(429);
+
+        Carbon::setTestNow('2027-01-12 10:00:10');
+        \Illuminate\Support\Facades\Cache::forget('nms:peta-live:u:1');
+        $this->counterBanyak['10.0.0.1'] = [7 => ['nama' => 'sfp1', 'in' => '2250000', 'out' => '5000000']];
+        $j = $admin->get(route('nms.peta.live'))->assertOk()->json();
+        $this->assertTrue($j['siap']);
+        $this->assertEquals(1_000_000, $j['interface'][$ifA->id]['in']); // 1.25 MB x 8 / 10 dtk
+        $this->assertEquals(0, $j['interface'][$ifA->id]['out']);
+        $this->assertEquals(1, $ifA->fresh()->in_bps); // tidak disimpan ke database
+
+        // ifIndex bergeser (nama beda) = diabaikan; router tak menjawab = dicatat gagal
+        Carbon::setTestNow('2027-01-12 10:00:20');
+        \Illuminate\Support\Facades\Cache::forget('nms:peta-live:u:1');
+        $this->counterBanyak['10.0.0.1'] = [7 => ['nama' => 'ether9', 'in' => '9', 'out' => '9']];
+        $j = $admin->get(route('nms.peta.live'))->assertOk()->json();
+        $this->assertSame([], $j['interface']);
+        Carbon::setTestNow('2027-01-12 10:00:30');
+        \Illuminate\Support\Facades\Cache::forget('nms:peta-live:u:1');
+        $this->counterBanyak['10.0.0.1'] = new \RuntimeException('timeout');
+        $this->assertSame(['Core-1'], $admin->get(route('nms.peta.live'))->assertOk()->json('gagal'));
+    }
+
+    public function test_jalur_vlan_di_link_dan_isp_masuk_lewat_crs(): void
+    {
+        $crs = $this->router('CRS', '10.0.0.1');
+        $home = $this->router('Core-Home', '10.0.0.2');
+        $this->link($crs, $home, ['a_if' => 'sfp1', 'b_if' => 'sfp-crs', 'kapasitas_mbps' => 10000]);
+        foreach ([[$crs, 'sfp1'], [$home, 'sfp-crs'], [$home, 'vlan10-isp-a'], [$home, 'vlan20-isp-b'], [$home, 'ether5']] as $k => [$p, $nama]) {
+            InterfaceNms::create(['perangkat_id' => $p->id, 'if_index' => $k + 1, 'nama' => $nama, 'in_bps' => 1000 * ($k + 1), 'out_bps' => 10, 'oper_status' => 1, 'dipantau' => true]);
+        }
+        // form: ISP di-routing di Core-Home, kabel masuk lewat CRS
+        $admin = $this->masuk(1, 'superadmin');
+        $admin->post(route('nms.perangkat.simpan'), ['nama' => 'ISP-A', 'jenis' => 'isp', 'ip' => '100.64.0.1', 'induk_id' => $home->id, 'lewat_id' => $crs->id, 'if_wan' => 'vlan10-isp-a'])->assertRedirect();
+        $isp = Perangkat::where('nama', 'ISP-A')->sole();
+        $this->assertSame($crs->id, $isp->lewat_id);
+        $admin->post(route('nms.perangkat.simpan'), ['nama' => 'X', 'jenis' => 'isp', 'ip' => '100.64.0.9', 'induk_id' => $home->id, 'lewat_id' => $home->id])->assertSessionHasErrors('lewat_id');
+
+        // VLAN dibaca lewat API (hanya bila probe MikroTik aktif), paling sering tiap 60 menit per router
+        $this->vlan['10.0.0.2'] = [['nama' => 'vlan10-isp-a', 'vlan_id' => 10, 'induk' => 'sfp-crs'], ['nama' => 'vlan20-isp-b', 'vlan_id' => 20, 'induk' => 'sfp-crs'], ['nama' => 'vlan99', 'vlan_id' => 99, 'induk' => 'ether9']];
+        $this->ping = ['10.0.0.1' => true, '10.0.0.2' => true, '100.64.0.1' => true];
+        $this->putaran('2026-12-20 10:00:00');
+        $this->assertSame([], $this->vlanDipanggil);
+        config(['nms.mikrotik.aktif' => true, 'nms.mikrotik.user' => 'nms-ro']);
+        $this->putaran('2026-12-20 10:05:00');
+        $this->putaran('2026-12-20 10:10:00');
+        $this->assertSame(['CRS', 'Core-Home'], $this->vlanDipanggil);
+        $this->assertSame([10, 'sfp-crs'], [InterfaceNms::where('nama', 'vlan10-isp-a')->value('vlan_id'), InterfaceNms::where('nama', 'vlan10-isp-a')->value('induk_if')]);
+
+        $json = $admin->get(route('nms.peta.data'))->assertOk()->json();
+        $link = $json['tautan'][0];
+        $this->assertSame([10, 20], array_column($link['vlan'], 'vlan'));
+        $this->assertSame('vlan10-isp-a', $link['vlan'][0]['b']['nama']);
+        $this->assertSame('ISP-A', $link['vlan'][0]['isp']);
+        $this->assertNull($link['vlan'][1]['isp']);
+        $this->assertSame(['ISP-A'], $link['isp_lewat']);
+        $this->assertSame($crs->id, collect($json['simpul'])->firstWhere('nama', 'ISP-A')['lewat']);
+        $this->assertSame(10, collect($json['simpul'])->firstWhere('nama', 'ISP-A')['wan']['vlan']);
+
+        // CRS mati: ISP yang kabelnya lewat CRS = terdampak, akar CRS (bukan isp_down)
+        $this->ping['10.0.0.1'] = false;
+        $this->ping['100.64.0.1'] = false;
+        $this->putaran('2026-12-20 10:15:00');
+        $this->assertSame('terdampak', $isp->fresh()->status);
+        $this->assertStringContainsString('akibat CRS down', Kejadian::terbuka()->where('perangkat_id', $isp->id)->sole()->keterangan);
+        $this->assertSame(0, Kejadian::terbuka()->where('jenis', 'isp_down')->count());
+
+        // hapus CRS: jalur ISP kembali langsung ke router induk
+        $admin->delete(route('nms.perangkat.hapus', $crs->id))->assertRedirect();
+        $this->assertNull($isp->fresh()->lewat_id);
     }
 
     public function test_mitra_saklar_mati(): void

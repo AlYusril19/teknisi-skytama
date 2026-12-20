@@ -27,4 +27,14 @@ interface PengujiSnmp
      * @throws \RuntimeException
      */
     public function counter(Perangkat $perangkat, int $ifIndex): array;
+
+    /**
+     * Counter beberapa interface sekaligus dalam satu sesi SNMP (mode live peta). Hanya GET, tanpa walk.
+     *
+     * @param  int[]  $ifIndex
+     * @return array<int, array{nama: ?string, in: ?string, out: ?string}> per ifIndex
+     *
+     * @throws \RuntimeException
+     */
+    public function counterBanyak(Perangkat $perangkat, array $ifIndex): array;
 }

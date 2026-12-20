@@ -9,6 +9,10 @@
   <div data-untuk="isp"><label>Router induk</label>
     <select name="induk_id"><option value="">Pilih…</option>@foreach ($router as $r)@continue($p && $r->id === $p->id)<option value="{{ $r->id }}" @selected((int) old('induk_id', $p?->induk_id) === $r->id)>{{ $r->nama }}</option>@endforeach</select>
   </div>
+  <div data-untuk="isp"><label>Kabel masuk lewat (opsional)</label>
+    <select name="lewat_id" title="Perangkat tempat kabel/modem ISP terpasang bila berbeda dari router induk, mis. CRS yang meneruskan VLAN ISP ke router core. Hanya untuk gambar jalur di peta & status terdampak; trafik dan uji internet tetap dari router induk.">
+      <option value="">Langsung ke router induk</option>@foreach ($router as $r)@continue($p && $r->id === $p->id)<option value="{{ $r->id }}" @selected((int) old('lewat_id', $p?->lewat_id) === $r->id)>{{ $r->nama }}</option>@endforeach</select>
+  </div>
   <div data-untuk="isp"><label>Interface WAN di router induk</label><input name="if_wan" list="dl-wan-{{ $k }}" value="{{ old('if_wan', $p?->if_wan) }}" maxlength="64" placeholder="mis. ether1-ISP-A"><datalist id="dl-wan-{{ $k }}"></datalist></div>
   <div data-untuk="isp"><label>Peran</label>
     <select name="peran_isp"><option value="utama" @selected(($p?->peran_isp ?? 'utama') === 'utama')>Utama</option><option value="backup" @selected($p?->peran_isp === 'backup')>Backup</option></select>

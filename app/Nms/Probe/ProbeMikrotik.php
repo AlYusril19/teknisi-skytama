@@ -2,9 +2,11 @@
 
 namespace App\Nms\Probe;
 
+use App\Nms\Models\InterfaceNms;
 use App\Nms\Models\Tautan;
 use App\Nms\Putaran;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -119,6 +121,42 @@ class ProbeMikrotik implements Probe
         }
         if ($sampel) {
             DB::table('nms_sampel')->insert($sampel);
+        }
+        $this->bacaVlan($perangkat, $putaran);
+    }
+
+    /**
+     * Keterangan jalur VLAN di peta: router ujung link dibaca /interface/vlan (nama, vlan-id, interface induk),
+     * disimpan ke nms_interface.vlan_id / induk_if. Jarang berubah, jadi paling sering tiap nms.mikrotik.vlan_menit.
+     */
+    private function bacaVlan(Collection $perangkat, Putaran $putaran): void
+    {
+        if (! config('nms.mikrotik.vlan', true)) {
+            return;
+        }
+        $ujung = Tautan::all()->flatMap(fn ($t) => [$t->a_perangkat_id, $t->b_perangkat_id])->unique();
+        $router = $perangkat->whereIn('id', $ujung)->whereIn('jenis', ['router_core', 'router_distribusi'])
+            ->filter(fn ($p) => filled($p->ip) && ($putaran->pingOk[$p->id] ?? null) !== false);
+        $jeda = max(1, (int) config('nms.mikrotik.vlan_menit', 60)) * 60;
+        foreach ($router as $r) {
+            if ($putaran->waktuHabis() || ! Cache::add('nms:vlan-cek:' . $r->id, 1, $jeda)) {
+                continue;
+            }
+            try {
+                $daftar = collect($this->penguji->vlan($r))->keyBy('nama');
+            } catch (\Throwable $e) {
+                Cache::forget('nms:vlan-cek:' . $r->id); // coba lagi putaran berikutnya
+                $putaran->catat("Daftar VLAN {$r->nama}: " . $e->getMessage());
+
+                continue;
+            }
+            foreach (InterfaceNms::where('perangkat_id', $r->id)->get() as $i) {
+                $v = $daftar->get($i->nama);
+                $i->forceFill(['vlan_id' => $v['vlan_id'] ?? null, 'induk_if' => $v['induk'] ?? null]);
+                if ($i->isDirty()) {
+                    $i->save();
+                }
+            }
         }
     }
 }

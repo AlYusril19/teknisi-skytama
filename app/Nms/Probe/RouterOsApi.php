@@ -28,6 +28,22 @@ class RouterOsApi implements PengujiMikrotik
         }
     }
 
+    public function vlan(Perangkat $router): array
+    {
+        $this->masuk($router);
+        try {
+            $balas = $this->perintah(['/interface/vlan/print', '=.proplist=name,vlan-id,interface']);
+
+            return collect($balas)->where('!', 're')->filter(fn ($r) => filled($r['name'] ?? null))->map(fn ($r) => [
+                'nama' => (string) $r['name'],
+                'vlan_id' => isset($r['vlan-id']) && is_numeric($r['vlan-id']) ? (int) $r['vlan-id'] : null,
+                'induk' => filled($r['interface'] ?? null) ? (string) $r['interface'] : null,
+            ])->values()->all();
+        } finally {
+            $this->tutup();
+        }
+    }
+
     private function masuk(Perangkat $router): void
     {
         $c = config('nms.mikrotik');

@@ -48,6 +48,7 @@ class KelolaNmsController extends Controller
             'jenis' => ['required', Rule::in(array_keys(Perangkat::JENIS))],
             'ip' => ['nullable', 'ip', Rule::requiredIf(fn () => in_array(request('jenis'), ['router_core', 'router_distribusi', 'acuan'], true))],
             'induk_id' => ['nullable', 'integer', Rule::requiredIf(fn () => request('jenis') === 'isp'), Rule::exists('nms_perangkat', 'id')->whereIn('jenis', ['router_core', 'router_distribusi'])],
+            'lewat_id' => ['nullable', 'integer', 'different:induk_id', Rule::exists('nms_perangkat', 'id')->whereIn('jenis', ['router_core', 'router_distribusi'])],
             'peran_isp' => ['nullable', Rule::in(['utama', 'backup'])],
             'urutan' => ['nullable', 'integer', 'min:1', 'max:20'],
             'if_wan' => ['nullable', 'string', 'max:64'],
@@ -68,6 +69,7 @@ class KelolaNmsController extends Controller
             'nama' => $d['nama'], 'jenis' => $d['jenis'], 'ip' => $d['ip'] ?? null,
             'grup' => filled($d['grup'] ?? null) ? trim(preg_replace('/\s+/', ' ', $d['grup'])) : null,
             'induk_id' => $d['jenis'] === 'isp' ? ($d['induk_id'] ?? null) : null,
+            'lewat_id' => $d['jenis'] === 'isp' ? ($d['lewat_id'] ?? null) : null,
             'peran_isp' => $d['jenis'] === 'isp' ? ($d['peran_isp'] ?? 'utama') : null,
             'urutan' => (int) ($d['urutan'] ?? 1),
             'if_wan' => $d['jenis'] === 'isp' ? ($d['if_wan'] ?? null) : null,
@@ -113,6 +115,7 @@ class KelolaNmsController extends Controller
         DB::transaction(function () use ($perangkat) {
             Tautan::where('a_perangkat_id', $perangkat->id)->orWhere('b_perangkat_id', $perangkat->id)->delete();
             Perangkat::where('induk_id', $perangkat->id)->update(['induk_id' => null]);
+            Perangkat::where('lewat_id', $perangkat->id)->update(['lewat_id' => null]);
             InterfaceNms::where('perangkat_id', $perangkat->id)->delete();
             DB::table('nms_sampel')->where('perangkat_id', $perangkat->id)->delete();
             DB::table('nms_rollup')->where('perangkat_id', $perangkat->id)->delete();

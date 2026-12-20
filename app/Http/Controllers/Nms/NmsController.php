@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Nms;
 
 use App\Http\Controllers\Controller;
 use App\Nms\Grafik;
+use App\Nms\LivePeta;
 use App\Nms\Models\InterfaceNms;
 use App\Nms\Models\Kejadian;
 use App\Nms\Models\Perangkat;
 use App\Nms\Models\Tautan;
 use App\Nms\Pengumpul;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /** Halaman NMS (hanya baca). Semua data dari tabel nms_*, tidak ada probe saat halaman dibuka. */
@@ -56,7 +58,22 @@ class NmsController extends Controller
             return $r;
         }
 
-        return view('nms.peta', ['bolehKelola' => punyaIzin('nms.kelola')]);
+        return view('nms.peta', ['bolehKelola' => punyaIzin('nms.kelola'), 'live' => LivePeta::aktif() ? [
+            'bawaan' => (int) config('nms.peta_live.interval_bawaan', 10),
+            'pilihan' => array_values(array_map('intval', (array) config('nms.peta_live.pilihan', [5, 10, 30, 60]))),
+            'henti_menit' => (int) config('nms.peta_live.henti_menit', 15),
+        ] : null]);
+    }
+
+    /** Mode live peta: bps link & WAN ISP terbaru (SNMP langsung, dibagi semua penonton). */
+    public function petaLive(LivePeta $live)
+    {
+        abort_unless(LivePeta::aktif(), 404);
+        if (! Cache::add('nms:peta-live:u:' . session('user_id'), 1, 3)) {
+            return response()->json(['pesan' => 'Terlalu cepat.'], 429);
+        }
+
+        return response()->json($live->ambil());
     }
 
     /** Data peta: simpul, ISP, link, internet. Dibaca ulang tiap 60 detik oleh halaman peta. */
@@ -68,7 +85,7 @@ class NmsController extends Controller
         $if = function ($pid, $nama) use ($interfaces) {
             $i = $nama ? $interfaces->get($pid . '|' . $nama) : null;
 
-            return $i ? ['nama' => $i->nama, 'alias' => $i->alias, 'id' => $i->id, 'in' => $i->in_bps, 'out' => $i->out_bps, 'oper' => $i->oper_status, 'mbps' => $i->kecepatan_mbps] : null;
+            return $i ? ['nama' => $i->nama, 'alias' => $i->alias, 'id' => $i->id, 'in' => $i->in_bps, 'out' => $i->out_bps, 'oper' => $i->oper_status, 'mbps' => $i->kecepatan_mbps, 'vlan' => $i->vlan_id] : null;
         };
         $acuan = $perangkat->where('jenis', 'acuan');
         $tautan = Tautan::with('a', 'b')->get();
@@ -87,12 +104,41 @@ class NmsController extends Controller
 
             return $i ? $i + ['riwayat' => $riwayatIf->get($i['id'], [])] : null;
         };
+        // jalur VLAN per link: interface VLAN (hasil /interface/vlan) yang induknya = interface link di ujung itu,
+        // atau interface link itu sendiri bila berupa VLAN; digabung per vlan-id. ISP yang WAN-nya VLAN itu ikut disebut.
+        $isp = $perangkat->where('jenis', 'isp');
+        $vlanAnak = $interfaces->filter(fn ($i) => $i->vlan_id !== null && filled($i->induk_if))->groupBy(fn ($i) => $i->perangkat_id . '|' . $i->induk_if);
+        $ispDiIf = fn ($i) => $isp->first(fn ($x) => $x->induk_id == $i->perangkat_id && $x->if_wan === $i->nama)?->nama;
+        $vlanLink = function ($t) use ($interfaces, $vlanAnak, $ispDiIf) {
+            $baris = [];
+            foreach (['a' => [$t->a_perangkat_id, $t->a_if], 'b' => [$t->b_perangkat_id, $t->b_if]] as $sisi => [$pid, $nama]) {
+                if (! $nama) {
+                    continue;
+                }
+                $daftar = collect($vlanAnak->get($pid . '|' . $nama, []));
+                if (($sendiri = $interfaces->get($pid . '|' . $nama)) && $sendiri->vlan_id !== null) {
+                    $daftar->push($sendiri);
+                }
+                foreach ($daftar as $i) {
+                    $k = $i->vlan_id;
+                    $baris[$k]['vlan'] = $k;
+                    $baris[$k][$sisi] = ['nama' => $i->nama, 'alias' => $i->alias, 'id' => $i->id, 'in' => $i->in_bps, 'out' => $i->out_bps, 'oper' => $i->oper_status];
+                    $baris[$k]['isp'] ??= $ispDiIf($i);
+                }
+            }
+            ksort($baris);
+
+            return array_values($baris);
+        };
+        // ISP yang kabelnya masuk lewat salah satu ujung link dan di-routing di ujung lainnya = ISP yang lewat link ini
+        $ispLewat = fn ($t) => $isp->filter(fn ($x) => $x->lewat_id && collect([$x->lewat_id, $x->induk_id])->sort()->values()->all() === collect([$t->a_perangkat_id, $t->b_perangkat_id])->sort()->values()->all())
+            ->pluck('nama')->values();
 
         return response()->json([
             'simpul' => $perangkat->whereIn('jenis', ['server', 'router_core', 'router_distribusi', 'isp'])->map(fn ($p) => [
                 'id' => $p->id, 'nama' => $p->nama, 'jenis' => $p->jenis, 'status' => $p->status, 'x' => $p->peta_x, 'y' => $p->peta_y, 'grup' => $p->grup,
                 'latensi' => $p->latensi_ms, 'loss' => $p->loss_persen, 'cpu' => $p->cpu_persen, 'induk' => $p->induk_id,
-                'peran' => $p->peran_isp, 'urutan' => $p->urutan, 'wan' => $p->jenis === 'isp' ? $ifLengkap($p->induk_id, $p->if_wan) : null,
+                'peran' => $p->peran_isp, 'urutan' => $p->urutan, 'lewat' => $p->lewat_id, 'wan' => $p->jenis === 'isp' ? $ifLengkap($p->induk_id, $p->if_wan) : null,
                 'url' => route('nms.perangkat', $p->id),
                 // tambahan untuk panel info peta (desktop)
                 'ip' => $p->ip, 'mem' => $p->mem_persen, 'uptime' => $p->uptime_detik, 'sejak' => $p->status_sejak?->format('d M H:i'),
@@ -117,6 +163,7 @@ class NmsController extends Controller
                 ] : null,
                 'if_a' => $ifLengkap($t->a_perangkat_id, $t->a_if), 'if_b' => $ifLengkap($t->b_perangkat_id, $t->b_if),
                 'nama_a' => $t->a?->nama, 'nama_b' => $t->b?->nama, 'sejak' => $t->status_sejak?->format('d M H:i'),
+                'vlan' => $vlanLink($t), 'isp_lewat' => $ispLewat($t),
             ])->values(),
             'internet' => $acuan->isEmpty() ? null : $acuan->contains(fn ($a) => in_array($a->status, ['up', 'peringatan'], true)),
             'kejadian_terbuka' => Kejadian::terbuka()->count(),

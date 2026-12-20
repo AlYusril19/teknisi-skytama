@@ -128,6 +128,36 @@ class SnmpExt implements PengujiSnmp
         }
     }
 
+    public function counterBanyak(Perangkat $perangkat, array $ifIndex): array
+    {
+        if (! class_exists(\SNMP::class)) {
+            throw new RuntimeException('Ekstensi PHP snmp belum terpasang (apt install php-snmp).');
+        }
+        $snmp = $this->sesi($perangkat);
+        try {
+            $hasil = [];
+            // 10 interface (30 OID) per permintaan supaya paket tetap kecil
+            foreach (array_chunk(array_values(array_unique(array_map('intval', $ifIndex))), 10) as $potong) {
+                $oid = [];
+                foreach ($potong as $i) {
+                    array_push($oid, self::IF_NAME . '.' . $i, self::IF_HC_IN . '.' . $i, self::IF_HC_OUT . '.' . $i);
+                }
+                $h = @$snmp->get($oid);
+                if ($h === false) {
+                    throw new RuntimeException('Tidak ada jawaban SNMP: ' . $snmp->getError());
+                }
+                $h = $this->ratakan($h);
+                foreach ($potong as $i) {
+                    $hasil[$i] = ['nama' => $h[self::IF_NAME . '.' . $i] ?? null, 'in' => $h[self::IF_HC_IN . '.' . $i] ?? null, 'out' => $h[self::IF_HC_OUT . '.' . $i] ?? null];
+                }
+            }
+
+            return $hasil;
+        } finally {
+            $snmp->close();
+        }
+    }
+
     private function sesi(Perangkat $p): \SNMP
     {
         $c = config('nms.snmp');

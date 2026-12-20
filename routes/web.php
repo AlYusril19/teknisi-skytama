@@ -350,6 +350,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
             Route::get('/', 'index')->name('index');
             Route::get('/peta', 'peta')->name('peta');
             Route::get('/peta/data', 'petaData')->name('peta.data');
+            Route::get('/peta/live', 'petaLive')->name('peta.live');
             Route::get('/perangkat/{perangkat}', 'perangkat')->name('perangkat')->whereNumber('perangkat');
             Route::get('/grafik', 'grafik')->name('grafik');
             Route::get('/riwayat', 'riwayat')->name('riwayat');

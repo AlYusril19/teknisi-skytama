@@ -49,6 +49,13 @@
     background: rgba(13,21,36,.97); border: 1px solid #2a3b55; border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
   #popup .petunjuk { margin-top: 8px; }
   .simpul .nama-bawah { paint-order: stroke; stroke: #0a0f1a; stroke-width: 3px; }
+  .alat-peta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .alat-peta .tombol { white-space: nowrap; }
+  .live-kotak #live-info { white-space: nowrap; }
+  .live-kotak { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+  .live-kotak select { background: #0f1b2e; color: #d6deeb; border: 1px solid var(--garis); border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+  .live-titik { width: 9px; height: 9px; border-radius: 50%; background: #64748b; display: inline-block; flex: none; }
+  .live-titik.nyala { background: #ef4444; box-shadow: 0 0 6px #ef4444; animation: kedip 1.4s infinite; }
   .legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--redup); margin-top: 8px; }
   .legenda span i { display: inline-block; width: 18px; height: 4px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
 </style>
@@ -56,12 +63,15 @@
 @section('isi')
 <div class="atas">
   <div><h1>Peta jaringan</h1><div class="sub" id="info">Memuat…</div></div>
-  <div style="display:flex;gap:8px;align-items:center">
+  <div class="alat-peta">
     <span id="aksi-grup" hidden style="display:inline-flex;gap:6px"><button type="button" class="tombol kecil" id="ciut-semua"><i class="bx bx-collapse"></i> Ciutkan grup</button><button type="button" class="tombol kecil" id="buka-semua"><i class="bx bx-expand"></i> Buka grup</button></span>
+    @if ($live)<span class="live-kotak" title="Trafik link & ISP dibaca langsung dari router tiap beberapa detik selama peta dibuka. Status & ping tetap per 5 menit.">
+      <span class="live-titik" id="live-titik"></span>
+      <select id="live-interval"><option value="0">Live: mati</option>@foreach ($live['pilihan'] as $d)<option value="{{ $d }}">Live {{ $d }} dtk</option>@endforeach</select>
+      <span id="live-info" class="redup"></span></span>@endif
     <button type="button" class="tombol kecil" id="tombol-mode" title="Ganti tampilan peta: detail (trafik, kartu router, panel info) atau sederhana (router & kabel saja, info lewat popup)"><i class="bx bx-detail"></i> <span>Tampilan: Detail</span></button>
     <button type="button" class="tombol kecil" id="tombol-pas" title="Kembalikan zoom & posisi peta"><i class="bx bx-expand-alt"></i> Pas layar</button>
     <button type="button" class="tombol kecil" id="tombol-animasi"><i class="bx bx-pulse"></i> <span>Animasi trafik</span></button>
-    @if ($bolehKelola)<span class="redup" style="font-size:12px">Geser node untuk mengatur tata letak (tersimpan otomatis).</span>@endif
     <a href="{{ route('nms.kelola') }}#tautan" class="tombol" @unless ($bolehKelola) style="display:none" @endunless><i class="bx bx-link"></i> Atur link</a>
   </div>
 </div>
@@ -80,6 +90,7 @@
   <span><i style="background:var(--unk)"></i>Belum ada data</span>
   <span><i style="background:repeating-linear-gradient(90deg,#64748b 0 4px,transparent 4px 7px)"></i>ISP backup siaga</span>
   <span><i style="background:repeating-linear-gradient(90deg,#67e8f9 0 2px,transparent 2px 8px)"></i>Titik bergerak = arah &amp; kecepatan trafik (makin cepat = makin besar)</span>
+  @if ($bolehKelola)<span>Geser node untuk mengatur tata letak (tersimpan otomatis)</span>@endif
   <span>Tebal garis = kapasitas · arahkan kursor ke router / link untuk detail di panel kanan · klik untuk grafik · scroll = zoom, geser area kosong = pindah peta</span>
   <span>Tampilan Sederhana: hanya router (C = core, D = distribusi) &amp; kabel, info muncul sebagai popup saat kursor diarahkan</span>
   <span>Kotak putus-putus = grup/room: klik judulnya untuk menciutkan, klik node grup untuk membuka</span>
@@ -91,6 +102,8 @@
 (() => {
   const URL_DATA = @json(route('nms.peta.data'));
   const URL_POSISI = @json(route('nms.peta.posisi'));
+  const LIVE = @json($live);
+  const URL_LIVE = @json($live ? route('nms.peta.live') : null);
   const BOLEH = @json($bolehKelola);
   const CSRF = document.querySelector('meta[name=csrf-token]').content;
   const svg = document.getElementById('peta');
@@ -167,7 +180,7 @@
 
     // 3. ISP di luar router induknya
     const anak = {};
-    data.simpul.filter(s => s.jenis === 'isp' && !pos[s.id]).forEach(s => { (anak[s.induk] = anak[s.induk] || []).push(s); });
+    data.simpul.filter(s => s.jenis === 'isp' && !pos[s.id]).forEach(s => { const k = s.lewat || s.induk; (anak[k] = anak[k] || []).push(s); });
     Object.entries(anak).forEach(([indukId, daftar]) => {
       const p = pos[indukId] || { x: cx, y: cy }; const a = arah(p);
       daftar.forEach((s, i) => { pos[s.id] = geserKe(p, a + (i - (daftar.length - 1) / 2) * 0.55, 175); });
@@ -256,7 +269,7 @@
   const KUNCI_CIUT = 'nms-peta-ciut';
   let ciut = new Set(JSON.parse(localStorage.getItem(KUNCI_CIUT) || '[]'));
   const simpanCiut = () => localStorage.setItem(KUNCI_CIUT, JSON.stringify([...ciut]));
-  const grupDari = (s, byId) => s.grup || (s.jenis === 'isp' && byId[s.induk] ? byId[s.induk].grup : null) || null;
+  const grupDari = (s, byId) => s.grup || (s.jenis === 'isp' && byId[s.lewat || s.induk] ? byId[s.lewat || s.induk].grup : null) || null;
   function daftarGrup() {
     const byId = Object.fromEntries(data.simpul.map(s => [s.id, s])), g = {};
     data.simpul.forEach(s => { const k = grupDari(s, byId); if (k) (g[k] = g[k] || []).push(s); });
@@ -287,7 +300,7 @@
     // label trafik (latar gelap supaya terbaca di atas garis)
     const u = pakai(t);
     const tPing = !t.ping ? '' : t.ping.ok ? `${t.ping.ms < 10 ? t.ping.ms.toFixed(1) : Math.round(t.ping.ms)}ms` + (t.ping.loss ? ` ${Math.round(t.ping.loss)}%` : '') : (t.ping.ok === false ? 'ping ✕' : '');
-    const teks = t.status === 'down' ? 'PUTUS' : [r ? `↓${bps(r.keA)} ↑${bps(r.keB)}` : '', u != null ? Math.round(u * 100) + '%' : '', tPing].filter(Boolean).join(' · ');
+    const teks = t.status === 'down' ? 'PUTUS' : [r ? `↓${bps(r.keA)} ↑${bps(r.keB)}` : '', u != null ? Math.round(u * 100) + '%' : '', tPing, (t.vlan || []).length ? t.vlan.length + ' VLAN' : ''].filter(Boolean).join(' · ');
     if (teks && (!sederhana || t.status === 'down')) labelLatar(lap, a.x + dx * f, a.y + dy * f, teks, t.status === 'down' ? WARNA.down : null);
     // nama port di dekat tiap ujung
     if (pj > 190 && !sederhana) {
@@ -297,6 +310,16 @@
     g.addEventListener('mouseenter', () => tampilkan({ tautan: t }));
     g.addEventListener('mouseleave', lepas);
     if (t.url_if) g.addEventListener('click', () => location.href = t.url_if);
+  }
+  // total trafik beberapa link antar dua titik, searah dari ka: bila ada link fisik (interface bukan VLAN), pakai trafik
+  // link fisik itu saja (VLAN di dalamnya sudah termasuk); bila semuanya VLAN, dijumlahkan.
+  function totalJalur(daftar, ka) {
+    const fisik = daftar.filter(t => { const i = t.if_a || t.if_b; return i && i.vlan == null; });
+    return (fisik.length ? fisik : daftar).reduce((x, t) => {
+      const r = arahLink(t); if (!r) return x;
+      const balik = String(t.a) !== String(ka) && !String(ka).startsWith('g:');
+      return { a: x.a + ((balik ? r.keB : r.keA) || 0), b: x.b + ((balik ? r.keA : r.keB) || 0) };
+    }, { a: 0, b: 0 });
   }
   function labelLatar(lap, x, y, teks, warnaGaris) {
     const g = el('g', {}, lap);
@@ -348,33 +371,34 @@
     Object.values(gabung).forEach(({ a: ka, b: kb, daftar }) => {
       const n = daftar.length;
       const keGrup = String(ka).startsWith('g:') || String(kb).startsWith('g:');
-      if (!keGrup && n <= 4) {
-        // link sejajar (mis. beberapa VLAN / port antar dua router): berdampingan, label digeser sepanjang garis
-        daftar.forEach((t, i) => {
-          const pa = pos[t.a], pb = pos[t.b]; if (!pa || !pb) return;
-          const dx = pb.x - pa.x, dy = pb.y - pa.y, pj = Math.hypot(dx, dy) || 1;
-          const sgn = t.a < t.b ? 1 : -1, o = (i - (n - 1) / 2) * 14 * sgn, nx = -dy / pj, ny = dx / pj;
-          garisLink(lapGaris, t, { x: pa.x + nx * o, y: pa.y + ny * o }, { x: pb.x + nx * o, y: pb.y + ny * o }, n === 1 ? 0.5 : (t.a < t.b ? (i + 1) / (n + 1) : 1 - (i + 1) / (n + 1)));
-        });
+      if (!keGrup && n === 1) {
+        const t = daftar[0], pa = pos[t.a], pb = pos[t.b];
+        if (pa && pb) garisLink(lapGaris, t, pa, pb, 0.5);
         return;
       }
-      // ke node grup ciut, atau lebih dari 4 link: satu garis ringkasan dengan total trafik
+      // beberapa link antara dua router yang sama (mis. per VLAN) atau ke node grup ciut: digambar satu jalur,
+      // rincian tiap link & VLAN muncul saat kursor diarahkan
       const a = titik(ka), b = titik(kb); if (!a || !b) return;
       const g = el('g', { class: 'garis' }, lapGaris);
       const putus = daftar.filter(t => t.status === 'down').length;
       el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: 'transparent', 'stroke-width': 16 }, g);
       const ln = el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: putus ? (putus === n ? WARNA.down : WARNA.peringatan) : (daftar.every(t => t.status === 'unknown') ? WARNA.unknown : WARNA.up), 'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-opacity': .7, class: 'dasar' }, g);
       if (putus) ln.classList.add('kedip');
-      const tot = daftar.map(arahLink).filter(Boolean).reduce((x, r) => ({ a: x.a + (r.keA || 0), b: x.b + (r.keB || 0) }), { a: 0, b: 0 });
-      if (tot.b > 1000 && !sederhana) el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: ALIR_KE_B, 'stroke-width': 2.6, class: 'alir', style: `--d:${lamaAlir(tot.b)}` }, g);
-      if (!sederhana) labelLatar(lapLabel, (a.x + b.x) / 2, (a.y + b.y) / 2, `${n} link` + (putus ? ` · ${putus} putus` : '') + ` · ↓${bps(tot.a)} ↑${bps(tot.b)}`, putus ? WARNA.down : null);
-      g.addEventListener('mouseenter', () => tampilkan({ ikat: daftar }));
+      const tot = totalJalur(daftar, ka);
+      if (!sederhana) {
+        const dx = b.x - a.x, dy = b.y - a.y, pj = Math.hypot(dx, dy) || 1, nx = -dy / pj * 2.5, ny = dx / pj * 2.5;
+        if (tot.b > 1000) el('line', { x1: a.x + nx, y1: a.y + ny, x2: b.x + nx, y2: b.y + ny, stroke: ALIR_KE_B, 'stroke-width': 2.6, class: 'alir', style: `--d:${lamaAlir(tot.b)}` }, g);
+        if (tot.a > 1000) el('line', { x1: b.x - nx, y1: b.y - ny, x2: a.x - nx, y2: a.y - ny, stroke: ALIR_KE_A, 'stroke-width': 2.6, class: 'alir', style: `--d:${lamaAlir(tot.a)}` }, g);
+      }
+      const jmlVlan = daftar.reduce((x, t) => x + (t.vlan || []).length, 0);
+      if (!sederhana || putus) labelLatar(lapLabel, (a.x + b.x) / 2, (a.y + b.y) / 2, `${n} jalur` + (jmlVlan ? ` · ${jmlVlan} VLAN` : '') + (putus ? ` · ${putus} putus` : '') + (sederhana ? '' : ` · ↓${bps(tot.a)} ↑${bps(tot.b)}`), putus ? WARNA.down : null);
+      g.addEventListener('mouseenter', () => tampilkan({ ikat: daftar, ka }));
       g.addEventListener('mouseleave', lepas);
     });
 
     // ISP: garis ke router induk (trafik WAN, titik bergerak), garis tipis ke Internet
     data.simpul.filter(s => s.jenis === 'isp' && !wakil[s.id]).forEach(s => {
-      const a = pos[s.induk], b = pos[s.id], c = pos.internet;
+      const a = pos[s.lewat || s.induk], b = pos[s.id], c = pos.internet; // kabel ISP digambar ke perangkat tempat ia masuk
       if (b && c) el('line', { x1: b.x, y1: b.y, x2: c.x, y2: c.y, stroke: s.status === 'up' || s.status === 'peringatan' ? '#1e3a5f' : '#3b1d1d', 'stroke-width': 1.5, 'stroke-dasharray': '2 5' }, lapGaris);
       if (!a || !b) return;
       const siaga = s.peran === 'backup' && !(s.wan && ((s.wan.in || 0) + (s.wan.out || 0)) > 64000);
@@ -488,7 +512,7 @@
     if (!x) return ringkasan();
     if (x.simpul) return infoSimpul(x.simpul);
     if (x.tautan) return infoTautan(x.tautan);
-    if (x.ikat) return `<h3>${x.ikat.length} link</h3><div class="sub">Link sejajar digabung</div>` + x.ikat.map(t => { const r = arahLink(t); return baris(`${bulat(t.status === 'down' ? 'down' : 'up')} ${esc(t.label)}`, r ? `↓${bps(r.keA)} ↑${bps(r.keB)}` : LABEL[t.status] || t.status); }).join('');
+    if (x.ikat) return infoJalur(x.ikat, x.ka);
     if (x.grup) return `<h3>${bulat(x.status)} Grup ${esc(x.grup)}</h3><div class="sub">${x.anggota.length} perangkat · klik untuk membuka</div><div class="daftar-kecil">` + x.anggota.map(s => `<div><span>${bulat(s.status)} ${esc(s.nama)}</span><span class="redup mono">${s.latensi != null ? Math.round(s.latensi) + 'ms' : LABEL[s.status]}</span></div>`).join('') + '</div>';
     return '';
   }
@@ -514,6 +538,8 @@
       const induk = data.simpul.find(x => x.id === s.induk);
       h += baris('Peran', s.peran === 'backup' ? 'Backup' : 'Utama');
       h += baris('Router induk', induk ? esc(induk.nama) : '–');
+      const lewat = s.lewat && data.simpul.find(x => x.id === s.lewat);
+      if (lewat) h += baris('Kabel masuk lewat', esc(lewat.nama) + `<div class="redup" style="font-size:11px">diteruskan ke ${esc(induk ? induk.nama : 'router induk')}${s.wan && s.wan.vlan != null ? ' · VLAN ' + s.wan.vlan : ''}</div>`);
       if (s.inet) h += baris('Uji internet', s.inet.ok ? `OK · ${s.inet.ms ?? '–'} ms` : 'GAGAL');
       if (s.wan) {
         h += baris('Interface WAN', esc(s.wan.nama) + (s.wan.alias ? `<div class="redup" style="font-size:11px">${esc(s.wan.alias)}</div>` : ''));
@@ -525,8 +551,9 @@
       h += baris('CPU', s.cpu != null ? Math.round(s.cpu) + '%' + bilahHtml(s.cpu) : '–');
       h += baris('Memori', s.mem != null ? Math.round(s.mem) + '%' + bilahHtml(s.mem) : '–');
       if (s.snmp === false) h += baris('SNMP', '<span style="color:var(--down)">tidak menjawab</span>');
-      const isp = data.simpul.filter(x => x.jenis === 'isp' && x.induk === s.id);
-      if (isp.length) h += '<div class="judul-kecil">ISP</div><div class="daftar-kecil">' + isp.map(x => `<div><span>${bulat(x.status)} ${esc(x.nama)} <span class="redup">${x.peran === 'backup' ? 'backup' : 'utama'}</span></span><span class="mono">${x.wan ? '↓' + bps(x.wan.in) + ' ↑' + bps(x.wan.out) : '–'}</span></div>`).join('') + '</div>';
+      const isp = data.simpul.filter(x => x.jenis === 'isp' && (x.induk === s.id || x.lewat === s.id));
+      const namaP = id => (data.simpul.find(y => y.id === id) || {}).nama || '?';
+      if (isp.length) h += '<div class="judul-kecil">ISP</div><div class="daftar-kecil">' + isp.map(x => `<div><span>${bulat(x.status)} ${esc(x.nama)} <span class="redup">${x.peran === 'backup' ? 'backup' : 'utama'}${x.lewat && x.lewat === s.id && x.induk !== s.id ? ' · kabel masuk sini → ' + esc(namaP(x.induk)) : x.lewat && x.induk === s.id ? ' · lewat ' + esc(namaP(x.lewat)) : ''}</span></span><span class="mono">${x.wan ? '↓' + bps(x.wan.in) + ' ↑' + bps(x.wan.out) : '–'}</span></div>`).join('') + '</div>';
       const link = data.tautan.filter(t => t.a === s.id || t.b === s.id);
       if (link.length) h += '<div class="judul-kecil">Link</div><div class="daftar-kecil">' + link.map(t => {
         const ke = t.a === s.id ? t.nama_b : t.nama_a, port = t.a === s.id ? t.if_a : t.if_b, r = arahLink(t);
@@ -535,6 +562,33 @@
     }
     if ((s.riwayat_ping || []).length) h += '<div class="judul-kecil">Ping dari server (ms)</div>' + grafikMini([{ data: s.riwayat_ping }], ['#38bdf8'], v => Math.round(v) + ' ms');
     return h + '<div class="petunjuk">Klik node untuk membuka detail & grafik lengkap.</div>';
+  }
+
+  // rincian VLAN yang lewat sebuah link (hasil /interface/vlan router ujung)
+  function daftarVlan(t) {
+    const v = t.vlan || [];
+    let h = '';
+    if (v.length) h += `<div class="judul-kecil">Jalur VLAN (${v.length})</div><div class="daftar-kecil">` + v.map(x => {
+      const i = x.a || x.b, putus = (x.a && x.a.oper === 2) || (x.b && x.b.oper === 2);
+      return `<div><span>${bulat(putus ? 'down' : 'up')} <b class="mono">VLAN ${x.vlan}</b> <span class="redup mono">${esc(i.nama)}</span>${x.isp ? ` · ${esc(x.isp)}` : i.alias ? ` <span class="redup">${esc(i.alias)}</span>` : ''}</span><span class="mono">${putus ? 'down' : `↓${bps(i.in)} ↑${bps(i.out)}`}</span></div>`;
+    }).join('') + '</div>';
+    if ((t.isp_lewat || []).length) h += baris('ISP lewat jalur ini', esc(t.isp_lewat.join(', ')));
+    return h;
+  }
+  function infoJalur(daftar, ka) {
+    const t0 = daftar[0], tot = totalJalur(daftar, ka), putus = daftar.filter(t => t.status === 'down').length;
+    const nA = String(ka).startsWith('g:') ? String(ka).slice(2) : (String(t0.a) === String(ka) ? t0.nama_a : t0.nama_b);
+    const nB = String(ka).startsWith('g:') ? '' : (String(t0.a) === String(ka) ? t0.nama_b : t0.nama_a);
+    const jmlVlan = daftar.reduce((x, t) => x + (t.vlan || []).length, 0);
+    let h = `<h3>${bulat(putus ? 'down' : 'up')} ${esc(nA)}${nB ? ' ↔ ' + esc(nB) : ''}</h3><div class="sub">${daftar.length} jalur${jmlVlan ? ' · ' + jmlVlan + ' VLAN' : ''}${putus ? ` · ${putus} putus` : ''}</div>`;
+    h += baris('Total trafik', `↓${bpsPanjang(tot.a)} ↑${bpsPanjang(tot.b)}`);
+    daftar.forEach(t => {
+      const r = arahLink(t), i = t.if_a || t.if_b;
+      h += `<div class="judul-kecil">${esc(t.label)}</div>`;
+      h += baris(`${bulat(t.status === 'down' ? 'down' : t.status)} ${i ? '<span class="mono">' + esc(i.nama) + '</span>' + (i.vlan != null ? ' · VLAN ' + i.vlan : '') : 'tanpa interface'}`, t.status === 'down' ? '<span style="color:var(--down)">PUTUS</span>' : r ? `↓${bps(r.keA)} ↑${bps(r.keB)}` : '–');
+      h += daftarVlan(t);
+    });
+    return h;
   }
 
   function infoTautan(t) {
@@ -552,6 +606,7 @@
       const i = t.if_a || t.if_b, dariA = !!t.if_a;
       if (i && (i.riwayat || []).length) h += '<div class="judul-kecil">Trafik 1 jam</div>' + grafikMini([{ data: i.riwayat.map(v => dariA ? v[1] : v[0]) }, { data: i.riwayat.map(v => dariA ? v[0] : v[1]) }], [ALIR_KE_B, ALIR_KE_A], bpsPanjang);
     } else h += '<div class="petunjuk">Isi interface di Kelola → Link supaya trafik link ini terukur.</div>';
+    h += daftarVlan(t);
     if (t.ping) h += baris('Ping antar router', t.ping.ok ? `${t.ping.ms} ms · loss ${t.ping.loss}%` : t.ping.ok === false ? '<span style="color:var(--down)">GAGAL</span>' : esc(t.ping.error || 'belum terukur'));
     return h + (t.url_if ? '<div class="petunjuk">Klik garis untuk grafik interface lengkap.</div>' : '');
   }
@@ -634,17 +689,75 @@
     }, 600);
   }
 
+  // gambar ulang dengan data terbaru; panel tetap menampilkan objek yang sedang ditunjuk
+  function segarkan() {
+    if (!data || geser || pan) return;
+    gambar();
+    statBar();
+    if (tunjuk && tunjuk.simpul) tunjuk = { simpul: data.simpul.find(s => s.id === tunjuk.simpul.id) };
+    if (tunjuk && tunjuk.tautan) tunjuk = { tautan: data.tautan.find(t => t.id === tunjuk.tautan.id) };
+    tampilkan(tunjuk && (tunjuk.simpul || tunjuk.tautan) ? tunjuk : null);
+  }
+
+  // ---- mode live: trafik link & WAN ISP dari router tiap N detik (server membagi satu pembacaan untuk semua penonton)
+  let liveDetik = 0, liveTimer = null, liveTerakhir = null, aktivitas = Date.now(), liveHenti = false, liveKet = '';
+  function tandaLive() {
+    if (!LIVE) return;
+    const titik = document.getElementById('live-titik'), info = document.getElementById('live-info');
+    const jalan = liveDetik && !liveHenti && !document.hidden;
+    titik.classList.toggle('nyala', !!(jalan && liveTerakhir && liveTerakhir.siap));
+    info.textContent = !liveDetik ? 'trafik per 5 menit' : liveKet;
+  }
+  function jadwalLive(tunda) {
+    clearTimeout(liveTimer);
+    if (LIVE && liveDetik) liveTimer = setTimeout(tarikLive, tunda);
+    tandaLive();
+  }
+  async function tarikLive() {
+    if (!liveDetik) return tandaLive();
+    if (document.hidden) { liveKet = 'jeda (tab tidak dilihat)'; return tandaLive(); } // lanjut saat tab dilihat lagi
+    if (Date.now() - aktivitas > LIVE.henti_menit * 60000) { liveHenti = true; liveKet = `berhenti: tidak ada aktivitas ${LIVE.henti_menit} menit, gerakkan mouse untuk lanjut`; return tandaLive(); }
+    try {
+      const r = await fetch(URL_LIVE, { headers: { Accept: 'application/json' } });
+      if (r.ok) {
+        liveTerakhir = await r.json(); liveTerakhir.diterima = Date.now();
+        const jam = new Date(liveTerakhir.waktu).toLocaleTimeString('id-ID');
+        const gagal = liveTerakhir.gagal || [];
+        liveKet = (liveTerakhir.siap ? `live ${jam}` : 'menyiapkan…') + (gagal.length ? ` · ${gagal.length} router tak menjawab` : '');
+        document.getElementById('live-info').title = gagal.length ? 'SNMP tidak menjawab: ' + gagal.join(', ') : '';
+        if (terapkanLive()) segarkan();
+      } else if (r.status !== 429) liveKet = 'live tidak tersedia (' + r.status + ')';
+    } catch (e) { liveKet = 'live gagal dimuat'; }
+    jadwalLive(liveDetik * 1000);
+  }
+  // timpa trafik dari putaran 5 menit dengan angka live (selama hasil live masih baru)
+  function terapkanLive() {
+    if (!data || !liveDetik || !liveTerakhir || Date.now() - liveTerakhir.diterima > Math.max(30000, liveDetik * 3000)) return false;
+    const L = liveTerakhir.interface || {};
+    const pasang = i => { const v = i && L[i.id]; if (!v) return; if (v.in != null) i.in = v.in; if (v.out != null) i.out = v.out; };
+    data.tautan.forEach(t => { pasang(t.if_a); pasang(t.if_b); if (t.if !== t.if_a && t.if !== t.if_b) pasang(t.if); (t.vlan || []).forEach(v => { pasang(v.a); pasang(v.b); }); });
+    data.simpul.forEach(s => pasang(s.wan));
+    return true;
+  }
+  if (LIVE) {
+    const sel = document.getElementById('live-interval');
+    const simpan = localStorage.getItem('nms-peta-live');
+    liveDetik = simpan === null ? LIVE.bawaan : +simpan;
+    if (liveDetik && !LIVE.pilihan.includes(liveDetik)) liveDetik = LIVE.bawaan;
+    sel.value = String(liveDetik);
+    sel.addEventListener('change', () => { liveDetik = +sel.value; localStorage.setItem('nms-peta-live', String(liveDetik)); liveHenti = false; aktivitas = Date.now(); liveKet = 'memuat…'; jadwalLive(0); });
+    ['mousemove', 'keydown', 'wheel', 'click'].forEach(ev => window.addEventListener(ev, () => { aktivitas = Date.now(); if (liveHenti) { liveHenti = false; liveKet = 'memuat…'; jadwalLive(0); } }, { passive: true }));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && liveDetik) jadwalLive(0); else tandaLive(); });
+    liveKet = 'memuat…';
+  }
+
   async function muat() {
     const r = await fetch(URL_DATA, { headers: { Accept: 'application/json' } });
     if (!r.ok) { document.getElementById('info').textContent = 'Gagal memuat data peta.'; return; }
     data = await r.json();
     tataLetak();
-    gambar();
-    statBar();
-    // panel tetap menampilkan objek yang sedang ditunjuk, dengan data terbaru
-    if (tunjuk && tunjuk.simpul) tunjuk = { simpul: data.simpul.find(s => s.id === tunjuk.simpul.id) } ;
-    if (tunjuk && tunjuk.tautan) tunjuk = { tautan: data.tautan.find(t => t.id === tunjuk.tautan.id) };
-    tampilkan(tunjuk && (tunjuk.simpul || tunjuk.tautan) ? tunjuk : null);
+    terapkanLive();
+    segarkan();
     const putus = data.tautan.filter(t => t.status === 'down');
     const masalah = data.simpul.some(s => s.jenis !== 'isp' && (s.status === 'down' || s.status === 'terdampak'));
     document.getElementById('banner').innerHTML = putus.length
@@ -652,7 +765,7 @@
     const jmlGrup = Object.keys(daftarGrup()).length;
     document.getElementById('info').textContent = `${data.simpul.length} node · ${data.tautan.length} link · ${jmlGrup ? jmlGrup + ' grup · ' : ''}${data.kejadian_terbuka} kejadian berlangsung · data ${data.diperbarui || '–'} · diperbarui otomatis tiap 60 detik`;
   }
-  muat();
+  muat().then(() => jadwalLive(0));
   setInterval(() => { if (!geser) muat(); }, 60000);
   window.addEventListener('resize', () => data && gambar());
 })();

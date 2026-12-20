@@ -90,7 +90,9 @@ class Analisis
         foreach ($byId as $id => $p) {
             if ($p->jenis === 'isp') {
                 $indukStatus = $p->induk_id ? ($status[$p->induk_id] ?? null) : null;
-                if (in_array($indukStatus, ['down', 'terdampak'], true)) {
+                // kabel ISP masuk lewat perangkat lain (mis. CRS): perangkat itu mati = ISP ikut tak terjangkau
+                $lewatStatus = $p->lewat_id ? ($status[$p->lewat_id] ?? null) : null;
+                if (in_array($indukStatus, ['down', 'terdampak'], true) || in_array($lewatStatus, ['down', 'terdampak'], true)) {
                     $status[$id] = 'terdampak';
                 } else {
                     $status[$id] = match ($mentah[$id]) { true => $kualitas($p), false => 'down', default => 'unknown' };
@@ -109,7 +111,9 @@ class Analisis
         foreach ($byId as $id => $p) {
             $s = $status[$id] ?? 'unknown';
             if ($s === 'terdampak') {
-                $akar = $p->jenis === 'isp' ? [$p->induk_id] : $this->akar($id, $tetangga, $status);
+                $akar = $p->jenis === 'isp'
+                    ? array_values(array_filter([$p->induk_id, $p->lewat_id], fn ($a) => $a && in_array($status[$a] ?? null, ['down', 'terdampak'], true)))
+                    : $this->akar($id, $tetangga, $status);
                 $nama = collect($akar)->map(fn ($a) => $byId[$a]->nama ?? null)->filter()->implode(', ');
                 $tambah('terdampak', $id, null, 'Tak terjangkau' . ($nama ? ", akibat {$nama} down" : ''));
             } elseif ($s === 'down' && $p->jenis !== 'acuan') {

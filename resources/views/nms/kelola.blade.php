@@ -33,7 +33,7 @@
         <td><b>{{ $p->nama }}</b>@if ($p->grup)<div class="redup" style="font-size:11px"><i class="bx bx-grid-alt"></i> {{ $p->grup }}</div>@endif</td>
         <td>{{ $p->labelJenis() }}@if ($p->jenis === 'isp')<div class="redup" style="font-size:11px">{{ $p->peran_isp === 'backup' ? 'Backup' : 'Utama' }} · urutan {{ $p->urutan }}</div>@endif</td>
         <td class="mono">{{ $p->ip ?? '–' }}</td>
-        <td class="mono">{{ $p->induk?->nama ?? '–' }}{{ $p->if_wan ? ' / ' . $p->if_wan : '' }}</td>
+        <td class="mono">{{ $p->induk?->nama ?? '–' }}{{ $p->if_wan ? ' / ' . $p->if_wan : '' }}@if ($p->lewat_id)<div class="redup" style="font-size:11px">kabel lewat {{ $perangkat->firstWhere('id', $p->lewat_id)?->nama ?? '#' . $p->lewat_id }}</div>@endif</td>
         <td>@if ($p->snmp_aktif)v{{ $p->snmp_versi ?: config('nms.snmp.versi') }}{{ $p->getRawOriginal('snmp_community') ? ' · community sendiri' : '' }}@if ($p->snmp_ok === false) <span class="lencana s-down" title="{{ $p->info['snmp_error'] ?? '' }}">gagal</span>@if (! empty($p->info['snmp_error']))<div class="redup" style="font-size:11px;max-width:260px">{{ $p->info['snmp_error'] }}</div>@endif @endif @else<span class="redup">–</span>@endif</td>
         <td>{{ $p->aktif ? 'Ya' : 'Tidak' }}</td>
         <td>@include('nms._status', ['s' => $p->status])</td>

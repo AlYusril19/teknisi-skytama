@@ -46,6 +46,9 @@ return [
         'jumlah' => (int) env('NMS_UJI_JUMLAH', 3),
         // ping antar router per link (ujung A → IP ujung B lewat interface link), ikut koneksi API yang sama
         'ping_link' => (bool) env('NMS_PING_LINK', true),
+        // baca daftar VLAN (/interface/vlan, hanya baca) tiap router ujung link, untuk keterangan jalur VLAN di peta
+        'vlan' => (bool) env('NMS_MIKROTIK_VLAN', true),
+        'vlan_menit' => 60,                                         // dibaca ulang paling sering tiap sekian menit per router
     ],
 
     // Notifikasi Telegram NMS: dikirim langsung lewat Bot API (scheduler tidak punya token login Gudang).
@@ -86,6 +89,16 @@ return [
         'timeout' => (int) env('NMS_PING_TIMEOUT', 1),     // detik per paket
         'paralel' => (int) env('NMS_PING_PARALEL', 20),    // proses ping bersamaan
         'binary' => env('NMS_PING_BINARY'),                // kosong = cari otomatis (/usr/bin/ping, C:\Windows\System32\PING.EXE)
+    ],
+
+    // Mode live peta: trafik link & WAN ISP dibaca langsung lewat SNMP GET tiap beberapa detik selama peta dibuka.
+    // Hanya untuk tampilan (tidak disimpan); status & ping tetap dari putaran 5 menit. Mati = peta seperti sebelumnya.
+    'peta_live' => [
+        'aktif' => (bool) env('NMS_PETA_LIVE', false),
+        'interval_bawaan' => 10,                         // detik; pilihan di peta: 5 / 10 / 30 / 60
+        'pilihan' => [5, 10, 30, 60],
+        'henti_menit' => 15,                             // berhenti sendiri bila tidak ada aktivitas di halaman selama ini
+        'timeout_ms' => (int) env('NMS_PETA_LIVE_TIMEOUT_MS', 800), // per router; router lambat dilewati
     ],
 
     'snmp' => [
