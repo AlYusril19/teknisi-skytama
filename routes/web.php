@@ -367,6 +367,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
             Route::put('/kelola/perangkat/{perangkat}', 'ubahPerangkat')->name('perangkat.ubah')->whereNumber('perangkat');
             Route::delete('/kelola/perangkat/{perangkat}', 'hapusPerangkat')->name('perangkat.hapus')->whereNumber('perangkat');
             Route::post('/kelola/tautan', 'simpanTautan')->name('tautan.simpan');
+            Route::put('/kelola/tautan/{tautan}', 'ubahTautan')->name('tautan.ubah')->whereNumber('tautan');
             Route::delete('/kelola/tautan/{tautan}', 'hapusTautan')->name('tautan.hapus')->whereNumber('tautan');
             Route::post('/peta/posisi', 'simpanPosisi')->name('peta.posisi');
             Route::post('/periksa', 'periksa')->name('periksa');

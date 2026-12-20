@@ -43,7 +43,7 @@ class NmsTest extends TestCase
         $this->palsukanApi();
         // saklar dipatok di tes, tidak ikut .env lokal
         config(['nms.aktif' => true, 'nms.pppoe.aktif' => false, 'nms.ping_pelanggan.aktif' => false,
-            'nms.mikrotik.aktif' => false, 'nms.mikrotik.user' => null, 'nms.telegram.bot_token' => null]);
+            'nms.mikrotik.aktif' => false, 'nms.mikrotik.user' => null, 'nms.mikrotik.ping_link' => false, 'nms.telegram.bot_token' => null]);
         $this->app->instance(\App\Nms\Probe\PengujiMikrotik::class, new class($this) implements \App\Nms\Probe\PengujiMikrotik {
             public function __construct(private $uji) {}
 
@@ -56,7 +56,7 @@ class NmsTest extends TestCase
                 }
 
                 return collect($jalur)->map(function ($j) use ($r) {
-                    $h = $r[$j['nilai']] ?? false;
+                    $h = $r[isset($j['target']) ? 'ke:' . $j['target'] . '@' . ($j['nilai'] ?? '') : $j['nilai']] ?? false;
 
                     return $h === false ? ['ok' => false, 'latensi_ms' => null, 'loss_persen' => 100, 'error' => 'Tidak ada balasan lewat jalur ini.']
                         : ['ok' => true, 'latensi_ms' => $h[0], 'loss_persen' => $h[1], 'error' => null];
@@ -744,5 +744,91 @@ class NmsTest extends TestCase
         // izin
         $this->assertContains($this->masuk(3, 'operator')->post(route('nms.kredensial'), ['billing_key' => 'x'])->status(), [302, 403]);
         $this->assertSame('env', \App\Nms\KredensialNms::sumber('billing_key'));
+    }
+    public function test_grup_peta_dan_comment_interface(): void
+    {
+        $a = $this->router('Core-1', '10.0.0.1');
+        $b = $this->router('Core-2', '10.0.0.2', ['grup' => 'Area Utara']);
+        \App\Nms\Models\InterfaceNms::create(['perangkat_id' => $a->id, 'if_index' => 1, 'nama' => 'sfp1', 'alias' => 'ke-Core-2 FO']);
+        \App\Nms\Models\InterfaceNms::create(['perangkat_id' => $b->id, 'if_index' => 1, 'nama' => 'sfp2', 'alias' => null]);
+        $this->link($a, $b, ['a_if' => 'sfp1', 'b_if' => 'sfp2']);
+        $admin = $this->masuk(1, 'superadmin');
+
+        // grup disimpan dari form (spasi dirapikan), kosong = tanpa grup
+        $admin->put(route('nms.perangkat.ubah', $a->id), ['nama' => 'Core-1', 'jenis' => 'router_core', 'ip' => '10.0.0.1', 'grup' => '  Area   Utara '])->assertSessionHasNoErrors();
+        $this->assertSame('Area Utara', $a->fresh()->grup);
+        $admin->put(route('nms.perangkat.ubah', $b->id), ['nama' => 'Core-2', 'jenis' => 'router_core', 'ip' => '10.0.0.2', 'grup' => ''])->assertSessionHasNoErrors();
+        $this->assertNull($b->fresh()->grup);
+        $admin->put(route('nms.perangkat.ubah', $b->id), ['nama' => 'Core-2', 'jenis' => 'router_core', 'ip' => '10.0.0.2', 'grup' => str_repeat('x', 61)])->assertSessionHasErrors('grup');
+
+        // kelola: comment interface tampil di tabel link & tersedia untuk pilihan interface
+        $admin->get(route('nms.kelola'))->assertOk()->assertSee('ke-Core-2 FO')->assertSee('Area Utara')->assertSee('dl-grup', false);
+
+        // data peta: grup & port + comment
+        $json = $admin->getJson(route('nms.peta.data'))->assertOk()->json();
+        $this->assertSame('Area Utara', collect($json['simpul'])->firstWhere('id', $a->id)['grup']);
+        $this->assertSame('sfp1 (ke-Core-2 FO) ↔ sfp2', $json['tautan'][0]['port']);
+        $admin->get(route('nms.peta'))->assertOk()->assertSee('ciut-semua', false);
+    }
+    public function test_ping_antar_link_lewat_api_mikrotik(): void
+    {
+        $nms = Perangkat::create(['nama' => 'NMS', 'jenis' => 'server', 'snmp_aktif' => false]);
+        $a = $this->router('Core-1', '10.0.0.1');
+        $b = $this->router('Core-2', '10.0.0.2');
+        $c = $this->router('Core-3', '10.0.0.3');
+        $this->link($nms, $a);
+        $ab = $this->link($a, $b, ['a_if' => 'sfp1', 'ping_ip' => '172.16.0.2']);
+        $bc = $this->link($b, $c);
+        $ca = $this->link($c, $a, ['ping_aktif' => false]);
+        foreach (['10.0.0.1', '10.0.0.2', '10.0.0.3'] as $ip) {
+            $this->ping[$ip] = [2.0, 0];
+        }
+        $this->mikrotik['10.0.0.1'] = ['ke:172.16.0.2@sfp1' => [1.4, 0]];
+        $this->mikrotik['10.0.0.2'] = ['ke:10.0.0.3@' => [180.0, 0]];   // lambat
+        config(['nms.mikrotik.aktif' => true, 'nms.mikrotik.user' => 'nms-ro', 'nms.mikrotik.ping_link' => true]);
+
+        $this->putaran('2026-12-20 10:00:00');
+        // A ping IP P2P lewat interface link; link tanpa interface tanpa paksa jalur; link nonaktif & link ke server tidak diukur
+        $panggil = collect($this->mikrotikDipanggil)->keyBy(0);
+        $this->assertSame(['lewat' => 'interface', 'nilai' => 'sfp1', 'target' => '172.16.0.2'], $panggil['10.0.0.1'][1]['link:' . $ab->id]);
+        $this->assertSame(['lewat' => null, 'nilai' => null, 'target' => '10.0.0.3'], $panggil['10.0.0.2'][1]['link:' . $bc->id]);
+        $this->assertCount(2, $this->mikrotikDipanggil);
+        $this->assertTrue($ab->fresh()->ping_ok);
+        $this->assertSame(1.4, $ab->fresh()->ping_ms);
+        $this->assertSame('lambat', $bc->fresh()->kualitasPing());
+        $this->assertNull($ca->fresh()->ping_ok);
+        $this->assertSame('up', $ab->fresh()->status);
+        $this->assertSame(2, DB::table('nms_sampel')->where('sensor', 'link')->count());
+
+        // ping link gagal padahal kedua ujung menjawab server (jalur ring lain) = link putus
+        $this->mikrotik['10.0.0.1'] = [];
+        $this->mikrotikDipanggil = [];
+        $this->putaran('2026-12-20 10:05:00');
+        $this->assertFalse($ab->fresh()->ping_ok);
+        $this->assertSame('down', $ab->fresh()->status);
+        $this->assertSame('up', $a->fresh()->status);
+        $this->assertStringContainsString('ping antar router gagal', Kejadian::where('tautan_id', $ab->id)->whereNull('selesai')->value('keterangan'));
+
+        // ujung seberang tak menjawab server: dilewati, tidak dihitung gagal
+        $this->ping['10.0.0.3'] = false;
+        $this->putaran('2026-12-20 10:10:00');
+        $this->assertNull($bc->fresh()->ping_ok);
+        $this->assertStringContainsString('Core-3', $bc->fresh()->ping_error);
+
+        // tampilan: peta, kelola, grafik per link, ubah pengaturan, hapus membersihkan sampel
+        $admin = $this->masuk(1, 'superadmin');
+        $json = $admin->getJson(route('nms.peta.data'))->assertOk()->json();
+        $this->assertFalse(collect($json['tautan'])->firstWhere('id', $ab->id)['ping']['ok']);
+        $admin->get(route('nms.kelola'))->assertOk()->assertSee('Ping antar router')->assertSee('172.16.0.2');
+        $admin->get(route('nms.perangkat', $a->id))->assertOk()->assertSee('g-link', false);
+        $g = $admin->getJson(route('nms.grafik', ['sensor' => 'link', 'perangkat' => $a->id, 'interface' => $ab->id, 'rentang' => '1h']))->assertOk()->json();
+        $this->assertNotEmpty($g['titik']);
+        $admin->put(route('nms.tautan.ubah', $ab->id), ['ping_ip' => 'bukan-ip'])->assertSessionHasErrors('ping_ip');
+        $admin->put(route('nms.tautan.ubah', $ab->id), ['ping_ip' => '', 'ping_aktif' => '0'])->assertSessionHasNoErrors();
+        $this->assertFalse($ab->fresh()->ping_aktif);
+        $this->assertNull($ab->fresh()->ping_ok);
+        $this->assertContains($this->masuk(3, 'operator')->put(route('nms.tautan.ubah', $ab->id), ['ping_aktif' => '1'])->status(), [302, 403]);
+        $this->masuk(1, 'superadmin')->delete(route('nms.tautan.hapus', $ab->id))->assertRedirect();
+        $this->assertSame(0, DB::table('nms_sampel')->where('sensor', 'link')->where('interface_id', $ab->id)->count());
     }
 }

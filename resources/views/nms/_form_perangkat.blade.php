@@ -1,6 +1,7 @@
 @php($k = $p?->id ?? 'baru')
 <div class="form-grid">
   <div><label>Nama</label><input name="nama" value="{{ old('nama', $p?->nama) }}" maxlength="80" required></div>
+  <div data-untuk="server router_core router_distribusi"><label>Grup / room peta (opsional)</label><input name="grup" list="dl-grup" value="{{ old('grup', $p?->grup) }}" maxlength="60" placeholder="mis. Area Utara"></div>
   <div><label>Jenis</label>
     <select name="jenis">@foreach (\App\Nms\Models\Perangkat::JENIS as $kode => $label)<option value="{{ $kode }}" @selected(old('jenis', $p?->jenis ?? 'router_core') === $kode)>{{ $label }}</option>@endforeach</select>
   </div>

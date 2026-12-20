@@ -29,7 +29,11 @@ class KelolaNmsController extends Controller
             'router' => $perangkat->whereIn('jenis', ['router_core', 'router_distribusi']),
             'simpul' => $perangkat->whereIn('jenis', Perangkat::SIMPUL),
             'tautan' => Tautan::with('a', 'b')->orderBy('id')->get(),
-            'interfaces' => InterfaceNms::orderBy('nama')->get(['perangkat_id', 'nama'])->groupBy('perangkat_id')->map(fn ($c) => $c->pluck('nama')),
+            // nama + comment interface (ifAlias dari SNMP) supaya mudah memilih port saat menghubungkan router
+            'interfaces' => InterfaceNms::orderBy('nama')->get(['perangkat_id', 'nama', 'alias'])->groupBy('perangkat_id')
+                ->map(fn ($c) => $c->map(fn ($i) => ['n' => $i->nama, 'a' => $i->alias])->values()),
+            'aliasIf' => InterfaceNms::whereNotNull('alias')->get(['perangkat_id', 'nama', 'alias'])->mapWithKeys(fn ($i) => [$i->perangkat_id . '|' . $i->nama => $i->alias]),
+            'daftarGrup' => $perangkat->pluck('grup')->filter()->unique()->sort()->values(),
             'snmpDefault' => filled(config('nms.snmp.community')) || filled(config('nms.snmp.v3_user')),
             'notif' => \App\Nms\NotifikasiNms::pengaturan(),
             'mikrotikAktif' => \App\Nms\Probe\ProbeMikrotik::aktif(),
@@ -40,6 +44,7 @@ class KelolaNmsController extends Controller
     {
         return [
             'nama' => ['required', 'string', 'max:80'],
+            'grup' => ['nullable', 'string', 'max:60'],
             'jenis' => ['required', Rule::in(array_keys(Perangkat::JENIS))],
             'ip' => ['nullable', 'ip', Rule::requiredIf(fn () => in_array(request('jenis'), ['router_core', 'router_distribusi', 'acuan'], true))],
             'induk_id' => ['nullable', 'integer', Rule::requiredIf(fn () => request('jenis') === 'isp'), Rule::exists('nms_perangkat', 'id')->whereIn('jenis', ['router_core', 'router_distribusi'])],
@@ -61,6 +66,7 @@ class KelolaNmsController extends Controller
     {
         $isi = [
             'nama' => $d['nama'], 'jenis' => $d['jenis'], 'ip' => $d['ip'] ?? null,
+            'grup' => filled($d['grup'] ?? null) ? trim(preg_replace('/\s+/', ' ', $d['grup'])) : null,
             'induk_id' => $d['jenis'] === 'isp' ? ($d['induk_id'] ?? null) : null,
             'peran_isp' => $d['jenis'] === 'isp' ? ($d['peran_isp'] ?? 'utama') : null,
             'urutan' => (int) ($d['urutan'] ?? 1),
@@ -129,16 +135,32 @@ class KelolaNmsController extends Controller
             'kapasitas_mbps' => ['nullable', 'integer', 'min:1', 'max:1000000'],
             'jenis' => ['required', Rule::in(array_keys(Tautan::JENIS))],
             'label' => ['nullable', 'string', 'max:80'],
+            'ping_ip' => ['nullable', 'ip'],
+            'ping_aktif' => ['nullable', 'boolean'],
         ]);
+        $d['ping_aktif'] = ! array_key_exists('ping_aktif', $d) || ! empty($d['ping_aktif']);
         $t = Tautan::create($d);
         Audit::catat('nms.tautan.tambah', $t, null, 'Tambah link NMS ' . $t->nama());
 
         return redirect()->route('nms.kelola')->with('success', 'Link ' . $t->nama() . ' ditambahkan.');
     }
 
+    /** Ubah pengaturan ping antar-link (IP tujuan, aktif). */
+    public function ubahTautan(Request $request, Tautan $tautan)
+    {
+        $d = $request->validate(['ping_ip' => ['nullable', 'ip'], 'ping_aktif' => ['nullable', 'boolean']]);
+        $tautan->update(['ping_ip' => $d['ping_ip'] ?? null, 'ping_aktif' => ! empty($d['ping_aktif'])]
+            + (empty($d['ping_aktif']) ? ['ping_ok' => null, 'ping_ms' => null, 'ping_loss' => null, 'ping_error' => null] : []));
+        Audit::catat('nms.tautan.ubah', $tautan, null, 'Ubah ping link NMS ' . $tautan->nama());
+
+        return redirect()->to(route('nms.kelola') . '#tautan')->with('success', 'Link ' . $tautan->nama() . ' disimpan.');
+    }
+
     public function hapusTautan(Tautan $tautan)
     {
         $nama = $tautan->nama();
+        DB::table('nms_sampel')->where('sensor', 'link')->where('interface_id', $tautan->id)->delete();
+        DB::table('nms_rollup')->where('sensor', 'link')->where('interface_id', $tautan->id)->delete();
         Kejadian::where('tautan_id', $tautan->id)->whereNull('selesai')->update(['selesai' => now()]);
         $tautan->delete();
         Audit::catat('nms.tautan.hapus', 'Tautan', $tautan->id, "Hapus link NMS {$nama}");

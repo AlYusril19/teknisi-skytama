@@ -10,7 +10,8 @@ interface PengujiMikrotik
     /**
      * Satu koneksi API ke router, lalu /ping ke target untuk tiap jalur ISP.
      *
-     * @param  array<int|string, array{lewat: string, nilai: string}>  $jalur  kunci bebas (id ISP) => jalur
+     * @param  array<int|string, array{lewat: ?string, nilai: ?string, target?: string}>  $jalur  kunci bebas => jalur;
+     *         target per entri menimpa $target (ping antar-link), lewat null = tanpa paksa jalur
      * @return array<int|string, array{ok: bool, latensi_ms: ?float, loss_persen: float, error: ?string}>
      *
      * @throws \RuntimeException bila router tidak bisa dihubungi / login ditolak

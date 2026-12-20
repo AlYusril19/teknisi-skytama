@@ -2,6 +2,7 @@
 
 namespace App\Nms\Probe;
 
+use App\Nms\Models\Tautan;
 use App\Nms\Putaran;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -11,6 +12,7 @@ use Illuminate\Support\Facades\Log;
  * Tahap 1b: uji internet per ISP. Untuk tiap router induk yang hidup, satu koneksi API lalu /ping ke target
  * lewat jalur masing-masing ISP (routing-table / interface / src-address). Hasil: internet_ok/ms/loss di ISP,
  * sampel sensor "inet", dan Putaran::$internetIsp untuk Analisis (gateway hidup tapi internet gagal = ISP down).
+ * Ping antar-link: router ujung A ping IP ujung B keluar lewat interface link (sensor "link", Putaran::$linkPing).
  */
 class ProbeMikrotik implements Probe
 {
@@ -37,22 +39,53 @@ class ProbeMikrotik implements Probe
         $isp = $perangkat->filter(fn ($p) => $p->jenis === 'isp' && $p->induk_id && $p->uji_lewat && filled($p->uji_nilai));
         $sampel = [];
 
+        // pekerjaan per router: uji ISP miliknya + ping antar-link yang ia jadi sumbernya (satu koneksi API)
+        $kerja = [];
         foreach ($isp->groupBy('induk_id') as $indukId => $daftar) {
-            $router = $byId->get($indukId);
-            if (! $router || ! filled($router->ip) || ($putaran->pingOk[$indukId] ?? null) === false) {
-                continue; // router induk mati: ISP-nya sudah "terdampak"
+            $kerja[$indukId]['isp'] = $daftar;
+        }
+        if (config('nms.mikrotik.ping_link', true)) {
+            foreach (Tautan::with('a', 'b')->where('ping_aktif', true)->get() as $t) {
+                if (! ($j = $t->jalurPing($byId))) {
+                    continue;
+                }
+                [$sumber, $tujuan, $if] = $j;
+                $seberang = $sumber->id === $t->a_perangkat_id ? $t->b_perangkat_id : $t->a_perangkat_id;
+                if (($putaran->pingOk[$seberang] ?? null) === false) {
+                    $t->forceFill(['ping_ok' => null, 'ping_ms' => null, 'ping_loss' => null, 'ping_at' => $putaran->waktu,
+                        'ping_error' => 'Dilewati: ' . ($byId->get($seberang)?->nama ?? 'ujung seberang') . ' tidak menjawab ping server.'])->save();
+                    continue;
+                }
+                $kerja[$sumber->id]['link'][] = [$t, $tujuan, $if];
+            }
+        }
+
+        foreach ($kerja as $routerId => $k) {
+            $router = $byId->get($routerId);
+            $daftar = $k['isp'] ?? collect();
+            $link = $k['link'] ?? [];
+            if (! $router || ! filled($router->ip) || ($putaran->pingOk[$routerId] ?? null) === false) {
+                continue; // router mati: ISP-nya sudah "terdampak", link-nya putus
             }
             if ($putaran->waktuHabis()) {
-                $putaran->catat("Uji internet ISP di {$router->nama} dilewati: batas waktu putaran habis.");
+                $putaran->catat("Uji API MikroTik di {$router->nama} dilewati: batas waktu putaran habis.");
                 continue;
             }
+            $jalur = $daftar->mapWithKeys(fn ($p) => [$p->id => ['lewat' => $p->uji_lewat, 'nilai' => $p->uji_nilai]])->all();
+            foreach ($link as [$t, $tujuan, $if]) {
+                $jalur['link:' . $t->id] = ['lewat' => $if ? 'interface' : null, 'nilai' => $if, 'target' => $tujuan];
+            }
             try {
-                $hasil = $this->penguji->ping($router, $daftar->mapWithKeys(fn ($p) => [$p->id => ['lewat' => $p->uji_lewat, 'nilai' => $p->uji_nilai]])->all(), $target, $jumlah);
+                $hasil = $this->penguji->ping($router, $jalur, $target, $jumlah);
             } catch (\Throwable $e) {
                 $putaran->catat("API MikroTik {$router->nama}: " . $e->getMessage());
                 Log::info("NMS API MikroTik {$router->nama} gagal: " . $e->getMessage());
+                $pesan = mb_substr('API router: ' . $e->getMessage(), 0, 200);
                 foreach ($daftar as $p) {
-                    $p->forceFill(['internet_ok' => null, 'internet_error' => mb_substr('API router: ' . $e->getMessage(), 0, 200), 'internet_at' => $putaran->waktu])->save();
+                    $p->forceFill(['internet_ok' => null, 'internet_error' => $pesan, 'internet_at' => $putaran->waktu])->save();
+                }
+                foreach ($link as [$t]) {
+                    $t->forceFill(['ping_ok' => null, 'ping_error' => $pesan, 'ping_at' => $putaran->waktu])->save();
                 }
                 continue;
             }
@@ -67,6 +100,20 @@ class ProbeMikrotik implements Probe
                     'internet_at' => $putaran->waktu, 'internet_error' => $h['error'] ? mb_substr($h['error'], 0, 200) : null,
                 ])->save();
                 $sampel[] = ['sensor' => 'inet', 'perangkat_id' => $p->id, 'interface_id' => null, 'waktu' => $putaran->waktu,
+                    'nilai1' => $h['ok'] ? $h['latensi_ms'] : null, 'nilai2' => $h['loss_persen']];
+            }
+            foreach ($link as [$t]) {
+                $h = $hasil['link:' . $t->id] ?? null;
+                if (! $h) {
+                    continue;
+                }
+                $putaran->linkPing[$t->id] = (bool) $h['ok'];
+                $t->forceFill([
+                    'ping_ok' => (bool) $h['ok'], 'ping_ms' => $h['latensi_ms'], 'ping_loss' => $h['loss_persen'],
+                    'ping_at' => $putaran->waktu, 'ping_error' => $h['error'] ? mb_substr($h['error'], 0, 200) : null,
+                ])->save();
+                // sensor "link": perangkat = router sumber, interface_id = id link (grafik dibaca per link)
+                $sampel[] = ['sensor' => 'link', 'perangkat_id' => $router->id, 'interface_id' => $t->id, 'waktu' => $putaran->waktu,
                     'nilai1' => $h['ok'] ? $h['latensi_ms'] : null, 'nilai2' => $h['loss_persen']];
             }
         }

@@ -58,13 +58,19 @@ class RouterOsApi implements PengujiMikrotik
         try {
             $hasil = [];
             foreach ($jalur as $k => $j) {
-                $param = self::LEWAT[$j['lewat']] ?? null;
-                if (! $param || ! preg_match('/^[A-Za-z0-9._:\/@+\-]{1,64}$/', (string) $j['nilai'])) {
+                // per entri boleh punya target sendiri (ping antar-link) dan tanpa jalur (lewat = null)
+                $alamat = (string) ($j['target'] ?? $target);
+                $param = ($j['lewat'] ?? null) === null ? null : (self::LEWAT[$j['lewat']] ?? false);
+                if ($param === false || ($param && ! preg_match('/^[^\x00-\x1f]{1,64}$/u', (string) $j['nilai'])) || (isset($j['target']) && ! filter_var($alamat, FILTER_VALIDATE_IP))) {
                     $hasil[$k] = self::hasil(false, null, 100, 'Jalur uji tidak sah.');
                     continue;
                 }
                 try {
-                    $balas = $this->perintah(['/ping', '=address=' . $target, '=count=' . max(1, $jumlah), '=interval=0.5', "={$param}=" . $j['nilai']]);
+                    $kata = ['/ping', '=address=' . $alamat, '=count=' . max(1, $jumlah), '=interval=0.5'];
+                    if ($param) {
+                        $kata[] = "={$param}=" . $j['nilai'];
+                    }
+                    $balas = $this->perintah($kata);
                     $hasil[$k] = self::baca($balas, $jumlah);
                 } catch (RuntimeException $e) {
                     $hasil[$k] = self::hasil(false, null, 100, $e->getMessage());

@@ -31,6 +31,8 @@ return [
         'timeout' => (int) env('NMS_MIKROTIK_TIMEOUT', 5),        // detik koneksi & baca
         'target' => env('NMS_UJI_TARGET', '8.8.8.8'),
         'jumlah' => (int) env('NMS_UJI_JUMLAH', 3),
+        // ping antar router per link (ujung A → IP ujung B lewat interface link), ikut koneksi API yang sama
+        'ping_link' => (bool) env('NMS_PING_LINK', true),
     ],
 
     // Notifikasi Telegram NMS: dikirim langsung lewat Bot API (scheduler tidak punya token login Gudang).

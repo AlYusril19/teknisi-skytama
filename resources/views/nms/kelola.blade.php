@@ -30,7 +30,7 @@
     <tbody>
     @forelse ($perangkat as $p)
       <tr>
-        <td><b>{{ $p->nama }}</b></td>
+        <td><b>{{ $p->nama }}</b>@if ($p->grup)<div class="redup" style="font-size:11px"><i class="bx bx-grid-alt"></i> {{ $p->grup }}</div>@endif</td>
         <td>{{ $p->labelJenis() }}@if ($p->jenis === 'isp')<div class="redup" style="font-size:11px">{{ $p->peran_isp === 'backup' ? 'Backup' : 'Utama' }} · urutan {{ $p->urutan }}</div>@endif</td>
         <td class="mono">{{ $p->ip ?? '–' }}</td>
         <td class="mono">{{ $p->induk?->nama ?? '–' }}{{ $p->if_wan ? ' / ' . $p->if_wan : '' }}</td>
@@ -67,23 +67,41 @@
     <div><label>Kapasitas (Mbps)</label><input type="number" name="kapasitas_mbps" min="1" placeholder="1000"></div>
     <div><label>Jenis</label><select name="jenis">@foreach (\App\Nms\Models\Tautan::JENIS as $k => $l)<option value="{{ $k }}">{{ $l }}</option>@endforeach</select></div>
     <div><label>Label (opsional)</label><input name="label" maxlength="80"></div>
+    <div><label>IP ujung “Ke” untuk ping (opsional)</label><input name="ping_ip" maxlength="45" placeholder="kosong = IP router tujuan"></div>
+    <div><label><input type="hidden" name="ping_aktif" value="0"><input type="checkbox" name="ping_aktif" value="1" checked> Ping antar router</label></div>
     <div><button class="tombol utama"><i class="bx bx-link"></i> Tambah link</button></div>
   </form>
-  <p class="redup" style="font-size:12px">Interface dipakai untuk status link (down bila interface down) dan angka trafik di peta. Daftar interface muncul setelah SNMP router terbaca.</p>
+  <div id="saran-if" class="redup" style="font-size:12px;margin:-6px 0 10px"></div>
+  <p class="redup" style="font-size:12px">Interface dipakai untuk status link (down bila interface down) dan angka trafik di peta. Daftar interface beserta <b>comment</b>-nya
+    (<span class="mono">/interface set … comment=</span> di MikroTik) muncul setelah SNMP router terbaca. Beri comment nama router tujuan, mis. <span class="mono">ke-Core-2</span>, agar mudah dipasangkan.<br>
+    <b>Ping antar router</b> (butuh API MikroTik aktif): router “Dari” ping IP ujung “Ke” keluar lewat interface link-nya, tiap 5 menit. Paling akurat bila diisi IP point-to-point
+    di link itu; kosong = IP router tujuan. Bila ping gagal padahal kedua router menjawab server, link dinyatakan putus.</p>
   <table class="tabel">
-    <thead><tr><th>Link</th><th>Interface</th><th>Kapasitas</th><th>Jenis</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>Link</th><th>Interface dari</th><th>Interface ke</th><th>Kapasitas</th><th>Jenis</th><th>Status</th><th>Ping antar router</th><th></th></tr></thead>
     <tbody>
     @forelse ($tautan as $t)
       <tr>
-        <td>{{ $t->nama() }}</td>
-        <td class="mono">{{ $t->a_if ?? '–' }} ↔ {{ $t->b_if ?? '–' }}</td>
+        <td style="white-space:nowrap">{{ $t->nama() }}</td>
+        <td class="mono">{{ $t->a_if ?? '–' }}@if ($t->a_if && ($al = $aliasIf[$t->a_perangkat_id . '|' . $t->a_if] ?? null))<div class="redup" style="font-size:11px">{{ $al }}</div>@endif</td>
+        <td class="mono">{{ $t->b_if ?? '–' }}@if ($t->b_if && ($al = $aliasIf[$t->b_perangkat_id . '|' . $t->b_if] ?? null))<div class="redup" style="font-size:11px">{{ $al }}</div>@endif</td>
         <td class="mono">{{ $t->kapasitas_mbps ? $t->kapasitas_mbps . ' Mbps' : '–' }}</td>
         <td>{{ \App\Nms\Models\Tautan::JENIS[$t->jenis] ?? $t->jenis }}</td>
         <td><span class="lencana s-{{ $t->status === 'up' ? 'up' : ($t->status === 'down' ? 'down' : 'unknown') }}">{{ ucfirst($t->status) }}</span></td>
+        <td style="min-width:230px">
+          @if (! $t->ping_aktif)<span class="redup">tidak diukur</span>
+          @elseif ($t->ping_ok === true)<span class="lencana s-{{ $t->kualitasPing() === 'lambat' ? 'peringatan' : 'up' }}">{{ round((float) $t->ping_ms, 1) }} ms · loss {{ (float) $t->ping_loss }}%</span>
+          @elseif ($t->ping_ok === false)<span class="lencana s-down" title="{{ $t->ping_error }}">gagal</span>
+          @else<span class="redup" title="{{ $t->ping_error }}">{{ $t->ping_error ? \Illuminate\Support\Str::limit($t->ping_error, 60) : ($mikrotikAktif && config('nms.mikrotik.ping_link') ? 'menunggu putaran' : 'API MikroTik nonaktif') }}</span>@endif
+          <form method="POST" action="{{ route('nms.tautan.ubah', $t->id) }}" style="display:flex;gap:4px;align-items:center;margin-top:4px">@csrf @method('PUT')
+            <input name="ping_ip" value="{{ $t->ping_ip }}" maxlength="45" placeholder="IP ujung {{ $t->b?->nama ?? 'B' }}" style="width:120px;padding:3px 6px;font-size:12px">
+            <label style="font-size:12px;font-weight:normal"><input type="hidden" name="ping_aktif" value="0"><input type="checkbox" name="ping_aktif" value="1" @checked($t->ping_aktif)> ukur</label>
+            <button class="tombol kecil" title="Simpan"><i class="bx bx-save"></i></button>
+          </form>
+        </td>
         <td><form method="POST" action="{{ route('nms.tautan.hapus', $t->id) }}" onsubmit="return confirm('Hapus link ini?')">@csrf @method('DELETE')<button class="tombol kecil bahaya"><i class="bx bx-trash"></i></button></form></td>
       </tr>
     @empty
-      <tr><td colspan="6" class="redup">Belum ada link.</td></tr>
+      <tr><td colspan="8" class="redup">Belum ada link.</td></tr>
     @endforelse
     </tbody>
   </table>
@@ -148,7 +166,7 @@
     <div style="margin-top:10px"><label>Jenis kejadian yang dikirim</label>
       <div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px">
         @foreach (\App\Nms\Models\Kejadian::JENIS as $kode => $label)
-          <label style="font-weight:normal"><input type="checkbox" name="jenis[]" value="{{ $kode }}" @checked(in_array($kode, old('jenis', $notif['jenis']), true))> {{ $label }}</label>
+          <label style="font-weight:normal"><input type="checkbox" name="jenis[]" value="{{ $kode }}" @checked(in_array($kode, is_array(old('jenis')) ? old('jenis') : $notif['jenis'], true))> {{ $label }}</label>
         @endforeach
       </div>
     </div>
@@ -169,17 +187,40 @@
       (user MikroTik khusus baca, group dengan policy <span class="mono">read,api,test</span>). Detail di <span class="mono">docs/RANCANGAN-NMS.md</span>.</p>
   @endif
 </div>
+<datalist id="dl-grup">@foreach ($daftarGrup as $g)<option value="{{ $g }}">@endforeach</datalist>
 @endsection
 
 @push('skrip')
 <script>
 (() => {
   const IF = @json($interfaces);
+  const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  // option: value = nama interface, label = comment (ifAlias) agar terlihat saat memilih
   const isiDatalist = (id, perangkat) => {
     const dl = document.getElementById(id); if (!dl) return;
-    dl.innerHTML = (IF[perangkat] || []).map(n => `<option value="${String(n).replace(/"/g, '&quot;')}">`).join('');
+    dl.innerHTML = (IF[perangkat] || []).map(i => `<option value="${esc(i.n)}"${i.a ? ` label="${esc(i.a)}"` : ''}>${i.a ? esc(i.a) : ''}</option>`).join('');
   };
-  document.querySelectorAll('.pilih-simpul').forEach(s => s.addEventListener('change', () => isiDatalist('dl-' + s.dataset.if, s.value)));
+  // saran pasangan: interface yang comment-nya menyebut nama router seberang
+  const formLink = document.querySelector('#tautan form');
+  const namaSimpul = id => { const o = formLink.querySelector(`[name=a_perangkat_id] option[value="${id}"]`); return o ? o.textContent.trim() : ''; };
+  const cocok = (dari, ke) => {
+    const kunci = namaSimpul(ke).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (kunci.length < 3) return null;
+    return (IF[dari] || []).find(i => i.a && i.a.toLowerCase().replace(/[^a-z0-9]+/g, '').includes(kunci)) || null;
+  };
+  const saran = () => {
+    const a = formLink.querySelector('[name=a_perangkat_id]').value, b = formLink.querySelector('[name=b_perangkat_id]').value;
+    const box = document.getElementById('saran-if'); box.innerHTML = '';
+    if (!a || !b || a === b) return;
+    [['a_if', cocok(a, b)], ['b_if', cocok(b, a)]].forEach(([nama, i]) => {
+      const input = formLink.querySelector(`[name=${nama}]`);
+      if (i && !input.value) {
+        input.value = i.n;
+        box.innerHTML += `<span><i class="bx bx-bulb"></i> ${nama === 'a_if' ? 'Dari' : 'Ke'}: <span class="mono">${esc(i.n)}</span> dipilih dari comment “${esc(i.a)}”. </span>`;
+      }
+    });
+  };
+  document.querySelectorAll('.pilih-simpul').forEach(s => s.addEventListener('change', () => { formLink.querySelector(`[name=${s.dataset.if}]`).value = ''; isiDatalist('dl-' + s.dataset.if, s.value); saran(); }));
   // form perangkat: tampilkan field sesuai jenis
   document.querySelectorAll('.form-perangkat').forEach(f => {
     const jenis = f.querySelector('[name=jenis]');

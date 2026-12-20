@@ -31,6 +31,9 @@ class Putaran
     /** Hasil uji internet per ISP lewat API MikroTik putaran ini (Tahap 1b). @var array<int, bool> */
     public array $internetIsp = [];
 
+    /** Hasil ping antar router per link putaran ini. @var array<int, bool> tautan_id => berhasil */
+    public array $linkPing = [];
+
     public function __construct(?Carbon $waktu = null, private ?int $batasDetik = null)
     {
         $this->waktu = ($waktu ?? now())->copy()->second(0);

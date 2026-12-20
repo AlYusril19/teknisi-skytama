@@ -18,7 +18,7 @@ class Grafik
         '1b' => ['label' => '1 bulan', 'menit' => 43200, 'sumber' => 'jam'],
     ];
 
-    public const SENSOR = ['ping', 'if', 'sistem', 'inet'];
+    public const SENSOR = ['ping', 'if', 'sistem', 'inet', 'link'];
 
     /**
      * @return array{rentang: string, sumber: string, titik: list<array{0:int,1:?float,2:?float,3:?float,4:?float}>}
@@ -31,15 +31,16 @@ class Grafik
         $dari = $kini->copy()->subMinutes($r['menit']);
 
         if ($r['sumber'] === 'mentah') {
-            $q = DB::table('nms_sampel')->where('sensor', $sensor)->where('perangkat_id', $perangkatId)
+            // sensor "link": interface_id = id link, dibaca per link (router sumber bisa berganti)
+            $q = DB::table('nms_sampel')->where('sensor', $sensor)->when($sensor !== 'link', fn ($q) => $q->where('perangkat_id', $perangkatId))
                 ->where('waktu', '>=', $dari)->orderBy('waktu');
-            $sensor === 'if' ? $q->where('interface_id', $interfaceId) : $q->whereNull('interface_id');
+            in_array($sensor, ['if', 'link'], true) ? $q->where('interface_id', $interfaceId) : $q->whereNull('interface_id');
             $titik = $q->get(['waktu', 'nilai1', 'nilai2'])->map(fn ($b) => [
                 Carbon::parse($b->waktu)->getTimestampMs(), self::angka($b->nilai1), self::angka($b->nilai2), null, null,
             ])->all();
         } else {
-            $titik = DB::table('nms_rollup')->where('tingkat', 'jam')->where('sensor', $sensor)->where('perangkat_id', $perangkatId)
-                ->where('interface_id', $sensor === 'if' ? (int) $interfaceId : 0)
+            $titik = DB::table('nms_rollup')->where('tingkat', 'jam')->where('sensor', $sensor)->when($sensor !== 'link', fn ($q) => $q->where('perangkat_id', $perangkatId))
+                ->where('interface_id', in_array($sensor, ['if', 'link'], true) ? (int) $interfaceId : 0)
                 ->where('waktu', '>=', $dari->copy()->startOfHour())->orderBy('waktu')
                 ->get(['waktu', 'avg1', 'avg2', 'max1', 'max2'])->map(fn ($b) => [
                     Carbon::parse($b->waktu)->getTimestampMs(), self::angka($b->avg1), self::angka($b->avg2), self::angka($b->max1), self::angka($b->max2),

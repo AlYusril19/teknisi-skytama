@@ -134,10 +134,12 @@ class Analisis
             $ifMati = $operIf($t->a_perangkat_id, $t->a_if) === 2 || $operIf($t->b_perangkat_id, $t->b_if) === 2;
             $ujungMati = in_array($sa, ['down', 'terdampak'], true) || in_array($sb, ['down', 'terdampak'], true);
             $hidup = fn ($s) => in_array($s, ['up', 'peringatan'], true);
-            $st = ($ujungMati || $ifMati) ? 'down' : (($hidup($sa) && $hidup($sb)) ? 'up' : 'unknown');
+            // ping antar-link gagal padahal kedua ujung menjawab server (lewat jalur ring lain) = link ini putus
+            $pingPutus = ($putaran->linkPing[$t->id] ?? null) === false && $hidup($sa) && $hidup($sb);
+            $st = ($ujungMati || $ifMati || $pingPutus) ? 'down' : (($hidup($sa) && $hidup($sb)) ? 'up' : 'unknown');
             if ($st === 'down') {
                 $putus++;
-                $tambah('tautan_putus', null, $t->id, $t->nama() . ($ifMati && ! $ujungMati ? ' (interface down)' : ''));
+                $tambah('tautan_putus', null, $t->id, $t->nama() . (! $ujungMati ? ($ifMati ? ' (interface down)' : ($pingPutus ? ' (ping antar router gagal)' : '')) : ''));
             }
             if ($t->status !== $st) {
                 $t->status = $st;

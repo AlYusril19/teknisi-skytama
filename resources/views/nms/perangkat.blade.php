@@ -33,6 +33,11 @@
 <div class="grid2">
   <div class="panel"><h2>Ping: latensi & loss</h2><div id="g-ping" style="height:240px"></div></div>
   @if ($p->jenis === 'isp' && $p->uji_lewat)<div class="panel"><h2>Uji internet lewat ISP ini (→ {{ config('nms.mikrotik.target') }})</h2><div id="g-inet" style="height:240px"></div></div>@endif
+  @if ($tautanPing->isNotEmpty() && \App\Nms\Probe\ProbeMikrotik::aktif() && config('nms.mikrotik.ping_link'))
+    <div class="panel"><h2>Ping antar router (per link)</h2><div id="g-link" style="height:240px"></div>
+      <div class="redup" style="font-size:11.5px;margin-top:4px">@foreach ($tautanPing as $t){{ $t->nama() }}: @if ($t->ping_ok === null)<span title="{{ $t->ping_error }}">{{ $t->ping_error ? 'belum terukur' : 'menunggu putaran' }}</span>@elseif ($t->ping_ok){{ round((float) $t->ping_ms, 1) }} ms · loss {{ (float) $t->ping_loss }}%@else<span style="color:var(--down)">gagal</span>@endif @unless ($loop->last) · @endunless @endforeach</div>
+    </div>
+  @endif
   @if ($p->snmp_aktif)<div class="panel"><h2>CPU & memori</h2><div id="g-sistem" style="height:240px"></div></div>@endif
 </div>
 
@@ -170,6 +175,18 @@
         colors: ['#a78bfa', '#ef4444'],
         yaxis: [{ title: { text: 'ms' }, min: 0, labels: { formatter: v => v === null ? '' : v.toFixed(0) } },
                 { opposite: true, max: 100, min: 0, title: { text: 'loss %' }, labels: { formatter: v => v === null ? '' : v.toFixed(0) } }],
+      });
+    }
+
+    if (document.getElementById('g-link')) {
+      const LINK = @json($tautanPing->map(fn ($t) => ['id' => $t->id, 'nama' => $t->nama()])->values());
+      const hasil = await Promise.all(LINK.map(l => ambil('link', l.id)));
+      gambar('g-link', {
+        chart: Object.assign({}, dasar.chart, { type: 'line' }),
+        series: LINK.map((l, i) => ({ name: l.nama + ' (ms)', data: seri(hasil[i].titik, 1) })),
+        fill: { opacity: 0 }, stroke: { width: 2, curve: 'straight' },
+        colors: ['#38bdf8', '#22c55e', '#f59e0b', '#a78bfa', '#f472b6', '#2dd4bf'],
+        yaxis: { min: 0, title: { text: 'ms' }, labels: { formatter: v => v === null ? '' : v.toFixed(1) } },
       });
     }
 

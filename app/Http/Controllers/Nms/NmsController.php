@@ -67,21 +67,33 @@ class NmsController extends Controller
         $if = function ($pid, $nama) use ($interfaces) {
             $i = $nama ? $interfaces->get($pid . '|' . $nama) : null;
 
-            return $i ? ['nama' => $i->nama, 'id' => $i->id, 'in' => $i->in_bps, 'out' => $i->out_bps, 'oper' => $i->oper_status, 'mbps' => $i->kecepatan_mbps] : null;
+            return $i ? ['nama' => $i->nama, 'alias' => $i->alias, 'id' => $i->id, 'in' => $i->in_bps, 'out' => $i->out_bps, 'oper' => $i->oper_status, 'mbps' => $i->kecepatan_mbps] : null;
         };
         $acuan = $perangkat->where('jenis', 'acuan');
 
         return response()->json([
             'simpul' => $perangkat->whereIn('jenis', ['server', 'router_core', 'router_distribusi', 'isp'])->map(fn ($p) => [
-                'id' => $p->id, 'nama' => $p->nama, 'jenis' => $p->jenis, 'status' => $p->status, 'x' => $p->peta_x, 'y' => $p->peta_y,
+                'id' => $p->id, 'nama' => $p->nama, 'jenis' => $p->jenis, 'status' => $p->status, 'x' => $p->peta_x, 'y' => $p->peta_y, 'grup' => $p->grup,
                 'latensi' => $p->latensi_ms, 'loss' => $p->loss_persen, 'cpu' => $p->cpu_persen, 'induk' => $p->induk_id,
                 'peran' => $p->peran_isp, 'urutan' => $p->urutan, 'wan' => $p->jenis === 'isp' ? $if($p->induk_id, $p->if_wan) : null,
                 'url' => route('nms.perangkat', $p->id),
             ])->values(),
             'tautan' => Tautan::with('a', 'b')->get()->map(fn ($t) => [
                 'id' => $t->id, 'a' => $t->a_perangkat_id, 'b' => $t->b_perangkat_id, 'jenis' => $t->jenis, 'status' => $t->status,
-                'label' => $t->nama(), 'kapasitas' => $t->kapasitas_mbps, 'if' => $if($t->a_perangkat_id, $t->a_if) ?? $if($t->b_perangkat_id, $t->b_if),
+                'label' => $t->nama(), 'kapasitas' => $t->kapasitas_mbps,
+                'port' => collect([[$t->a_perangkat_id, $t->a_if], [$t->b_perangkat_id, $t->b_if]])->map(function ($x) use ($interfaces) {
+                    if (! $x[1]) {
+                        return '–';
+                    }
+                    $alias = $interfaces->get($x[0] . '|' . $x[1])?->alias;
+
+                    return $x[1] . ($alias ? " ({$alias})" : '');
+                })->implode(' ↔ '), 'if' => $if($t->a_perangkat_id, $t->a_if) ?? $if($t->b_perangkat_id, $t->b_if),
                 'url_if' => ($i = $if($t->a_perangkat_id, $t->a_if)) ? route('nms.perangkat', [$t->a_perangkat_id, 'if' => $i['id']]) : null,
+                'ping' => $t->ping_aktif && ($t->ping_ok !== null || $t->ping_error) ? [
+                    'ok' => $t->ping_ok, 'ms' => $t->ping_ms, 'loss' => $t->ping_loss, 'kualitas' => $t->kualitasPing(),
+                    'error' => $t->ping_error, 'jam' => $t->ping_at?->format('H:i'),
+                ] : null,
             ])->values(),
             'internet' => $acuan->isEmpty() ? null : $acuan->contains(fn ($a) => in_array($a->status, ['up', 'peringatan'], true)),
             'kejadian_terbuka' => Kejadian::terbuka()->count(),
@@ -101,6 +113,8 @@ class NmsController extends Controller
             'interfaces' => $interfaces,
             'ifTerpilih' => $interfaces->firstWhere('id', (int) $request->query('if')),
             'isp' => $perangkat->isp()->get(),
+            'tautanPing' => Tautan::with('a', 'b')->where('ping_aktif', true)
+                ->where(fn ($q) => $q->where('a_perangkat_id', $perangkat->id)->orWhere('b_perangkat_id', $perangkat->id))->get(),
             'kejadian' => Kejadian::where('perangkat_id', $perangkat->id)->orderByDesc('mulai')->limit(30)->get(),
             'rentang' => Grafik::RENTANG,
         ]);
