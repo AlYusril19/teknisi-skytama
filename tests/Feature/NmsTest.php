@@ -679,6 +679,17 @@ class NmsTest extends TestCase
         $this->masuk(1, 'superadmin')->get(route('status-server.index'))->assertOk()
             ->assertSee('Putaran pengumpulan')->assertSee('1 router gagal dibaca')
             ->assertSee('aktif tanpa user')->assertSee('aktif tanpa token bot')->assertSee('Ukuran data NMS');
+        // rangkuman: awal = info menunggu; lewat perkiraan tanpa rollup = peringatan; ada rollup = OK
+        $baris = fn () => collect(\App\Services\KondisiServer::periksa()['Monitoring jaringan (NMS)'])->firstWhere('nama', 'Rangkuman grafik (nms:rangkum)');
+        DB::table('nms_sampel')->update(['waktu' => '2026-12-20 10:20:00']);
+        Carbon::setTestNow('2026-12-20 10:50:00');
+        $this->assertSame('info', $baris()['status']);
+        $this->assertStringContainsString('11:07', $baris()['nilai']);
+        Carbon::setTestNow('2026-12-20 12:00:00');
+        $this->assertSame('peringatan', $baris()['status']);
+        app(\App\Nms\Rangkuman::class)->jalankan(now());
+        $this->assertSame('ok', $baris()['status']);
+        Carbon::setTestNow();
     }
     public function test_kredensial_nms_diisi_dari_web_terenkripsi(): void
     {

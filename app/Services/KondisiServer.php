@@ -407,7 +407,7 @@ class KondisiServer
             $b[] = self::baris('Putaran pengumpulan', self::PERINGATAN, 'belum pernah berjalan',
                 'Data diambil oleh scheduler (`nms:kumpulkan` tiap ' . $interval . ' menit). Pastikan Cron (schedule:run) di atas OK, atau uji: `php artisan nms:kumpulkan`.');
         } else {
-            $menit = (int) floor((time() - strtotime($terakhir['waktu'])) / 60);
+            $menit = (int) floor((now()->getTimestamp() - strtotime($terakhir['waktu'])) / 60);
             $lama = (float) ($terakhir['lama_detik'] ?? 0);
             $batas = max(1, (int) config('nms.batas_detik', 150));
             $nilai = 'terakhir ' . ($menit ? self::lalu($menit) : 'kurang dari 1 menit lalu') . ', ' . ($terakhir['perangkat'] ?? 0) . ' perangkat dalam ' . $lama . ' detik';
@@ -432,11 +432,19 @@ class KondisiServer
 
         $rollup = DB::table('nms_rollup')->where('tingkat', 'jam')->max('waktu');
         if ($terakhir && ! empty($terakhir['waktu'])) {
-            $jam = $rollup ? (int) floor((time() - strtotime($rollup)) / 3600) : null;
-            $b[] = $jam !== null && $jam <= 3
-                ? self::baris('Rangkuman grafik (nms:rangkum)', self::OK, 'rollup jam terakhir ' . $rollup)
-                : self::baris('Rangkuman grafik (nms:rangkum)', self::PERINGATAN, $rollup ? 'terakhir ' . $rollup : 'belum ada',
+            $jam = $rollup ? (int) floor((now()->getTimestamp() - strtotime($rollup)) / 3600) : null;
+            // rangkuman pertama baru ada setelah jam pertama selesai + menit ke-7 (jadwal nms:rangkum): sebelum itu cukup info
+            $pertama = $rollup ? null : DB::table('nms_sampel')->min('waktu');
+            $perkiraan = $pertama ? \Illuminate\Support\Carbon::parse($pertama)->startOfHour()->addHour()->addMinutes(7) : null;
+            if ($jam !== null && $jam <= 3) {
+                $b[] = self::baris('Rangkuman grafik (nms:rangkum)', self::OK, 'rollup jam terakhir ' . $rollup);
+            } elseif ($perkiraan && now()->lte($perkiraan->copy()->addMinutes(15))) {
+                $b[] = self::baris('Rangkuman grafik (nms:rangkum)', self::INFO, 'menunggu jam pertama selesai (perkiraan ' . $perkiraan->format('H:i') . ')',
+                    'Data NMS baru mulai terkumpul sejak ' . \Illuminate\Support\Carbon::parse($pertama)->format('H:i') . '. `nms:rangkum` merangkum jam yang sudah selesai, tiap menit ke-7. Tidak perlu tindakan.');
+            } else {
+                $b[] = self::baris('Rangkuman grafik (nms:rangkum)', self::PERINGATAN, $rollup ? 'terakhir ' . $rollup : 'belum ada',
                     'Grafik 1 minggu/1 bulan & penghapusan sampel lama memakai `nms:rangkum` (tiap jam). Pastikan scheduler jalan; uji: `php artisan nms:rangkum`.');
+            }
         }
 
         // saklar per tahap & kredensialnya
