@@ -35,11 +35,16 @@ class Analisis
         $ambangTrafik = (float) config('nms.ambang_trafik_isp_kbps', 64) * 1000;
 
         $interfaces = InterfaceNms::whereIn('perangkat_id', $ids)->get()->keyBy(fn ($i) => $i->perangkat_id . '|' . $i->nama);
-        $operIf = function (?int $perangkatId, ?string $nama) use ($interfaces): ?int {
+        $operIf = function (?int $perangkatId, ?string $nama) use ($interfaces, $putaran): ?int {
             if (! $perangkatId || ! $nama) {
                 return null;
             }
             $if = $interfaces->get($perangkatId . '|' . $nama);
+            // status port basi (SNMP router itu gagal/dilewati putaran ini, atau port sudah tidak ada) = tidak dipakai,
+            // supaya link/ISP tidak tertahan "down" dari data lama
+            if ($if?->terlihat_at && $if->terlihat_at->lt($putaran->waktu)) {
+                return null;
+            }
 
             return $if?->oper_status !== null ? (int) $if->oper_status : null;
         };

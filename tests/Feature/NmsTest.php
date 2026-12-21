@@ -288,6 +288,12 @@ class NmsTest extends TestCase
         $this->assertSame('up', $b->fresh()->status);
         $this->assertSame(1, Kejadian::terbuka()->where('jenis', 'tautan_putus')->count());
 
+        // SNMP A gagal: status port lama (down) basi, tidak dipakai → link tidak tertahan down
+        $this->snmp['10.0.0.1'] = new \RuntimeException('timeout');
+        $this->putaran('2026-12-20 10:07:00');
+        $this->assertSame('up', $ab->fresh()->status);
+        $this->assertSame(0, Kejadian::terbuka()->where('jenis', 'tautan_putus')->count());
+
         // B mati: B = akar (down), D = terdampak akibat B, C tetap up lewat A
         $this->snmp['10.0.0.1'] = $this->snmpData(['sfp1' => [0, 0, 1]]);
         $this->ping['10.0.0.2'] = false;
@@ -863,6 +869,26 @@ class NmsTest extends TestCase
         $this->assertSame('down', $ab->fresh()->status);
         $this->assertSame('up', $a->fresh()->status);
         $this->assertStringContainsString('ping antar router gagal', Kejadian::where('tautan_id', $ab->id)->whereNull('selesai')->value('keterangan'));
+        // tidak dicoba ulang tanpa interface (bisa lolos lewat VPN cadangan)
+        $this->assertCount(1, collect($this->mikrotikDipanggil)->where(0, '10.0.0.1'));
+
+        // CRS/switch: port anggota bridge → ping lewat interface "bridge" (ping_if); status kabel tetap dari a_if
+        $this->masuk(1, 'superadmin')->put(route('nms.tautan.ubah', $ab->id), [
+            'a_perangkat_id' => $a->id, 'a_if' => 'sfp1', 'b_perangkat_id' => $b->id, 'jenis' => 'ring',
+            'ping_ip' => '172.16.0.2', 'ping_if' => ' bridge ', 'ping_aktif' => '1',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('bridge', $ab->fresh()->ping_if);
+        $this->assertSame('sfp1', $ab->fresh()->a_if);
+        $this->mikrotik['10.0.0.1'] = ['ke:172.16.0.2@bridge' => [0.8, 0]];
+        $this->mikrotikDipanggil = [];
+        $this->putaran('2026-12-20 10:07:00');
+        $this->assertSame(['lewat' => 'interface', 'nilai' => 'bridge', 'target' => '172.16.0.2'], collect($this->mikrotikDipanggil)->keyBy(0)['10.0.0.1'][1]['link:' . $ab->id]);
+        $this->assertTrue($ab->fresh()->ping_ok);
+        $this->assertSame('up', $ab->fresh()->status);
+        $this->masuk(1, 'superadmin')->get(route('nms.kelola'))->assertSee('ping lewat bridge');
+        $this->mikrotik['10.0.0.1'] = [];
+        $this->putaran('2026-12-20 10:08:00');
+        $this->assertFalse($ab->fresh()->ping_ok);
 
         // ujung seberang tak menjawab server: dilewati, tidak dihitung gagal
         $this->ping['10.0.0.3'] = false;

@@ -29,7 +29,10 @@ class Tautan extends Model
             // ping_ip ditulis sebagai IP ujung B (dilihat dari A); bila sumber pindah ke B, tujuan = IP perangkat A
             $tujuan = $i === 0 ? ($this->ping_ip ?: $byId->get($ke)?->ip) : $byId->get($ke)?->ip;
 
-            return filled($tujuan) ? [$sumber, $tujuan, $if ?: null] : null;
+            // ping_if (mis. bridge di CRS) menggantikan interface port, hanya bila A yang mengukur
+            $keluar = $i === 0 && filled($this->ping_if) ? $this->ping_if : $if;
+
+            return filled($tujuan) ? [$sumber, $tujuan, $keluar ?: null] : null;
         }
 
         return null;

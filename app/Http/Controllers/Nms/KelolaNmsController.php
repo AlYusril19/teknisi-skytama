@@ -140,6 +140,7 @@ class KelolaNmsController extends Controller
             'jenis' => ['required', Rule::in(array_keys(Tautan::JENIS))],
             'label' => ['nullable', 'string', 'max:80'],
             'ping_ip' => ['nullable', 'ip'],
+            'ping_if' => ['nullable', 'string', 'max:64', 'regex:/^[^\x00-\x1f]+$/u'],
             'ping_aktif' => ['nullable', 'boolean'],
         ];
     }
@@ -148,6 +149,7 @@ class KelolaNmsController extends Controller
     {
         $d = $request->validate($this->aturanTautan());
         $d['ping_aktif'] = ! array_key_exists('ping_aktif', $d) || ! empty($d['ping_aktif']);
+        $d['ping_if'] = filled($d['ping_if'] ?? null) ? trim($d['ping_if']) : null;
         $t = Tautan::create($d);
         Audit::catat('nms.tautan.tambah', $t, null, 'Tambah link NMS ' . $t->nama());
 
@@ -173,9 +175,10 @@ class KelolaNmsController extends Controller
         $d['ping_aktif'] = ! empty($d['ping_aktif']);
         $d['a_if'] = filled($d['a_if'] ?? null) ? trim($d['a_if']) : null;
         $d['b_if'] = filled($d['b_if'] ?? null) ? trim($d['b_if']) : null;
+        $d['ping_if'] = filled($d['ping_if'] ?? null) ? trim($d['ping_if']) : null;
         $namaLama = $tautan->nama();
         $tautan->fill($d);
-        $ujungBerubah = $tautan->isDirty(['a_perangkat_id', 'b_perangkat_id', 'a_if', 'b_if', 'ping_ip']);
+        $ujungBerubah = $tautan->isDirty(['a_perangkat_id', 'b_perangkat_id', 'a_if', 'b_if', 'ping_ip', 'ping_if']);
         if ($ujungBerubah || ! $d['ping_aktif']) {
             // hasil ping & status lama tidak berlaku lagi untuk ujung / interface baru; diukur ulang putaran berikutnya
             $tautan->fill(['ping_ok' => null, 'ping_ms' => null, 'ping_loss' => null, 'ping_error' => null, 'ping_at' => null]);
