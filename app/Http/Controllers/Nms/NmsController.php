@@ -22,34 +22,13 @@ class NmsController extends Controller
         return Pengumpul::aktif() ? null : response()->view('nms.nonaktif', [], 200);
     }
 
-    public function index()
+    public function index(\App\Nms\Dasbor $dasbor)
     {
         if ($r = $this->nonaktif()) {
             return $r;
         }
-        $perangkat = Perangkat::where('aktif', true)->orderByRaw("FIELD(jenis, 'router_core', 'router_distribusi', 'isp', 'acuan', 'server')")->orderBy('nama')->get();
-        $router = $perangkat->whereIn('jenis', ['router_core', 'router_distribusi']);
-        $isp = $perangkat->where('jenis', 'isp');
-        $acuan = $perangkat->where('jenis', 'acuan');
-        $hitung = fn ($c, $s) => $c->whereIn('status', (array) $s)->count();
 
-        return view('nms.index', [
-            'router' => $router,
-            'isp' => $isp->sortBy('urutan')->groupBy('induk_id'),
-            'acuan' => $acuan,
-            'ringkas' => [
-                'router_up' => $hitung($router, ['up', 'peringatan']),
-                'router_total' => $router->count(),
-                'router_down' => $hitung($router, 'down'),
-                'router_terdampak' => $hitung($router, 'terdampak'),
-                'isp_up' => $hitung($isp, ['up', 'peringatan']),
-                'isp_total' => $isp->count(),
-                'internet' => $acuan->isEmpty() ? null : $acuan->contains(fn ($a) => in_array($a->status, ['up', 'peringatan'], true)),
-            ],
-            'tautanPutus' => Tautan::where('status', 'down')->with('a', 'b')->get(),
-            'terbuka' => Kejadian::terbuka()->with('perangkat', 'tautan.a', 'tautan.b')->orderByDesc('mulai')->limit(50)->get(),
-            'putaran' => Pengumpul::terakhir(),
-        ]);
+        return view('nms.index', $dasbor->data());
     }
 
     public function peta()
@@ -91,7 +70,7 @@ class NmsController extends Controller
         $tautan = Tautan::with('a', 'b')->get();
         // riwayat 1 jam untuk grafik mini di panel peta: trafik interface link/ISP & ping router (satu query per sensor)
         $sejak = now()->subMinutes(65);
-        $idIf = $tautan->flatMap(fn ($t) => [$if($t->a_perangkat_id, $t->a_if)['id'] ?? null, $if($t->b_perangkat_id, $t->b_if)['id'] ?? null])
+        $idIf = $tautan->flatMap(fn ($t) => [$if($t->a_perangkat_id, $t->a_if)['id'] ?? null, $if($t->b_perangkat_id, $t->b_if)['id'] ?? null, $if($t->trafik_perangkat_id, $t->trafik_if)['id'] ?? null])
             ->merge($perangkat->where('jenis', 'isp')->map(fn ($p) => $if($p->induk_id, $p->if_wan)['id'] ?? null))->filter()->unique()->values();
         $riwayatIf = $idIf->isEmpty() ? collect() : DB::table('nms_sampel')->where('sensor', 'if')->whereIn('interface_id', $idIf)->where('waktu', '>=', $sejak)
             ->orderBy('waktu')->get(['interface_id', 'nilai1', 'nilai2'])->groupBy('interface_id')
@@ -164,6 +143,9 @@ class NmsController extends Controller
                 'if_a' => $ifLengkap($t->a_perangkat_id, $t->a_if), 'if_b' => $ifLengkap($t->b_perangkat_id, $t->b_if),
                 'nama_a' => $t->a?->nama, 'nama_b' => $t->b?->nama, 'sejak' => $t->status_sejak?->format('d M H:i'),
                 'vlan' => $vlanLink($t), 'isp_lewat' => $ispLewat($t),
+                // trafik diukur di interface perangkat lain (mis. VLAN master di router core); keluar = arah ke ujung seberangnya
+                'trafik' => $t->trafik_perangkat_id && $t->trafik_if ? ($ifLengkap($t->trafik_perangkat_id, $t->trafik_if) ?? ['nama' => $t->trafik_if, 'in' => null, 'out' => null, 'riwayat' => []])
+                    + ['di' => $perangkat->firstWhere('id', $t->trafik_perangkat_id)?->nama, 'ke_a' => $t->trafik_perangkat_id == $t->b_perangkat_id] : null,
             ])->values(),
             'internet' => $acuan->isEmpty() ? null : $acuan->contains(fn ($a) => in_array($a->status, ['up', 'peringatan'], true)),
             'kejadian_terbuka' => Kejadian::terbuka()->count(),

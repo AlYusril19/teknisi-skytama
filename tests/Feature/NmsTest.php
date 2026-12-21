@@ -349,6 +349,43 @@ class NmsTest extends TestCase
         $this->masuk(1, 'superadmin')->get(route('nms.perangkat', $r->id))->assertOk()->assertSee('ISP / upstream')->assertSee('ether2');
     }
 
+    public function test_dasbor_ringkasan_dinamis_dan_filter_langsung(): void
+    {
+        Carbon::setTestNow('2026-12-20 10:11:00');
+        $r = $this->router('Core-1', '10.0.0.1', ['snmp_aktif' => true]);
+        Perangkat::create(['nama' => 'ISP-A', 'jenis' => 'isp', 'ip' => '100.64.0.1', 'induk_id' => $r->id, 'peran_isp' => 'utama', 'urutan' => 1, 'if_wan' => 'ether1']);
+        Perangkat::create(['nama' => 'Google', 'jenis' => 'acuan', 'ip' => '8.8.8.8']);
+        $this->ping = ['10.0.0.1' => true, '100.64.0.1' => true, '8.8.8.8' => true];
+
+        // belum ada putaran
+        $this->masuk(1, 'superadmin')->get(route('nms.index'))->assertOk()->assertSee('Belum ada putaran')->assertSee('data-segar="20"', false);
+
+        $this->snmp['10.0.0.1'] = $this->snmpData(['ether1' => [0, 0, 1]]);
+        $this->putaran('2026-12-20 10:00:00');
+        $this->snmp['10.0.0.1'] = $this->snmpData(['ether1' => [375_000_000, 37_500_000, 1]]); // 10 Mbps unduh
+        $this->putaran('2026-12-20 10:05:00');
+        $this->putaran('2026-12-20 10:10:00');
+
+        $this->masuk(1, 'superadmin')->get(route('nms.index'))->assertOk()
+            ->assertSee('Jaringan normal')->assertSee('Trafik internet 24 jam')->assertSee('10,0 Mbps')
+            ->assertSee('data-hitung-mundur="' . Carbon::parse('2026-12-20 10:15:00')->toIso8601String() . '"', false)
+            ->assertSee('Core-1')->assertSee('Router hidup')->assertSee('data-hasil="dasbor"', false)
+            ->assertSee('Pantau')->assertSee('Ciutkan menu');
+
+        // router mati: status gangguan + lencana menu
+        $this->ping = ['10.0.0.1' => false, '100.64.0.1' => false, '8.8.8.8' => true];
+        $this->putaran('2026-12-20 10:15:00');
+        \Illuminate\Support\Facades\Cache::forget('nms:lencana');
+        $this->assertSame(1, \App\Nms\Dasbor::lencana()['router_masalah']);
+        $this->masuk(1, 'superadmin')->get(route('nms.index'))->assertOk()
+            ->assertSee('Ada gangguan')->assertSee('1 router down')->assertSee('class="hitung merah"', false);
+
+        // filter tanpa tombol Terapkan: form ditandai data-langsung, hasil diberi data-hasil
+        $this->masuk(1, 'superadmin')->get(route('nms.riwayat'))->assertOk()
+            ->assertSee('data-langsung', false)->assertSee('data-hasil="daftar"', false)->assertDontSee('Saring');
+        Carbon::setTestNow();
+    }
+
     public function test_rollup_jam_hari_dan_hapus_data_lama(): void
     {
         $r = $this->router('Core-1', '10.0.0.1');
@@ -594,7 +631,9 @@ class NmsTest extends TestCase
         $this->assertSame('up', $b->fresh()->status);
         $this->assertSame(2, DB::table('nms_sampel')->where('sensor', 'inet')->count());
         $this->masuk(1, 'superadmin')->get(route('nms.perangkat', $r->id))->assertOk()->assertSee('routing-table=to-A')->assertSee('Gagal');
+        Carbon::setTestNow('2026-12-20 12:00:00'); // grafik 1 hari dihitung dari "sekarang"
         $this->masuk(1, 'superadmin')->getJson(route('nms.grafik', ['sensor' => 'inet', 'perangkat' => $b->id, 'rentang' => '1h']))->assertOk()->assertJsonPath('titik.0.1', 20.5);
+        Carbon::setTestNow();
 
         // router induk mati: tidak diuji; API ditolak: status ISP dari gateway saja + alasan tersimpan
         $this->mikrotik['10.0.0.1'] = new \RuntimeException('Router menolak: invalid user name or password (6)');
@@ -902,8 +941,10 @@ class NmsTest extends TestCase
         $this->assertFalse(collect($json['tautan'])->firstWhere('id', $ab->id)['ping']['ok']);
         $admin->get(route('nms.kelola'))->assertOk()->assertSee('Ping antar router')->assertSee('172.16.0.2');
         $admin->get(route('nms.perangkat', $a->id))->assertOk()->assertSee('g-link', false);
+        Carbon::setTestNow('2026-12-20 12:00:00'); // grafik 1 hari dihitung dari "sekarang"
         $g = $admin->getJson(route('nms.grafik', ['sensor' => 'link', 'perangkat' => $a->id, 'interface' => $ab->id, 'rentang' => '1h']))->assertOk()->json();
         $this->assertNotEmpty($g['titik']);
+        Carbon::setTestNow();
         $admin->put(route('nms.tautan.ubah', $ab->id), ['ping_ip' => 'bukan-ip'])->assertSessionHasErrors('ping_ip');
         $admin->put(route('nms.tautan.ubah', $ab->id), ['ping_ip' => '', 'ping_aktif' => '0'])->assertSessionHasNoErrors();
         $this->assertFalse($ab->fresh()->ping_aktif);
@@ -1107,6 +1148,46 @@ class NmsTest extends TestCase
         // hapus CRS: jalur ISP kembali langsung ke router induk
         $admin->delete(route('nms.perangkat.hapus', $crs->id))->assertRedirect();
         $this->assertNull($isp->fresh()->lewat_id);
+    }
+
+    public function test_trafik_link_diukur_di_vlan_master_router_core(): void
+    {
+        // Core (master VLAN) → CRS-core → switch Ruijie → CRS-client: port CRS ikut membawa VLAN lain
+        $core = $this->router('Core', '10.0.0.1');
+        $crsA = $this->router('CRS-core', '10.0.0.2');
+        $crsB = $this->router('CRS-client', '10.0.0.3');
+        $isp = Perangkat::create(['nama' => 'ISP', 'jenis' => 'isp', 'ip' => '100.64.0.1']);
+        foreach ([[$core, 'vlan50', 300], [$crsA, 'sfp2', 1200], [$crsB, 'sfp1', 280]] as $k => [$p, $nama, $out]) {
+            InterfaceNms::create(['perangkat_id' => $p->id, 'if_index' => $k + 1, 'nama' => $nama, 'in_bps' => 20, 'out_bps' => $out, 'oper_status' => 1, 'dipantau' => true]);
+        }
+        $admin = $this->masuk(1, 'superadmin');
+        $dasar = ['a_perangkat_id' => $crsA->id, 'a_if' => 'sfp2', 'b_perangkat_id' => $crsB->id, 'b_if' => 'sfp1', 'jenis' => 'uplink', 'ping_aktif' => '0'];
+        $admin->post(route('nms.tautan.simpan'), $dasar + ['trafik_perangkat_id' => $isp->id, 'trafik_if' => 'x'])->assertSessionHasErrors('trafik_perangkat_id');
+        $admin->post(route('nms.tautan.simpan'), $dasar + ['trafik_if' => 'vlan50'])->assertSessionHasErrors('trafik_perangkat_id');
+        // perangkat dipilih tapi interface kosong = diabaikan (pakai port ujung link)
+        $admin->post(route('nms.tautan.simpan'), $dasar + ['trafik_perangkat_id' => $core->id, 'trafik_if' => ''])->assertSessionHasNoErrors();
+        $t = Tautan::sole();
+        $this->assertNull($t->trafik_perangkat_id);
+        $this->assertNull($admin->getJson(route('nms.peta.data'))->json('tautan.0.trafik'));
+
+        $admin->put(route('nms.tautan.ubah', $t->id), $dasar + ['trafik_perangkat_id' => $core->id, 'trafik_if' => ' vlan50 '])->assertSessionHasNoErrors();
+        $this->assertSame([$core->id, 'vlan50'], [$t->fresh()->trafik_perangkat_id, $t->fresh()->trafik_if]);
+        $trafik = $admin->getJson(route('nms.peta.data'))->json('tautan.0.trafik');
+        $this->assertSame(['vlan50', 'Core', false], [$trafik['nama'], $trafik['di'], $trafik['ke_a']]);
+        $this->assertEquals(300, $trafik['out']);
+        $admin->get(route('nms.kelola'))->assertSee('trafik: Core · vlan50');
+
+        // mode live ikut membaca interface trafik itu
+        config(['nms.peta_live.aktif' => true]);
+        Perangkat::whereKey($core->id)->update(['snmp_aktif' => true, 'status' => 'up']);
+        $this->counterBanyak = ['10.0.0.1' => [1 => ['nama' => 'vlan50', 'in' => '0', 'out' => '0']]];
+        $admin->getJson(route('nms.peta.live'))->assertOk();
+        $this->assertSame(['Core'], $this->counterBanyakDipanggil);
+
+        // hapus router master: link kembali pakai port ujungnya
+        $admin->delete(route('nms.perangkat.hapus', $core->id))->assertRedirect();
+        $this->assertNull($t->fresh()->trafik_perangkat_id);
+        $this->assertNull($t->fresh()->trafik_if);
     }
 
     public function test_mitra_saklar_mati(): void

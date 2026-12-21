@@ -116,6 +116,7 @@ class KelolaNmsController extends Controller
             Tautan::where('a_perangkat_id', $perangkat->id)->orWhere('b_perangkat_id', $perangkat->id)->delete();
             Perangkat::where('induk_id', $perangkat->id)->update(['induk_id' => null]);
             Perangkat::where('lewat_id', $perangkat->id)->update(['lewat_id' => null]);
+            Tautan::where('trafik_perangkat_id', $perangkat->id)->update(['trafik_perangkat_id' => null, 'trafik_if' => null]);
             InterfaceNms::where('perangkat_id', $perangkat->id)->delete();
             DB::table('nms_sampel')->where('perangkat_id', $perangkat->id)->delete();
             DB::table('nms_rollup')->where('perangkat_id', $perangkat->id)->delete();
@@ -125,6 +126,16 @@ class KelolaNmsController extends Controller
         Audit::catat('nms.perangkat.hapus', 'Perangkat', $perangkat->id, "Hapus perangkat NMS {$perangkat->nama}");
 
         return redirect()->route('nms.kelola')->with('success', "Perangkat {$perangkat->nama} dihapus.");
+    }
+
+    /** "Trafik diukur di": kedua isian kosong = pakai interface ujung link. */
+    private function rapikanTrafik(array $d): array
+    {
+        $if = filled($d['trafik_if'] ?? null) ? trim($d['trafik_if']) : null;
+        $d['trafik_if'] = $if;
+        $d['trafik_perangkat_id'] = $if ? (int) $d['trafik_perangkat_id'] : null;
+
+        return $d;
     }
 
     private function aturanTautan(): array
@@ -141,6 +152,9 @@ class KelolaNmsController extends Controller
             'label' => ['nullable', 'string', 'max:80'],
             'ping_ip' => ['nullable', 'ip'],
             'ping_if' => ['nullable', 'string', 'max:64', 'regex:/^[^\x00-\x1f]+$/u'],
+            // trafik diukur di interface perangkat lain (mis. VLAN master di router core)
+            'trafik_perangkat_id' => ['nullable', 'required_with:trafik_if', 'integer', Rule::exists('nms_perangkat', 'id')->whereIn('jenis', ['router_core', 'router_distribusi'])],
+            'trafik_if' => ['nullable', 'string', 'max:64'],
             'ping_aktif' => ['nullable', 'boolean'],
         ];
     }
@@ -150,6 +164,7 @@ class KelolaNmsController extends Controller
         $d = $request->validate($this->aturanTautan());
         $d['ping_aktif'] = ! array_key_exists('ping_aktif', $d) || ! empty($d['ping_aktif']);
         $d['ping_if'] = filled($d['ping_if'] ?? null) ? trim($d['ping_if']) : null;
+        $d = $this->rapikanTrafik($d);
         $t = Tautan::create($d);
         Audit::catat('nms.tautan.tambah', $t, null, 'Tambah link NMS ' . $t->nama());
 
@@ -176,6 +191,7 @@ class KelolaNmsController extends Controller
         $d['a_if'] = filled($d['a_if'] ?? null) ? trim($d['a_if']) : null;
         $d['b_if'] = filled($d['b_if'] ?? null) ? trim($d['b_if']) : null;
         $d['ping_if'] = filled($d['ping_if'] ?? null) ? trim($d['ping_if']) : null;
+        $d = $this->rapikanTrafik($d);
         $namaLama = $tautan->nama();
         $tautan->fill($d);
         $ujungBerubah = $tautan->isDirty(['a_perangkat_id', 'b_perangkat_id', 'a_if', 'b_if', 'ping_ip', 'ping_if']);

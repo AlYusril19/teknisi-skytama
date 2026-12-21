@@ -1,14 +1,14 @@
 @extends('nms.layout')
 @section('judul', 'Riwayat')
+@section('segar', '60')
 @section('isi')
 <div class="atas"><div><h1>Riwayat down / up</h1><div class="sub">Setiap kejadian dicatat saat mulai dan ditutup saat pulih.</div></div></div>
-<form class="panel form-grid" method="GET">
+<form class="panel form-grid" method="GET" data-langsung>
   <div><label>Jenis</label><select name="jenis"><option value="">Semua</option>@foreach (\App\Nms\Models\Kejadian::JENIS as $k => $l)<option value="{{ $k }}" @selected(($f['jenis'] ?? '') === $k)>{{ $l }}</option>@endforeach</select></div>
   <div><label>Perangkat</label><select name="perangkat"><option value="">Semua</option>@foreach ($perangkat as $p)<option value="{{ $p->id }}" @selected((int) ($f['perangkat'] ?? 0) === $p->id)>{{ $p->nama }}</option>@endforeach</select></div>
   <div><label>Status</label><select name="status"><option value="">Semua</option><option value="terbuka" @selected(($f['status'] ?? '') === 'terbuka')>Masih berlangsung</option><option value="selesai" @selected(($f['status'] ?? '') === 'selesai')>Sudah pulih</option></select></div>
-  <div><button class="tombol utama"><i class="bx bx-filter-alt"></i> Saring</button></div>
 </form>
-<div class="panel" style="overflow-x:auto">
+<div class="panel" style="overflow-x:auto" data-hasil="daftar">
   <table class="tabel">
     <thead><tr><th>Jenis</th><th>Perangkat / link</th><th>Mulai</th><th>Pulih</th><th>Durasi</th><th>Keterangan</th></tr></thead>
     <tbody>

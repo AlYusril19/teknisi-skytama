@@ -71,6 +71,8 @@
     <div><label>Label (opsional)</label><input name="label" maxlength="80"></div>
     <div><label>IP ujung “Ke” untuk ping (opsional)</label><input name="ping_ip" maxlength="45" placeholder="kosong = IP router tujuan"></div>
     <div><label>Interface ping (opsional)</label><input name="ping_if" list="dl-a_if" maxlength="64" placeholder="kosong = interface “Dari”; CRS: bridge"></div>
+    <div><label>Trafik diukur di (opsional)</label><select name="trafik_perangkat_id" id="trafik-perangkat"><option value="">Port ujung link</option>@foreach ($simpul->whereIn('jenis', ['router_core', 'router_distribusi']) as $s)<option value="{{ $s->id }}">{{ $s->nama }}</option>@endforeach</select></div>
+    <div><label>Interface trafik</label><input name="trafik_if" list="dl-trafik_if" maxlength="64" placeholder="mis. vlan50-crs-client"><datalist id="dl-trafik_if"></datalist></div>
     <div><label><input type="hidden" name="ping_aktif" value="0"><input type="checkbox" name="ping_aktif" value="1" checked> Ping antar router</label></div>
     <div style="display:flex;gap:6px"><button class="tombol utama" id="tombol-link"><i class="bx bx-link"></i> Tambah link</button>
       <button type="button" class="tombol" id="batal-ubah-link" hidden><i class="bx bx-x"></i> Batal</button></div>
@@ -81,7 +83,9 @@
     <b>Ping antar router</b> (butuh API MikroTik aktif): router “Dari” ping IP ujung “Ke” keluar lewat interface link-nya, tiap 5 menit. Paling akurat bila diisi IP point-to-point
     di link itu; kosong = IP router tujuan. Bila ping gagal padahal kedua router menjawab server, link dinyatakan putus.<br>
     <b>Interface ping</b>: isi bila “Dari” adalah CRS/switch yang port-nya anggota bridge (IP ada di bridge/VLAN), mis. <span class="mono">bridge</span>. Port anggota bridge tidak bisa dipakai
-    <span class="mono">/ping interface=</span>. Ping tetap dipaksa lewat interface lokal itu (tidak lolos lewat VPN); status kabel tetap dari port di kolom Interface.</p>
+    <span class="mono">/ping interface=</span>. Ping tetap dipaksa lewat interface lokal itu (tidak lolos lewat VPN); status kabel tetap dari port di kolom Interface.<br>
+    <b>Trafik diukur di</b>: isi bila port ujung link ikut membawa VLAN lain (mis. CRS → switch Ruijie → CRS), lalu pilih router master VLAN dan interface VLAN-nya
+    (mis. Router Core · <span class="mono">vlan50</span>). Angka & arah trafik di peta diambil dari situ (keluar = menuju ujung seberang); status kabel tetap dari port ujung link.</p>
   <table class="tabel">
     <thead><tr><th>Link</th><th>Interface dari</th><th>Interface ke</th><th>Kapasitas</th><th>Jenis</th><th>Status</th><th>Ping antar router</th><th></th></tr></thead>
     <tbody>
@@ -89,7 +93,8 @@
       <tr>
         <td style="white-space:nowrap">{{ $t->nama() }}</td>
         <td class="mono">{{ $t->a_if ?? '–' }}@if ($t->a_if && ($al = $aliasIf[$t->a_perangkat_id . '|' . $t->a_if] ?? null))<div class="redup" style="font-size:11px">{{ $al }}</div>@endif
-          @if ($t->ping_if)<div class="redup" style="font-size:11px" title="Interface keluar untuk ping antar router">ping lewat {{ $t->ping_if }}</div>@endif</td>
+          @if ($t->ping_if)<div class="redup" style="font-size:11px" title="Interface keluar untuk ping antar router">ping lewat {{ $t->ping_if }}</div>@endif
+          @if ($t->trafik_if)<div class="redup" style="font-size:11px" title="Trafik link diukur di interface ini">trafik: {{ $perangkat->firstWhere('id', $t->trafik_perangkat_id)?->nama ?? '?' }} · {{ $t->trafik_if }}</div>@endif</td>
         <td class="mono">{{ $t->b_if ?? '–' }}@if ($t->b_if && ($al = $aliasIf[$t->b_perangkat_id . '|' . $t->b_if] ?? null))<div class="redup" style="font-size:11px">{{ $al }}</div>@endif</td>
         <td class="mono">{{ $t->kapasitas_mbps ? $t->kapasitas_mbps . ' Mbps' : '–' }}</td>
         <td>{{ \App\Nms\Models\Tautan::JENIS[$t->jenis] ?? $t->jenis }}</td>
@@ -106,7 +111,7 @@
           </form>
         </td>
         <td style="white-space:nowrap">
-          <button type="button" class="tombol kecil ubah-link" title="Ubah link" data-link="{{ json_encode(['id' => $t->id, 'nama' => $t->nama(), 'a_perangkat_id' => $t->a_perangkat_id, 'a_if' => $t->a_if, 'b_perangkat_id' => $t->b_perangkat_id, 'b_if' => $t->b_if, 'kapasitas_mbps' => $t->kapasitas_mbps, 'jenis' => $t->jenis, 'label' => $t->label, 'ping_ip' => $t->ping_ip, 'ping_if' => $t->ping_if, 'ping_aktif' => (bool) $t->ping_aktif]) }}"><i class="bx bx-edit"></i></button>
+          <button type="button" class="tombol kecil ubah-link" title="Ubah link" data-link="{{ json_encode(['id' => $t->id, 'nama' => $t->nama(), 'a_perangkat_id' => $t->a_perangkat_id, 'a_if' => $t->a_if, 'b_perangkat_id' => $t->b_perangkat_id, 'b_if' => $t->b_if, 'kapasitas_mbps' => $t->kapasitas_mbps, 'jenis' => $t->jenis, 'label' => $t->label, 'ping_ip' => $t->ping_ip, 'ping_if' => $t->ping_if, 'trafik_perangkat_id' => $t->trafik_perangkat_id, 'trafik_if' => $t->trafik_if, 'ping_aktif' => (bool) $t->ping_aktif]) }}"><i class="bx bx-edit"></i></button>
           <form method="POST" action="{{ route('nms.tautan.hapus', $t->id) }}" onsubmit="return confirm('Hapus link ini?')" style="display:inline">@csrf @method('DELETE')<button class="tombol kecil bahaya" title="Hapus link"><i class="bx bx-trash"></i></button></form></td>
       </tr>
     @empty
@@ -229,6 +234,7 @@
       }
     });
   };
+  document.getElementById('trafik-perangkat').addEventListener('change', e => { formLink.querySelector('[name=trafik_if]').value = ''; isiDatalist('dl-trafik_if', e.target.value); });
   document.querySelectorAll('.pilih-simpul').forEach(s => s.addEventListener('change', () => { formLink.querySelector(`[name=${s.dataset.if}]`).value = ''; isiDatalist('dl-' + s.dataset.if, s.value); saran(); }));
   // ubah link: isi form di atas dengan data link, kirim sebagai PUT; Batal = kembali ke mode tambah
   const judulUbah = document.getElementById('judul-ubah-link'), batal = document.getElementById('batal-ubah-link'), tombolLink = document.getElementById('tombol-link');
@@ -242,9 +248,9 @@
     const d = JSON.parse(b.dataset.link);
     formLink.action = formLink.dataset.ubah.replace('999999999', d.id);
     formLink.querySelector('[name=_method]').disabled = false;
-    ['a_perangkat_id', 'a_if', 'b_perangkat_id', 'b_if', 'kapasitas_mbps', 'jenis', 'label', 'ping_ip', 'ping_if'].forEach(k => { formLink.querySelector(`[name=${k}]`).value = d[k] ?? ''; });
+    ['a_perangkat_id', 'a_if', 'b_perangkat_id', 'b_if', 'kapasitas_mbps', 'jenis', 'label', 'ping_ip', 'ping_if', 'trafik_perangkat_id', 'trafik_if'].forEach(k => { formLink.querySelector(`[name=${k}]`).value = d[k] ?? ''; });
     formLink.querySelector('[name=ping_aktif][type=checkbox]').checked = !!d.ping_aktif;
-    isiDatalist('dl-a_if', d.a_perangkat_id); isiDatalist('dl-b_if', d.b_perangkat_id);
+    isiDatalist('dl-a_if', d.a_perangkat_id); isiDatalist('dl-b_if', d.b_perangkat_id); isiDatalist('dl-trafik_if', d.trafik_perangkat_id);
     tombolLink.innerHTML = '<i class="bx bx-save"></i> Simpan perubahan'; batal.hidden = false;
     judulUbah.hidden = false; judulUbah.innerHTML = `<span><i class="bx bx-edit"></i> Mengubah link <b>${esc(d.nama)}</b>. Ganti router atau interface akan mengulang status & ping link ini.</span>`;
     document.getElementById('saran-if').innerHTML = '';

@@ -209,11 +209,17 @@
   }
 
   // trafik per arah sebuah link: interface di ujung A (masuk = dari B ke A) atau, bila kosong, di ujung B
-  function arahLink(t) {
+  // t.trafik: diukur di interface perangkat lain (mis. VLAN master router core); keluar = menuju ujung seberang
+  function sumberTrafik(t) {
+    if (t.trafik) return { i: t.trafik, dariA: !t.trafik.ke_a };
     const i = t.if_a || t.if_b || t.if;
-    if (!i) return null;
-    const dariA = !!t.if_a || (!t.if_b && t.if);
-    return { keB: dariA ? i.out : i.in, keA: dariA ? i.in : i.out, mbps: i.mbps };
+    return i ? { i, dariA: !!t.if_a || (!t.if_b && !!t.if) } : null;
+  }
+  function arahLink(t) {
+    const st = sumberTrafik(t);
+    if (!st) return null;
+    const { i, dariA } = st, fisik = t.if_a || t.if_b;
+    return { keB: dariA ? i.out : i.in, keA: dariA ? i.in : i.out, mbps: t.trafik ? (fisik && fisik.mbps) : i.mbps };
   }
   function pakai(t) {
     const r = arahLink(t), kap = t.kapasitas || (r && r.mbps);
@@ -603,7 +609,8 @@
       h += baris(`${esc(t.nama_a || 'A')} → ${esc(t.nama_b || 'B')}`, `<span style="color:${ALIR_KE_B}">${bpsPanjang(r.keB)}</span>`);
       h += baris(`${esc(t.nama_b || 'B')} → ${esc(t.nama_a || 'A')}`, `<span style="color:${ALIR_KE_A}">${bpsPanjang(r.keA)}</span>`);
       if (u != null) h += baris('Pemakaian', Math.round(u * 100) + '%' + bilahHtml(u * 100));
-      const i = t.if_a || t.if_b, dariA = !!t.if_a;
+      const st = sumberTrafik(t), i = st && st.i, dariA = st && st.dariA;
+      if (t.trafik) h += baris('Trafik diukur di', `${esc(t.trafik.di || '?')} · <span class="mono">${esc(t.trafik.nama)}</span>`);
       if (i && (i.riwayat || []).length) h += '<div class="judul-kecil">Trafik 1 jam</div>' + grafikMini([{ data: i.riwayat.map(v => dariA ? v[1] : v[0]) }, { data: i.riwayat.map(v => dariA ? v[0] : v[1]) }], [ALIR_KE_B, ALIR_KE_A], bpsPanjang);
     } else h += '<div class="petunjuk">Isi interface di Kelola → Link supaya trafik link ini terukur.</div>';
     h += daftarVlan(t);
@@ -735,7 +742,7 @@
     if (!data || !liveDetik || !liveTerakhir || Date.now() - liveTerakhir.diterima > Math.max(30000, liveDetik * 3000)) return false;
     const L = liveTerakhir.interface || {};
     const pasang = i => { const v = i && L[i.id]; if (!v) return; if (v.in != null) i.in = v.in; if (v.out != null) i.out = v.out; };
-    data.tautan.forEach(t => { pasang(t.if_a); pasang(t.if_b); if (t.if !== t.if_a && t.if !== t.if_b) pasang(t.if); (t.vlan || []).forEach(v => { pasang(v.a); pasang(v.b); }); });
+    data.tautan.forEach(t => { pasang(t.if_a); pasang(t.if_b); pasang(t.trafik); if (t.if !== t.if_a && t.if !== t.if_b) pasang(t.if); (t.vlan || []).forEach(v => { pasang(v.a); pasang(v.b); }); });
     data.simpul.forEach(s => pasang(s.wan));
     return true;
   }

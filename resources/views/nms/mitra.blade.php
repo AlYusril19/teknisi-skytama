@@ -1,6 +1,7 @@
 @extends('nms.layout')
 @section('judul', 'Mitra dedicated')
 @php($F = \App\Nms\Format::class)
+@section('segar', '60')
 @section('isi')
 <div class="atas">
   <div><h1>Mitra dedicated</h1><div class="sub">IP statis PTP per VLAN · daftar dari Billing · bandwidth dari interface VLAN di router (SNMP) · ping dari server · diperbarui tiap 5 menit</div></div>
@@ -8,7 +9,7 @@
 @unless ($billingSiap)
   <div class="pesan info">Daftar mitra diambil dari Billing, tetapi key Klien API Billing read-only belum diisi (NMS → Kelola → Kredensial).</div>
 @endunless
-<div class="kartu-baris">
+<div class="kartu-baris" data-hasil="ringkas">
   <div class="kartu"><div class="lbl">Mitra (di Billing)</div><div class="nilai">{{ $ringkas['total'] }}</div></div>
   <div class="kartu"><div class="lbl">Up / peringatan / down</div><div class="nilai"><span style="color:var(--up)">{{ $ringkas['up'] }}</span><small> / </small><span style="color:var(--warn)">{{ $ringkas['peringatan'] }}</span><small> / </small><span style="color:var(--down)">{{ $ringkas['down'] }}</span></div></div>
   <div class="kartu"><div class="lbl">Total unduh saat ini</div><div class="nilai" style="font-size:20px">{{ $F::bps($ringkas['unduh']) }}</div></div>
@@ -18,15 +19,14 @@
   @endif
 </div>
 
-<form class="panel form-grid" method="GET">
+<form class="panel form-grid" method="GET" data-langsung>
   <div><label>Cari</label><input name="cari" value="{{ $f['cari'] ?? '' }}" placeholder="nama, kode, IP, VLAN"></div>
   <div><label>Router</label><select name="router"><option value="">Semua</option>@foreach ($router as $r)<option value="{{ $r->id }}" @selected((int) ($f['router'] ?? 0) === $r->id)>{{ $r->nama }}</option>@endforeach</select></div>
   <div><label>Status</label><select name="status">@foreach (['semua' => 'Semua', 'masalah' => 'Bermasalah', 'down' => 'Down', 'tanpa_vlan' => 'VLAN belum diketahui', 'lama' => 'Tidak ada lagi di Billing'] as $k => $l)<option value="{{ $k }}" @selected($f['status'] === $k)>{{ $l }}</option>@endforeach</select></div>
   <div><label>Urutkan</label><select name="urut">@foreach (['status' => 'Status (bermasalah dulu)', 'trafik' => 'Trafik saat ini', 'hari' => 'Kuota hari ini', 'bulan' => 'Kuota bulan ini', 'ping' => 'Ping terburuk', 'nama' => 'Nama'] as $k => $l)<option value="{{ $k }}" @selected($f['urut'] === $k)>{{ $l }}</option>@endforeach</select></div>
-  <div><button class="tombol utama"><i class="bx bx-filter-alt"></i> Terapkan</button></div>
 </form>
 
-<div class="panel" style="overflow-x:auto">
+<div class="panel" style="overflow-x:auto" data-hasil="daftar">
   <table class="tabel">
     <thead><tr><th>Mitra</th><th>IP</th><th>Router · VLAN</th><th>Status</th><th>Unduh</th><th>Unggah</th><th>Hari ini</th><th>Bulan ini</th>@if ($pingAktif)<th>Ping</th>@endif</tr></thead>
     <tbody>

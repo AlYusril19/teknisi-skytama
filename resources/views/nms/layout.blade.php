@@ -17,15 +17,42 @@
     a { color: var(--aksen); text-decoration: none; }
     a:hover { text-decoration: underline; }
     .kerangka { display: flex; min-height: 100vh; }
-    .samping { width: 216px; flex: 0 0 216px; background: var(--panel2); border-right: 1px solid var(--garis); padding: 16px 0; position: sticky; top: 0; height: 100vh; }
-    .merek { display: flex; align-items: center; gap: 8px; padding: 0 18px 16px; font-weight: 700; letter-spacing: .04em; color: #fff; }
-    .merek i { color: var(--aksen); font-size: 22px; }
+    .samping { width: 228px; flex: 0 0 228px; background: var(--panel2); border-right: 1px solid var(--garis); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; transition: width .18s, flex-basis .18s; z-index: 20; }
+    .merek { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; font-weight: 700; letter-spacing: .04em; color: #fff; white-space: nowrap; }
+    .merek i { color: var(--aksen); font-size: 24px; }
     .merek small { display: block; font-weight: 400; color: var(--redup); font-size: 11px; letter-spacing: 0; }
-    .menu a { display: flex; align-items: center; gap: 10px; padding: 9px 18px; color: var(--redup); border-left: 3px solid transparent; }
+    .denyut-nms { margin: 0 12px 10px; padding: 8px 10px; border: 1px solid var(--garis); border-radius: 8px; background: #0c1422; font-size: 11.5px; color: var(--redup); display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; }
+    .denyut-nms .bulat { width: 8px; height: 8px; border-radius: 50%; background: var(--up); flex: none; box-shadow: 0 0 0 0 rgba(34,197,94,.6); animation: denyut-nms 2s infinite; }
+    .denyut-nms.galat .bulat { background: var(--down); animation: none; }
+    .denyut-nms.jeda .bulat { background: var(--unk); animation: none; }
+    @keyframes denyut-nms { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+    .menu { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 8px; scrollbar-width: thin; }
+    .menu a { display: flex; align-items: center; gap: 11px; padding: 8px 16px 8px 18px; margin: 1px 8px 1px 0; color: var(--redup); border-left: 3px solid transparent; border-radius: 0 8px 8px 0; white-space: nowrap; }
     .menu a:hover { color: var(--teks); background: #131d2e; text-decoration: none; }
-    .menu a.aktif { color: #fff; border-left-color: var(--aksen); background: #132033; }
-    .menu i { font-size: 18px; }
-    .menu .pisah { margin: 12px 18px 6px; font-size: 11px; text-transform: uppercase; color: #56657c; letter-spacing: .08em; }
+    .menu a.aktif { color: #fff; border-left-color: var(--aksen); background: linear-gradient(90deg, #12253b, #132033); }
+    .menu a.aktif i { color: var(--aksen); }
+    .menu i { font-size: 18px; flex: none; }
+    .menu .teks { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .menu .hitung { font: 600 10.5px var(--mono); padding: 1px 7px; border-radius: 9px; background: #1b2638; color: var(--redup); }
+    .menu .hitung.merah { background: #7f1d1d; color: #fecaca; }
+    .menu .pisah { margin: 14px 18px 5px; font-size: 10.5px; text-transform: uppercase; color: #56657c; letter-spacing: .1em; white-space: nowrap; }
+    .kaki-samping { border-top: 1px solid var(--garis); padding: 6px 0; }
+    .kaki-samping a, .kaki-samping button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 7px 18px; color: var(--redup); font-size: 13px; background: none; border: 0; cursor: pointer; white-space: nowrap; text-align: left; }
+    .kaki-samping a:hover, .kaki-samping button:hover { color: var(--teks); text-decoration: none; background: #131d2e; }
+    .kaki-samping i { font-size: 18px; flex: none; }
+    .ciut .samping { width: 64px; flex-basis: 64px; }
+    .ciut .merek > div, .ciut .menu .teks, .ciut .menu .pisah, .ciut .denyut-nms .teks-denyut, .ciut .kaki-samping .teks { display: none; }
+    .ciut .merek { justify-content: center; padding-left: 0; padding-right: 0; }
+    .ciut .denyut-nms { justify-content: center; margin: 0 10px 10px; }
+    .ciut .menu .pisah + a, .ciut .menu .pisah { margin-top: 0; }
+    .ciut .menu a { justify-content: center; padding: 9px 0; margin-right: 0; position: relative; }
+    .ciut .menu .hitung { position: absolute; top: 2px; right: 6px; padding: 0 4px; font-size: 9px; }
+    .ciut .kaki-samping a, .ciut .kaki-samping button { justify-content: center; padding: 8px 0; }
+    .ciut .kaki-samping .bx-chevrons-left { transform: rotate(180deg); }
+    .berubah { animation: berubah 1.6s ease-out; border-radius: 4px; }
+    @keyframes berubah { 0% { background: rgba(56,189,248,.35); } 100% { background: transparent; } }
+    [data-hasil] { transition: opacity .15s; }
+    .memuat [data-hasil] { opacity: .55; }
     .isi { flex: 1; min-width: 0; padding: 18px 24px 40px; }
     .atas { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
     .atas h1 { font-size: 18px; margin: 0; color: #fff; font-weight: 600; }
@@ -71,41 +98,193 @@
     .pagination .active .page-link { border-color: var(--aksen); color: #fff; }
     .pagination .disabled .page-link { opacity: .4; }
     nav p.small { color: var(--redup); font-size: 12px; }
-    @media (max-width: 800px) { .samping { display: none; } .isi { padding: 14px; } .grid2 { grid-template-columns: 1fr; } }
+    @media (max-width: 800px) { .samping { display: none; } .ciut .samping { display: none; } .isi { padding: 14px; } .grid2 { grid-template-columns: 1fr; } }
   </style>
   @stack('gaya')
 </head>
 <body>
 <div class="kerangka">
+  <script>if (localStorage.getItem('nms_ciut') === '1') document.currentScript.parentElement.classList.add('ciut');</script>
+  @php($lencanaNms = \App\Nms\Dasbor::lencana())
+  @php($adaTitik = config('nms.titik.aktif') && config('nms.pppoe.aktif') && \Illuminate\Support\Facades\Route::has('nms.peta-pelanggan'))
   <aside class="samping">
     <div class="merek"><i class="bx bx-radar"></i><div>NMS<small>Monitoring jaringan</small></div></div>
-    <nav class="menu">
-      <a href="{{ route('nms.index') }}" class="{{ request()->routeIs('nms.index') ? 'aktif' : '' }}"><i class="bx bx-grid-alt"></i> Ringkasan</a>
-      <a href="{{ route('nms.peta') }}" class="{{ request()->routeIs('nms.peta') ? 'aktif' : '' }}"><i class="bx bx-network-chart"></i> Peta jaringan</a>
-      <a href="{{ route('nms.riwayat') }}" class="{{ request()->routeIs('nms.riwayat') ? 'aktif' : '' }}"><i class="bx bx-history"></i> Riwayat down/up</a>
-      @if (config('nms.pppoe.aktif'))
-        <a href="{{ route('nms.pppoe') }}" class="{{ request()->routeIs('nms.pppoe*') ? 'aktif' : '' }}"><i class="bx bx-user-voice"></i> Pelanggan PPPoE</a>
+    <div class="denyut-nms" id="denyut-nms" title="Halaman ini memperbarui datanya sendiri">
+      <span class="bulat"></span><span class="teks-denyut" id="denyut-teks">@if (! empty($lencanaNms['putaran']))Putaran {{ \Illuminate\Support\Carbon::parse($lencanaNms['putaran'])->format('H:i') }}@else Belum ada putaran @endif</span>
+    </div>
+    <nav class="menu" data-hasil="menu-nms">
+      <div class="pisah" style="margin-top:4px">Pantau</div>
+      <a href="{{ route('nms.index') }}" class="{{ request()->routeIs('nms.index') ? 'aktif' : '' }}" title="Ringkasan"><i class="bx bx-grid-alt"></i><span class="teks">Ringkasan</span>@if (! empty($lencanaNms['router_masalah']))<span class="hitung merah" title="Router down / tak terjangkau">{{ $lencanaNms['router_masalah'] }}</span>@endif</a>
+      <a href="{{ route('nms.peta') }}" class="{{ request()->routeIs('nms.peta') ? 'aktif' : '' }}" title="Peta jaringan"><i class="bx bx-network-chart"></i><span class="teks">Peta jaringan</span></a>
+      <a href="{{ route('nms.riwayat') }}" class="{{ request()->routeIs('nms.riwayat') ? 'aktif' : '' }}" title="Riwayat down/up"><i class="bx bx-history"></i><span class="teks">Riwayat down/up</span>@if (! empty($lencanaNms['kejadian']))<span class="hitung merah" title="Kejadian masih berlangsung">{{ $lencanaNms['kejadian'] }}</span>@endif</a>
+      @if (config('nms.pppoe.aktif') || config('nms.mitra.aktif'))
+        <div class="pisah">Pelanggan</div>
+        @if (config('nms.pppoe.aktif'))
+          <a href="{{ route('nms.pppoe') }}" class="{{ request()->routeIs('nms.pppoe*') ? 'aktif' : '' }}" title="Pelanggan PPPoE"><i class="bx bx-user-voice"></i><span class="teks">Pelanggan PPPoE</span>@if (isset($lencanaNms['pppoe_online']))<span class="hitung" title="Sesi online">{{ $lencanaNms['pppoe_online'] }}</span>@endif</a>
+        @endif
+        @if ($adaTitik)
+          <a href="{{ route('nms.peta-pelanggan') }}" class="{{ request()->routeIs('nms.peta-pelanggan*') ? 'aktif' : '' }}" title="Peta pelanggan"><i class="bx bx-sitemap"></i><span class="teks">Peta pelanggan</span></a>
+        @endif
+        @if (config('nms.mitra.aktif'))
+          <a href="{{ route('nms.mitra') }}" class="{{ request()->routeIs('nms.mitra*') ? 'aktif' : '' }}" title="Mitra dedicated"><i class="bx bx-buildings"></i><span class="teks">Mitra dedicated</span>@if (! empty($lencanaNms['mitra_down']))<span class="hitung merah" title="Mitra down">{{ $lencanaNms['mitra_down'] }}</span>@endif</a>
+        @endif
       @endif
-      @if (config('nms.mitra.aktif'))
-        <a href="{{ route('nms.mitra') }}" class="{{ request()->routeIs('nms.mitra*') ? 'aktif' : '' }}"><i class="bx bx-buildings"></i> Mitra dedicated</a>
-      @endif
-      {{-- Halaman NMS berikutnya ditambahkan di sini. --}}
+      {{-- Halaman NMS berikutnya ditambahkan di kelompok yang sesuai. --}}
       @if (punyaIzin('nms.kelola'))
         <div class="pisah">Pengaturan</div>
-        <a href="{{ route('nms.kelola') }}" class="{{ request()->routeIs('nms.kelola') ? 'aktif' : '' }}"><i class="bx bx-cog"></i> Kelola perangkat</a>
+        <a href="{{ route('nms.kelola') }}" class="{{ request()->routeIs('nms.kelola') ? 'aktif' : '' }}" title="Kelola perangkat"><i class="bx bx-cog"></i><span class="teks">Kelola perangkat</span></a>
+        @if ($adaTitik)
+          <a href="{{ route('nms.titik') }}" class="{{ request()->routeIs('nms.titik*') ? 'aktif' : '' }}" title="Kelola ODP & pelanggan"><i class="bx bx-git-branch"></i><span class="teks">Kelola ODP &amp; pelanggan</span></a>
+        @endif
       @endif
-      <div class="pisah">Web teknisi</div>
-      @if (punyaIzin('tiket'))<a href="{{ route('gangguan.index') }}"><i class="bx bx-error-alt"></i> Gangguan pelanggan</a>@endif
-      <a href="{{ url(\App\Services\HakAkses::halamanAwal(session('user_role')) ?? '/') }}"><i class="bx bx-arrow-back"></i> Kembali ke panel</a>
     </nav>
+    <div class="kaki-samping">
+      @if (punyaIzin('tiket'))<a href="{{ route('gangguan.index') }}" title="Gangguan pelanggan"><i class="bx bx-error-alt"></i><span class="teks">Gangguan pelanggan</span></a>@endif
+      <a href="{{ url(\App\Services\HakAkses::halamanAwal(session('user_role')) ?? '/') }}" title="Kembali ke panel"><i class="bx bx-arrow-back"></i><span class="teks">Kembali ke panel</span></a>
+      <button type="button" id="tombol-ciut" title="Ciutkan / lebarkan menu"><i class="bx bx-chevrons-left"></i><span class="teks">Ciutkan menu</span></button>
+    </div>
   </aside>
-  <main class="isi">
+  <main class="isi" data-segar="@yield('segar')">
     @if (session('success'))<div class="pesan ok">{{ session('success') }}</div>@endif
     @if (session('error'))<div class="pesan gagal">{{ session('error') }}</div>@endif
     @if ($errors->any())<div class="pesan gagal">{{ $errors->first() }}</div>@endif
     @yield('isi')
   </main>
 </div>
+<script>
+/*
+ * Halaman NMS "langsung": form filter (form[data-langsung]) dikirim otomatis tanpa tombol, dan halaman dengan
+ * data-segar="detik" memperbarui datanya sendiri. Keduanya mengambil HTML halaman yang sama lalu hanya mengganti
+ * elemen [data-hasil] (isi form & posisi gulir tetap). Elemen [data-kunci] yang berubah nilainya disorot sebentar.
+ */
+(function () {
+  const kerangka = document.querySelector('.kerangka');
+  document.getElementById('tombol-ciut')?.addEventListener('click', () => {
+    const ciut = kerangka.classList.toggle('ciut');
+    localStorage.setItem('nms_ciut', ciut ? '1' : '0');
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 200);
+  });
+
+  const denyut = document.getElementById('denyut-nms');
+  const teksDenyut = document.getElementById('denyut-teks');
+  const awalTeks = teksDenyut ? teksDenyut.textContent.trim() : '';
+  const main = document.querySelector('main.isi');
+  const detikSegar = parseInt(main.dataset.segar || '0', 10);
+  let terakhir = Date.now(), pengendali = null, galat = false;
+
+  function ganti(html) {
+    const baru = new DOMParser().parseFromString(html, 'text/html');
+    document.querySelectorAll('[data-hasil]').forEach(el => {
+      const pengganti = baru.querySelector('[data-hasil="' + el.dataset.hasil + '"]');
+      if (!pengganti) return;
+      const lama = {};
+      el.querySelectorAll('[data-kunci]').forEach(k => { lama[k.dataset.kunci] = k.textContent.trim(); });
+      const node = document.importNode(pengganti, true);
+      el.replaceWith(node);
+      node.querySelectorAll('[data-kunci]').forEach(k => {
+        if (k.dataset.kunci in lama && lama[k.dataset.kunci] !== k.textContent.trim()) k.classList.add('berubah');
+      });
+    });
+    const t = baru.getElementById('denyut-teks');
+    if (t && teksDenyut) teksDenyut.dataset.putaran = t.textContent.trim();
+    hitungMundur();
+    document.dispatchEvent(new CustomEvent('nms:segar'));
+  }
+
+  async function muat(url, opsi = {}) {
+    pengendali?.abort();
+    pengendali = new AbortController();
+    if (!opsi.diam) document.body.classList.add('memuat');
+    try {
+      const r = await fetch(url, { headers: { 'Accept': 'text/html' }, signal: pengendali.signal, credentials: 'same-origin' });
+      if (r.redirected && new URL(r.url).pathname !== new URL(url, location.href).pathname) { location.href = r.url; return; }
+      if (r.status === 401 || r.status === 419) { location.reload(); return; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      ganti(await r.text());
+      if (opsi.riwayat) history.replaceState(null, '', url);
+      terakhir = Date.now(); galat = false;
+    } catch (e) {
+      if (e.name !== 'AbortError') galat = true;
+    } finally {
+      document.body.classList.remove('memuat');
+      tampilDenyut();
+    }
+  }
+  window.nmsMuatUlang = () => muat(location.href, { diam: true });
+
+  // ---- filter otomatis
+  const urlForm = f => {
+    const p = new URLSearchParams();
+    new FormData(f).forEach((v, k) => { if (String(v).trim() !== '') p.append(k, v); });
+    const dasar = f.getAttribute('action') || location.pathname;
+    return dasar + (p.toString() ? '?' + p : '');
+  };
+  let jedaKetik = null, urlTerakhir = location.pathname + location.search;
+  const kirim = f => {
+    const url = urlForm(f);
+    if (url === urlTerakhir) return;
+    urlTerakhir = url;
+    muat(url, { riwayat: true });
+  };
+  const ketikan = el => el.matches('input:not([type]), input[type=text], input[type=search]');
+  document.addEventListener('input', e => {
+    const f = e.target.closest('form[data-langsung]');
+    if (!f) return;
+    clearTimeout(jedaKetik);
+    jedaKetik = setTimeout(() => kirim(f), ketikan(e.target) ? 400 : 0);
+  });
+  document.addEventListener('change', e => {
+    const f = e.target.closest('form[data-langsung]');
+    if (f && !ketikan(e.target)) { clearTimeout(jedaKetik); kirim(f); }
+  });
+  document.addEventListener('submit', e => {
+    if (!e.target.matches('form[data-langsung]')) return;
+    e.preventDefault(); clearTimeout(jedaKetik); urlTerakhir = ''; kirim(e.target);
+  });
+  // tautan halaman (pagination) di dalam hasil juga tanpa muat ulang penuh
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-hasil] .pagination a[href]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    urlTerakhir = a.href;
+    muat(a.href, { riwayat: true }).then(() => main.scrollIntoView({ behavior: 'smooth' }));
+  });
+
+  // ---- penyegaran berkala
+  if (detikSegar > 0) {
+    setInterval(() => {
+      if (document.hidden) return;
+      const aktif = document.activeElement;
+      if (aktif && aktif.closest('[data-hasil]') && aktif.matches('input, select, textarea')) return;
+      if ((Date.now() - terakhir) / 1000 >= detikSegar) muat(location.href, { diam: true });
+    }, 2000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && (Date.now() - terakhir) / 1000 >= detikSegar) muat(location.href, { diam: true });
+    });
+  }
+
+  function tampilDenyut() {
+    if (!denyut) return;
+    denyut.classList.toggle('galat', galat);
+    denyut.classList.toggle('jeda', !galat && detikSegar <= 0);
+    if (!teksDenyut) return;
+    const dasar = teksDenyut.dataset.putaran || awalTeks;
+    if (galat) { teksDenyut.textContent = 'Gagal memperbarui, dicoba lagi'; return; }
+    if (detikSegar <= 0) { teksDenyut.textContent = dasar; return; }
+    const d = Math.round((Date.now() - terakhir) / 1000);
+    teksDenyut.textContent = dasar + ' · ' + (d < 3 ? 'baru saja' : d + ' dtk lalu');
+  }
+  function hitungMundur() {
+    document.querySelectorAll('[data-hitung-mundur]').forEach(el => {
+      const sisa = Math.round((new Date(el.dataset.hitungMundur) - Date.now()) / 1000);
+      el.textContent = sisa > 0 ? String(Math.floor(sisa / 60)).padStart(2, '0') + ':' + String(sisa % 60).padStart(2, '0') : 'sedang berjalan…';
+      el.classList.toggle('jalan', sisa <= 0);
+    });
+  }
+  setInterval(() => { tampilDenyut(); hitungMundur(); }, 1000);
+  tampilDenyut(); hitungMundur();
+})();
+</script>
 @stack('skrip')
 </body>
 </html>

@@ -58,7 +58,7 @@ class LivePeta
         $perangkat = Perangkat::where('aktif', true)->get();
         $pasang = collect();
         foreach (Tautan::all() as $t) {
-            $pasang->push([$t->a_perangkat_id, $t->a_if], [$t->b_perangkat_id, $t->b_if]);
+            $pasang->push([$t->a_perangkat_id, $t->a_if], [$t->b_perangkat_id, $t->b_if], [$t->trafik_perangkat_id, $t->trafik_if]);
         }
         foreach ($perangkat->where('jenis', 'isp') as $isp) {
             $pasang->push([$isp->induk_id, $isp->if_wan]);
