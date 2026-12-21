@@ -106,6 +106,8 @@
 <div class="kerangka">
   <script>if (localStorage.getItem('nms_ciut') === '1') document.currentScript.parentElement.classList.add('ciut');</script>
   @php($lencanaNms = \App\Nms\Dasbor::lencana())
+  @php($lihatRouter = punyaIzin('nms.lihat', 'nms.kelola'))
+  @php($lihatPelanggan = punyaIzin('nms.pelanggan.lihat', 'nms.pelanggan.kelola'))
   @php($adaTitik = config('nms.titik.aktif') && config('nms.pppoe.aktif') && \Illuminate\Support\Facades\Route::has('nms.peta-pelanggan'))
   <aside class="samping">
     <div class="merek"><i class="bx bx-radar"></i><div>NMS<small>Monitoring jaringan</small></div></div>
@@ -113,27 +115,31 @@
       <span class="bulat"></span><span class="teks-denyut" id="denyut-teks">@if (! empty($lencanaNms['putaran']))Putaran {{ \Illuminate\Support\Carbon::parse($lencanaNms['putaran'])->format('H:i') }}@else Belum ada putaran @endif</span>
     </div>
     <nav class="menu" data-hasil="menu-nms">
+      @if ($lihatRouter)
       <div class="pisah" style="margin-top:4px">Pantau</div>
       <a href="{{ route('nms.index') }}" class="{{ request()->routeIs('nms.index') ? 'aktif' : '' }}" title="Ringkasan"><i class="bx bx-grid-alt"></i><span class="teks">Ringkasan</span>@if (! empty($lencanaNms['router_masalah']))<span class="hitung merah" title="Router down / tak terjangkau">{{ $lencanaNms['router_masalah'] }}</span>@endif</a>
       <a href="{{ route('nms.peta') }}" class="{{ request()->routeIs('nms.peta') ? 'aktif' : '' }}" title="Peta jaringan"><i class="bx bx-network-chart"></i><span class="teks">Peta jaringan</span></a>
       <a href="{{ route('nms.riwayat') }}" class="{{ request()->routeIs('nms.riwayat') ? 'aktif' : '' }}" title="Riwayat down/up"><i class="bx bx-history"></i><span class="teks">Riwayat down/up</span>@if (! empty($lencanaNms['kejadian']))<span class="hitung merah" title="Kejadian masih berlangsung">{{ $lencanaNms['kejadian'] }}</span>@endif</a>
-      @if (config('nms.pppoe.aktif') || config('nms.mitra.aktif'))
+      @endif
+      @if (($lihatPelanggan && config('nms.pppoe.aktif')) || ($lihatRouter && config('nms.mitra.aktif')))
         <div class="pisah">Pelanggan</div>
-        @if (config('nms.pppoe.aktif'))
+        @if ($lihatPelanggan && config('nms.pppoe.aktif'))
           <a href="{{ route('nms.pppoe') }}" class="{{ request()->routeIs('nms.pppoe*') ? 'aktif' : '' }}" title="Pelanggan PPPoE"><i class="bx bx-user-voice"></i><span class="teks">Pelanggan PPPoE</span>@if (isset($lencanaNms['pppoe_online']))<span class="hitung" title="Sesi online">{{ $lencanaNms['pppoe_online'] }}</span>@endif</a>
         @endif
-        @if ($adaTitik)
+        @if ($lihatPelanggan && $adaTitik)
           <a href="{{ route('nms.peta-pelanggan') }}" class="{{ request()->routeIs('nms.peta-pelanggan*') ? 'aktif' : '' }}" title="Peta pelanggan"><i class="bx bx-sitemap"></i><span class="teks">Peta pelanggan</span></a>
         @endif
-        @if (config('nms.mitra.aktif'))
+        @if ($lihatRouter && config('nms.mitra.aktif'))
           <a href="{{ route('nms.mitra') }}" class="{{ request()->routeIs('nms.mitra*') ? 'aktif' : '' }}" title="Mitra dedicated"><i class="bx bx-buildings"></i><span class="teks">Mitra dedicated</span>@if (! empty($lencanaNms['mitra_down']))<span class="hitung merah" title="Mitra down">{{ $lencanaNms['mitra_down'] }}</span>@endif</a>
         @endif
       @endif
       {{-- Halaman NMS berikutnya ditambahkan di kelompok yang sesuai. --}}
-      @if (punyaIzin('nms.kelola'))
+      @if (punyaIzin('nms.kelola') || ($adaTitik && punyaIzin('nms.pelanggan.kelola')))
         <div class="pisah">Pengaturan</div>
-        <a href="{{ route('nms.kelola') }}" class="{{ request()->routeIs('nms.kelola') ? 'aktif' : '' }}" title="Kelola perangkat"><i class="bx bx-cog"></i><span class="teks">Kelola perangkat</span></a>
-        @if ($adaTitik)
+        @if (punyaIzin('nms.kelola'))
+          <a href="{{ route('nms.kelola') }}" class="{{ request()->routeIs('nms.kelola') ? 'aktif' : '' }}" title="Kelola perangkat"><i class="bx bx-cog"></i><span class="teks">Kelola perangkat</span></a>
+        @endif
+        @if ($adaTitik && punyaIzin('nms.pelanggan.kelola'))
           <a href="{{ route('nms.titik') }}" class="{{ request()->routeIs('nms.titik*') ? 'aktif' : '' }}" title="Kelola ODP & pelanggan"><i class="bx bx-git-branch"></i><span class="teks">Kelola ODP &amp; pelanggan</span></a>
         @endif
       @endif

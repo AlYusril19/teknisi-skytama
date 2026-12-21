@@ -58,8 +58,8 @@
 
 | Halaman | Route | Izin |
 |---|---|---|
-| Peta pelanggan + data JSON | `GET /nms/peta-pelanggan`, `/nms/peta-pelanggan/data` | `nms.lihat` atau `nms.kelola` |
-| Kelola titik (tambah/ubah/hapus, pasang/lepas pelanggan centang, simpan posisi) | `/nms/titik*` | `nms.kelola` (audit `nms.titik.*`) |
+| Peta pelanggan + data JSON | `GET /nms/peta-pelanggan`, `/nms/peta-pelanggan/data` | `nms.pelanggan.lihat` atau `nms.pelanggan.kelola` |
+| Kelola titik (tambah/ubah/hapus, pasang/lepas pelanggan centang, simpan posisi) | `/nms/titik*` | `nms.pelanggan.kelola` (audit `nms.titik.*`) |
 
 ## 6. Upgrade mendatang
 

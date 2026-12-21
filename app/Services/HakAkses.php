@@ -60,8 +60,11 @@ class HakAkses
             'sistem.status' => 'Status server (PHP, paket, penyimpanan, cron, API: hanya baca)',
         ],
         'Monitoring jaringan (NMS)' => [
-            'nms.lihat' => 'Lihat NMS: status router & ISP, peta jaringan, grafik MRTG, riwayat down/up (hanya baca)',
-            'nms.kelola' => 'Kelola NMS: tambah / ubah perangkat, link peta, posisi peta, periksa sekarang',
+            // dua sisi: router (jaringan inti) dan pelanggan PPPoE (OLT/PON/ODC/ODP)
+            'nms.lihat' => 'Router — lihat: ringkasan, status router & ISP, peta jaringan, grafik MRTG, riwayat down/up, mitra dedicated (hanya baca)',
+            'nms.kelola' => 'Router — kelola: perangkat, ISP, link & posisi peta jaringan, notifikasi, kredensial, periksa sekarang',
+            'nms.pelanggan.lihat' => 'Pelanggan PPPoE — lihat: daftar & detail PPPoE (bandwidth, kuota, ping), peta pelanggan OLT/PON/ODC/ODP (hanya baca)',
+            'nms.pelanggan.kelola' => 'Pelanggan PPPoE — kelola: titik OLT / PON / ODC / ODP, pasang pelanggan ke ODP, posisi peta pelanggan',
         ],
         'Absensi' => [
             'absen.kelola' => 'Kelola absensi: area kerja, pengaturan & saklar absensi',

@@ -21,7 +21,7 @@ class PetaPelangganController extends Controller
             return response()->view('nms.titik_nonaktif');
         }
 
-        return view('nms.peta_pelanggan', ['bolehKelola' => punyaIzin('nms.kelola')]);
+        return view('nms.peta_pelanggan', ['bolehKelola' => punyaIzin('nms.pelanggan.kelola')]);
     }
 
     public function data()

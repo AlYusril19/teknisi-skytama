@@ -11,6 +11,10 @@
   .jenis-olt { color: #c084fc; } .jenis-pon { color: #60a5fa; } .jenis-odc { color: #2dd4bf; } .jenis-odp { color: #facc15; }
   .bilah-aksi { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--garis); padding: 10px 0 2px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .daftar-pel { max-height: 520px; overflow: auto; }
+  .terpilih { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 0 0; font-size: 12.5px; }
+  .terpilih .chip { display: inline-flex; align-items: center; gap: 4px; background: #0c2238; border: 1px solid #1e4a72; border-radius: 12px; padding: 2px 4px 2px 10px; margin: 2px 4px 2px 0; }
+  .terpilih .chip button { background: none; border: 0; color: var(--redup); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
+  .terpilih .chip button:hover { color: #fca5a5; }
 </style>
 @endpush
 @section('isi')
@@ -88,7 +92,7 @@
       <tbody>
       @forelse ($daftar as $p)
         <tr>
-          <td><input type="checkbox" name="username[]" value="{{ $p['username'] }}" class="centang"></td>
+          <td><input type="checkbox" value="{{ $p['username'] }}" data-label="{{ $p['nama'] ?: $p['username'] }}" class="centang"></td>
           <td>{{ $p['nama'] ?: '—' }} <span class="redup mono" style="font-size:12px">{{ $p['kode'] }}</span>
             @if (in_array($p['state'] ?? null, \App\Nms\Models\TitikPelanggan::STATE_ABAIKAN, true))<span class="lencana" style="--w: var(--unk)" title="Isolir / nonaktif / belum pernah online di Billing: tidak dihitung">tidak dipantau</span>@endif</td>
           <td class="mono">{{ $p['username'] }}</td>
@@ -101,6 +105,12 @@
       @endforelse
       </tbody>
     </table>
+    </div>
+    {{-- pilihan disimpan di sini (di luar daftar), jadi tetap ada walau daftar diganti saat mencari nama lain --}}
+    <div id="isian-terpilih"></div>
+    <div class="terpilih" id="kotak-terpilih" hidden>
+      <span class="redup">Terpilih:</span> <span id="chip-terpilih"></span>
+      <button type="button" class="tombol kecil" id="kosongkan-pilihan">Kosongkan</button>
     </div>
     <div class="bilah-aksi">
       <span class="redup" id="jumlah-centang">0 dicentang</span>
@@ -120,13 +130,32 @@
     document.querySelectorAll('.khusus-odp').forEach(e => e.style.display = jenis.value === 'odp' ? '' : 'none');
   };
   jenis.addEventListener('change', atur); atur();
-  // delegasi: daftar pelanggan diganti otomatis saat filter berubah (layout NMS, data-hasil)
-  const hitung = () => { document.getElementById('jumlah-centang').textContent = document.querySelectorAll('.centang:checked').length + ' dicentang'; };
+  // Pilihan pelanggan disimpan di Map (bukan di checkbox), karena daftar diganti otomatis saat filter/cari berubah
+  // (layout NMS, data-hasil). Yang dikirim = input tersembunyi di #isian-terpilih, di luar daftar.
+  const pilih = new Map();
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const segarkan = () => {
+    document.querySelectorAll('.centang').forEach(c => { c.checked = pilih.has(c.value); });
+    const semua = document.getElementById('centang-semua'), kotak = [...document.querySelectorAll('.centang')];
+    if (semua) semua.checked = kotak.length > 0 && kotak.every(c => c.checked);
+    document.getElementById('isian-terpilih').innerHTML = [...pilih.keys()].map(u => `<input type="hidden" name="username[]" value="${esc(u)}">`).join('');
+    document.getElementById('chip-terpilih').innerHTML = [...pilih].map(([u, l]) =>
+      `<span class="chip">${esc(l)} <button type="button" data-hapus="${esc(u)}" title="Batal pilih">×</button></span>`).join('');
+    document.getElementById('kotak-terpilih').hidden = pilih.size === 0;
+    document.getElementById('jumlah-centang').textContent = pilih.size + ' dicentang';
+  };
   document.addEventListener('change', e => {
-    if (e.target.id === 'centang-semua') document.querySelectorAll('.centang').forEach(c => c.checked = e.target.checked);
-    if (e.target.id === 'centang-semua' || e.target.classList.contains('centang')) hitung();
+    if (e.target.id === 'centang-semua') document.querySelectorAll('.centang').forEach(c => e.target.checked ? pilih.set(c.value, c.dataset.label) : pilih.delete(c.value));
+    else if (e.target.classList.contains('centang')) e.target.checked ? pilih.set(e.target.value, e.target.dataset.label) : pilih.delete(e.target.value);
+    else return;
+    segarkan();
   });
-  document.addEventListener('nms:segar', hitung);
+  document.addEventListener('click', e => {
+    if (e.target.dataset.hapus) { pilih.delete(e.target.dataset.hapus); segarkan(); }
+    if (e.target.id === 'kosongkan-pilihan') { pilih.clear(); segarkan(); }
+  });
+  document.addEventListener('nms:segar', segarkan);
+  segarkan();
 })();
 </script>
 @endpush

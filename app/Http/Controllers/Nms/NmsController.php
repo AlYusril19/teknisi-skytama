@@ -28,7 +28,13 @@ class NmsController extends Controller
             return $r;
         }
 
-        return view('nms.index', $dasbor->data());
+        $data = $dasbor->data();
+        if (! punyaIzin('nms.pelanggan.lihat', 'nms.pelanggan.kelola')) { // sisi pelanggan PPPoE: izin terpisah
+            $data['pppoe'] = null;
+            $data['odp'] = null;
+        }
+
+        return view('nms.index', $data);
     }
 
     public function peta()

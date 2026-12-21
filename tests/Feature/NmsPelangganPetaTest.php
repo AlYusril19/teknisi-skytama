@@ -102,15 +102,41 @@ class NmsPelangganPetaTest extends TestCase
 
     public function test_izin_saklar_dan_menu(): void
     {
+        // dua sisi: router (nms.lihat / nms.kelola) dan pelanggan PPPoE (nms.pelanggan.lihat / nms.pelanggan.kelola)
         Peran::create(['kode' => 'noc', 'nama' => 'NOC', 'portal' => 'admin', 'izin' => ['nms.lihat']]);
+        Peran::create(['kode' => 'cs', 'nama' => 'CS', 'portal' => 'admin', 'izin' => ['nms.pelanggan.lihat']]);
+        Peran::create(['kode' => 'odp', 'nama' => 'Admin ODP', 'portal' => 'admin', 'izin' => ['nms.pelanggan.kelola']]);
+        Peran::create(['kode' => 'jar', 'nama' => 'Admin router', 'portal' => 'admin', 'izin' => ['nms.kelola']]);
         $this->masuk(1, 'superadmin')->get(route('nms.peta-pelanggan'))->assertOk()->assertSee('Peta pelanggan')->assertSee('Kelola ODP');
         $this->masuk(1, 'superadmin')->get(route('nms.titik'))->assertOk()->assertSee('Kelola ODP &amp; pelanggan', false);
-        $this->masuk(2, 'noc')->get(route('nms.peta-pelanggan'))->assertOk()->assertDontSee(route('nms.titik'));
-        $this->masuk(2, 'noc')->getJson(route('nms.peta-pelanggan.data'))->assertOk()->assertJsonPath('titik', []);
-        $this->masuk(2, 'noc')->get(route('nms.titik'))->assertRedirect();
-        $this->assertContains($this->masuk(2, 'noc')->post(route('nms.titik.simpan'), ['jenis' => 'olt', 'nama' => 'X'])->status(), [302, 403]);
-        $this->assertSame(0, Titik::count());
-        $this->masuk(3, 'operator')->get(route('nms.peta-pelanggan'))->assertRedirect();
+
+        // sisi router saja: tidak bisa membuka PPPoE / peta pelanggan / kelola ODP; ringkasan tanpa menu pelanggan
+        $this->masuk(2, 'noc')->get(route('nms.index'))->assertOk()->assertDontSee(route('nms.peta-pelanggan'))->assertDontSee(route('nms.titik'));
+        foreach (['nms.peta-pelanggan', 'nms.peta-pelanggan.data', 'nms.pppoe', 'nms.titik'] as $r) {
+            $this->masuk(2, 'noc')->get(route($r))->assertRedirect();
+        }
+        $this->masuk(5, 'jar')->get(route('nms.kelola'))->assertOk();
+        $this->masuk(5, 'jar')->get(route('nms.titik'))->assertRedirect();
+        $this->assertContains($this->masuk(5, 'jar')->post(route('nms.titik.simpan'), ['jenis' => 'olt', 'nama' => 'X'])->status(), [302, 403]);
+
+        // sisi pelanggan lihat: PPPoE & peta pelanggan (tanpa tombol kelola), tidak bisa sisi router / kelola ODP
+        $this->masuk(3, 'cs')->get(route('nms.peta-pelanggan'))->assertOk()->assertDontSee(route('nms.titik'));
+        $this->masuk(3, 'cs')->getJson(route('nms.peta-pelanggan.data'))->assertOk()->assertJsonPath('titik', []);
+        $this->masuk(3, 'cs')->get(route('nms.pppoe'))->assertOk()->assertDontSee('href="' . route('nms.peta') . '"', false)->assertDontSee('href="' . route('nms.kelola') . '"', false);
+        foreach (['nms.index', 'nms.peta', 'nms.riwayat', 'nms.kelola', 'nms.titik'] as $r) {
+            $this->masuk(3, 'cs')->get(route($r))->assertRedirect();
+        }
+        $this->masuk(3, 'cs')->get(route('status-server.index'))->assertRedirect();
+
+        // sisi pelanggan kelola: Kelola ODP + lihat pelanggan, tidak bisa kelola router
+        $this->masuk(4, 'odp')->get(route('nms.titik'))->assertOk();
+        $this->masuk(4, 'odp')->get(route('nms.peta-pelanggan'))->assertOk()->assertSee(route('nms.titik'));
+        $this->masuk(4, 'odp')->post(route('nms.titik.simpan'), ['jenis' => 'olt', 'nama' => 'OLT-1'])->assertSessionHas('success');
+        $this->masuk(4, 'odp')->get(route('nms.kelola'))->assertRedirect();
+        $this->assertContains($this->masuk(4, 'odp')->post(route('nms.perangkat.simpan'), ['nama' => 'X', 'jenis' => 'acuan', 'ip' => '1.1.1.1'])->status(), [302, 403]);
+        $this->assertSame(1, Titik::count());
+        $this->masuk(6, 'operator')->get(route('nms.peta-pelanggan'))->assertRedirect();
+        Titik::query()->delete();
 
         // saklar mati (bawaan) atau PPPoE mati = belum aktif, menu tersembunyi, analisis tidak jalan
         config(['nms.titik.aktif' => false]);
@@ -120,6 +146,19 @@ class NmsPelangganPetaTest extends TestCase
         $this->assertSame([], $this->putaran('2026-12-21 10:00'));
         config(['nms.titik.aktif' => true, 'nms.pppoe.aktif' => false]);
         $this->masuk(1, 'superadmin')->get(route('nms.titik'))->assertOk()->assertSee('Belum aktif');
+    }
+
+    public function test_migrasi_izin_role_lama_tetap_punya_akses_pelanggan(): void
+    {
+        $noc = Peran::create(['kode' => 'noc', 'nama' => 'NOC', 'portal' => 'admin', 'izin' => ['nms.lihat', 'tiket']]);
+        $jar = Peran::create(['kode' => 'jar', 'nama' => 'Jaringan', 'portal' => 'admin', 'izin' => ['nms.kelola']]);
+        $lain = Peran::create(['kode' => 'cs', 'nama' => 'CS', 'portal' => 'admin', 'izin' => ['tiket']]);
+        (require database_path('migrations/2027_01_12_100010_pisah_izin_nms_pelanggan.php'))->up();
+        $this->assertSame(['nms.lihat', 'tiket', 'nms.pelanggan.lihat'], $noc->fresh()->izin);
+        $this->assertSame(['nms.kelola', 'nms.pelanggan.lihat', 'nms.pelanggan.kelola'], $jar->fresh()->izin);
+        $this->assertSame(['tiket'], $lain->fresh()->izin);
+        (require database_path('migrations/2027_01_12_100010_pisah_izin_nms_pelanggan.php'))->up(); // aman dijalankan ulang
+        $this->assertSame(['nms.kelola', 'nms.pelanggan.lihat', 'nms.pelanggan.kelola'], $jar->fresh()->izin);
     }
 
     public function test_kelola_titik_validasi_pasang_lepas_dan_hapus(): void

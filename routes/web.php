@@ -356,7 +356,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
             Route::get('/riwayat', 'riwayat')->name('riwayat');
         });
         // Tahap 2/3: pelanggan PPPoE (saklar NMS_PPPOE_AKTIF / NMS_PING_PELANGGAN)
-        Route::middleware('izin:nms.lihat,nms.kelola')->controller(\App\Http\Controllers\Nms\PppoeController::class)->group(function () {
+        Route::middleware('izin:nms.pelanggan.lihat,nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\PppoeController::class)->group(function () {
             Route::get('/pppoe', 'index')->name('pppoe');
             Route::get('/pppoe/{pppoe}', 'detail')->name('pppoe.detail')->whereNumber('pppoe');
             Route::get('/pppoe/{pppoe}/grafik', 'grafik')->name('pppoe.grafik')->whereNumber('pppoe');
@@ -370,11 +370,11 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
             Route::get('/mitra/{mitra}/live', 'live')->name('mitra.live')->whereNumber('mitra');
         });
         // peta pelanggan PPPoE per OLT/PON/ODC/ODP (saklar NMS_PETA_PELANGGAN, docs/RANCANGAN-NMS-PETA-PELANGGAN.md)
-        Route::middleware('izin:nms.lihat,nms.kelola')->controller(\App\Http\Controllers\Nms\PetaPelangganController::class)->group(function () {
+        Route::middleware('izin:nms.pelanggan.lihat,nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\PetaPelangganController::class)->group(function () {
             Route::get('/peta-pelanggan', 'peta')->name('peta-pelanggan');
             Route::get('/peta-pelanggan/data', 'data')->name('peta-pelanggan.data');
         });
-        Route::middleware('izin:nms.kelola')->controller(\App\Http\Controllers\Nms\TitikController::class)->group(function () {
+        Route::middleware('izin:nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\TitikController::class)->group(function () {
             Route::get('/titik', 'index')->name('titik');
             Route::post('/titik', 'simpan')->name('titik.simpan');
             Route::put('/titik/{titik}', 'ubah')->name('titik.ubah')->whereNumber('titik');
