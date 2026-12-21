@@ -133,7 +133,7 @@
                                 @endif
                                 <textarea name="alasan" class="form-control form-control-sm mb-2" rows="2" minlength="10" maxlength="1000" required placeholder="Alasan jelas, mis. tidak ada sinyal di lokasi, status diperbarui setelah dapat sinyal"></textarea>
                                 <label class="form-label small mb-1">Foto bukti {{ $c->jenis === 'garansi' ? '(wajib)' : '(opsional)' }}</label>
-                                <input type="file" name="bukti" class="form-control form-control-sm mb-2" accept="image/*" capture="environment" @required($c->jenis === 'garansi')>
+                                <input type="file" name="bukti" class="form-control form-control-sm mb-2 foto-tunggal" accept="image/*" capture="environment" @required($c->jenis === 'garansi')>
                                 <button class="btn btn-sm btn-outline-primary w-100">Kirim pengajuan</button>
                             </form>
                         </details>
@@ -159,7 +159,7 @@
                         </select>
                         <textarea class="form-control form-control-sm mb-2" name="garansi_alasan" rows="2" maxlength="1000" placeholder="Alasan jelas (wajib bila bukan kelalaian), mis. kabel putus tertimpa dahan saat hujan angin">{{ old('garansi_alasan') }}</textarea>
                         <label class="form-label small mb-1">Foto bukti (wajib bila bukan kelalaian)</label>
-                        <input type="file" class="form-control form-control-sm" name="garansi_bukti" accept="image/*" capture="environment">
+                        <input type="file" class="form-control form-control-sm foto-tunggal" name="garansi_bukti" accept="image/*" capture="environment">
                     </div>
                 @endif                <label class="form-label" for="catatan">Catatan <span class="text-muted small">(wajib untuk Tunda & Selesai)</span></label>
                 <textarea class="form-control mb-2" id="catatan" name="catatan" rows="3" maxlength="2000" placeholder="mis. Kabel disambung ulang, 12 pelanggan normal kembali">{{ old('catatan') }}</textarea>
@@ -229,7 +229,7 @@
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small mb-1">Foto bukti (wajib)</label>
-                        <input type="file" class="form-control form-control-sm" name="foto" accept="image/*" capture="environment" required>
+                        <input type="file" class="form-control form-control-sm foto-tunggal" name="foto" accept="image/*" capture="environment" required>
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small mb-1">Alasan</label>
@@ -293,6 +293,21 @@
 <script src="{{ asset('js/kompres-foto.js') }}?v={{ filemtime(public_path('js/kompres-foto.js')) }}"></script>
 <script>
 window.KompresFoto && KompresFoto.pasang(document.getElementById('fotoAksi'), document.getElementById('fotoAksiPratinjau'), {{ \App\Models\WorkOrderLog::FOTO_MAKS }});
+// foto bukti satu file (jadwal ulang, garansi, pengecualian): dikompres di HP; pilih ulang = mengganti foto
+document.querySelectorAll('input.foto-tunggal').forEach((input) => input.addEventListener('change', async () => {
+    const f = input.files && input.files[0];
+    if (!window.KompresFoto || !f || f.__kompres) return;
+    try {
+        const b = await KompresFoto.blob(f);
+        if (b === f) return;
+        const nama = (f.name || 'foto').replace(/\.[^.]+$/, '') + (b.type === 'image/webp' ? '.webp' : '.jpg');
+        const hasil = new File([b], nama, { type: b.type });
+        hasil.__kompres = true;
+        const dt = new DataTransfer();
+        dt.items.add(hasil);
+        input.files = dt.files;
+    } catch (e) { /* gagal kompres / browser lama: kirim file asli, server tetap mengompres */ }
+}));
 </script>
 <script>
 (function () {

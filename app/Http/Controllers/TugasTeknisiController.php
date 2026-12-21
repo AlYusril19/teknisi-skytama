@@ -125,7 +125,7 @@ class TugasTeknisiController extends Controller
         $data = $request->validate([
             'alasan' => 'required|string|max:500',
             'jadwal_baru' => 'required|date|after:now',
-            'foto' => 'required|image|mimes:jpeg,png,jpg|max:5120',
+            'foto' => 'required|image|mimes:jpeg,png,jpg,webp|max:5120', // webp: hasil kompres di browser
         ], [
             'foto.required' => 'Foto bukti wajib (mis. foto depan rumah pelanggan).',
             'jadwal_baru.after' => 'Jadwal baru harus di masa depan.',
@@ -135,7 +135,7 @@ class TugasTeknisiController extends Controller
         if (\App\Models\WorkOrderJadwalUlang::where('work_order_id', $workOrder->id)->count() >= $maks) {
             return back()->withInput()->with('error', 'Batas jadwal ulang oleh teknisi (' . $maks . ' kali) sudah tercapai. Hubungi admin untuk mengubah jadwal.');
         }
-        $path = $request->file('foto')->store('jadwal_ulang', 'public');
+        $path = $this->simpanFotoKompres($request->file('foto'), 'jadwal_ulang');
         try {
             AlurWorkOrder::jadwalUlang($workOrder, $data['alasan'], $path, Carbon::parse($data['jadwal_baru']));
         } catch (InvalidArgumentException $e) {
@@ -150,6 +150,25 @@ class TugasTeknisiController extends Controller
 
         return redirect()->route('tugas.show', $workOrder->id)->with('success', 'Dijadwalkan ulang ke ' . Carbon::parse($data['jadwal_baru'])->format('d-m-Y H:i')
             . '. Admin sudah dikabari. Tekan "Mulai kerjakan" saat kembali ke lokasi.');
+    }
+
+    /**
+     * Simpan foto bukti (jadwal ulang, garansi, pengecualian) setelah dikompres server seperti foto aksi:
+     * maks 1280 px WebP, EXIF dibuang. Gagal kompres = disimpan asli seperti dulu agar aksi tidak gagal.
+     */
+    private function simpanFotoKompres(\Illuminate\Http\UploadedFile $file, string $folder): string
+    {
+        try {
+            $hasil = \App\Services\KompresFoto::kompres($file);
+            $path = $folder . '/' . \Illuminate\Support\Str::random(40) . '.' . $hasil['ext'];
+            Storage::disk('public')->put($path, $hasil['biner']);
+
+            return $path;
+        } catch (\Throwable $e) {
+            Log::info('Kompres foto ' . $folder . ' gagal, disimpan asli: ' . $e->getMessage());
+
+            return $file->store($folder, 'public');
+        }
     }
 
     /** Simpan foto (sudah dikompres server, maks 1280 px WebP) ke log aksi teknisi terakhir di WO ini. */
@@ -192,7 +211,7 @@ class TugasTeknisiController extends Controller
             'penyebab' => ['nullable', Rule::in(array_keys(\App\Models\WorkOrderCatatan::PENYEBAB))],
             'bukti' => 'nullable|image|max:8192',
         ], [], ['bukti' => 'foto bukti']);
-        $path = $request->hasFile('bukti') ? $request->file('bukti')->store('bukti_kpi', 'public') : null;
+        $path = $request->hasFile('bukti') ? $this->simpanFotoKompres($request->file('bukti'), 'bukti_kpi') : null;
         try {
             \App\Services\DisiplinWorkOrder::ajukan($catatan, $data['alasan'], $path, $data['penyebab'] ?? null);
         } catch (InvalidArgumentException $e) {
@@ -236,7 +255,7 @@ class TugasTeknisiController extends Controller
                 return back()->withInput()->with('error', 'Penyebab selain kelalaian wajib alasan jelas (min. 10 huruf) dan foto bukti.');
             }
             if ($request->hasFile('garansi_bukti')) {
-                $buktiPath = $request->file('garansi_bukti')->store('bukti_kpi', 'public');
+                $buktiPath = $this->simpanFotoKompres($request->file('garansi_bukti'), 'bukti_kpi');
             }
         }
 
