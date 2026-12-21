@@ -265,9 +265,14 @@ class KehadiranLaporan
                 );
                 // kendaraan per orang (laporan mitra baru): penggabung membawa kendaraan sendiri, rekannya bersama
                 if ($laporan->kendaraan_per_orang && KendaraanLaporan::tersedia()) {
+                    $kid = $uid === $olehId && $kendaraanId ? (int) $kendaraanId : null;
+                    // kendaraan yang sudah dibawa orang lain di laporan ini = Bersama (tidak dihitung 2x)
+                    if ($kid && LaporanKendaraan::where('laporan_id', $laporan->id)->where('user_id', '!=', $uid)->where('kendaraan_id', $kid)->exists()) {
+                        $kid = null;
+                    }
                     LaporanKendaraan::updateOrCreate(
                         ['laporan_id' => $laporan->id, 'user_id' => $uid],
-                        ['peran' => $a['helper'] ? 'helper' : 'teknisi', 'kendaraan_id' => $uid === $olehId && $kendaraanId ? (int) $kendaraanId : null]
+                        ['peran' => $a['helper'] ? 'helper' : 'teknisi', 'kendaraan_id' => $kid]
                     );
                 }
             }

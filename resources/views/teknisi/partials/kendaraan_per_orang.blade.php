@@ -132,6 +132,31 @@ document.addEventListener('DOMContentLoaded', function () {
             sinkronReimburse(sel);
         });
         barisRekan.style.display = rekan.length ? '' : 'none';
+        rapikanGanda();
+    }
+
+    // ---------- satu kendaraan dipakai berdua (boncengan) = rekan otomatis "Bersama" ----------
+    function rapikanGanda() {
+        const dipakai = new Map(); // kendaraan_id -> nama pembawa (pelapor dulu, lalu urutan rekan)
+        const semua = [selectPelapor, ...daftarRekan.querySelectorAll('select')];
+        semua.forEach((sel) => {
+            const wadahSel = sel.parentElement;
+            let catatan = wadahSel.querySelector('.catatan-bersama');
+            if (catatan) catatan.remove();
+            if (!sel.value) return;
+            if (dipakai.has(sel.value)) {
+                const nama = dipakai.get(sel.value);
+                sel.value = '';
+                sinkronReimburse(sel);
+                catatan = document.createElement('div');
+                catatan.className = 'form-text text-info catatan-bersama';
+                catatan.textContent = 'Kendaraan ini sudah dibawa ' + nama + ', dicatat Bersama.';
+                sel.insertAdjacentElement('afterend', catatan);
+                return;
+            }
+            const baris = sel.closest('[data-rekan]');
+            dipakai.set(sel.value, baris ? (baris.querySelector('.fw-semibold')?.firstChild?.textContent || 'rekan').trim() : 'Anda');
+        });
     }
 
     // ---------- kompres foto nota di browser (hemat kuota & storage) ----------
@@ -162,7 +187,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     document.addEventListener('change', async function (e) {
-        if (e.target.matches('.pilih-kendaraan, #kendaraan-rekan select')) sinkronReimburse(e.target);
+        if (e.target.matches('.pilih-kendaraan, #kendaraan-rekan select')) {
+            rapikanGanda();
+            sinkronReimburse(e.target);
+        }
         if (e.target.matches('.nota-input') && e.target.files.length) {
             const input = e.target;
             const hasil = await kompres(input.files[0]);

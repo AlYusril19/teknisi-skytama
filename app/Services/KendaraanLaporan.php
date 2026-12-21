@@ -96,6 +96,9 @@ class KendaraanLaporan
             $peserta[(string) $id] ??= ['peran' => 'helper', 'kendaraan_id' => ($rekan[$id] ?? '') ?: null];
         }
 
+        // satu kendaraan di satu laporan hanya berangkat sekali: pemakai berikutnya otomatis "Bersama"
+        $peserta = self::rapikanBersama($peserta, $pesan);
+
         LaporanKendaraan::where('laporan_id', $laporan->id)->whereNotIn('user_id', array_map('strval', array_keys($peserta)))->delete();
         foreach ($peserta as $userId => $p) {
             LaporanKendaraan::updateOrCreate(
@@ -150,6 +153,35 @@ class KendaraanLaporan
         }
 
         return $pesan;
+    }
+
+    /**
+     * Kendaraan yang sama dipilih lebih dari satu orang di laporan yang sama (mis. satu motor berboncengan):
+     * orang pertama (urutan pelapor → teknisi → helper) yang membawa, sisanya dijadikan "Bersama" (kendaraan_id null).
+     *
+     * @param array<string, array{peran: string, kendaraan_id: mixed}> $peserta
+     */
+    public static function rapikanBersama(array $peserta, array &$pesan = []): array
+    {
+        $urut = ['pelapor' => 0, 'teknisi' => 1, 'helper' => 2];
+        $kunci = array_keys($peserta);
+        $posisi = array_flip($kunci);
+        usort($kunci, fn ($a, $b) => [$urut[$peserta[$a]['peran']] ?? 3, $posisi[$a]] <=> [$urut[$peserta[$b]['peran']] ?? 3, $posisi[$b]]);
+        $pembawa = [];
+        foreach ($kunci as $uid) {
+            $kid = $peserta[$uid]['kendaraan_id'] ?? null;
+            if (! $kid) {
+                continue;
+            }
+            if (isset($pembawa[(int) $kid])) {
+                $peserta[$uid]['kendaraan_id'] = null;
+                $pesan[] = self::namaUser($uid) . ' memilih kendaraan yang sama dengan ' . self::namaUser($pembawa[(int) $kid]) . ', dicatat Bersama.';
+                continue;
+            }
+            $pembawa[(int) $kid] = $uid;
+        }
+
+        return $peserta;
     }
 
     private static function hapusReimburse(Reimburse $r): void
@@ -329,7 +361,23 @@ class KendaraanLaporan
         // ---------- kendaraan yang berangkat ----------
         $kendaraanPelapor = $orang->firstWhere('peran', 'pelapor')['kendaraan'] ?? null;
         if ($perOrang) {
-            $berangkat = $orang->filter(fn ($o) => $o['kendaraan'] !== null)->values();
+            // kendaraan yang sama hanya dihitung sekali (data lama / koreksi admin bisa memilih kendaraan yang sama)
+            $pembawa = [];
+            $berangkat = $orang->filter(function ($o) use (&$pembawa, &$hasil) {
+                if ($o['kendaraan'] === null) {
+                    return false;
+                }
+                if (isset($pembawa[$o['kendaraan']->id])) {
+                    $hasil['bersama'][] = $o['nama'];
+                    $hasil['peringatan'][] = $o['nama'] . ' memakai kendaraan yang sama dengan ' . $pembawa[$o['kendaraan']->id] . '; dihitung Bersama (kendaraan 1x).';
+
+                    return false;
+                }
+                $pembawa[$o['kendaraan']->id] = $o['nama'];
+
+                return true;
+            })->values();
+            $pembawaId = $berangkat->pluck('user_id')->map(fn ($u) => (string) $u)->all();
             if ($berangkat->isEmpty()) {
                 $hasil['peringatan'][] = 'Tidak ada yang memakai kendaraan sendiri; dihitung 1 motor dengan tarif default.';
                 $berangkat = collect([['nama' => $orang->first()['nama'] ?? '-', 'peran' => 'pelapor', 'kendaraan' => null, 'dikoreksi' => false]]);
@@ -374,7 +422,7 @@ class KendaraanLaporan
                 'user_id' => $o['user_id'],
                 'nama' => $o['nama'],
                 'peran' => $o['peran'],
-                'naik' => $o['kendaraan'] ? $i['label'] : 'bersama · ' . $i['label'],
+                'naik' => $o['kendaraan'] && (! $perOrang || in_array((string) $o['user_id'], $pembawaId ?? [], true)) ? $i['label'] : 'bersama · ' . $i['label'],
                 'menit_per_km' => $i['menit_per_km'],
                 'menit' => round($menit),
                 'tarif_jam' => round($tarifJam),

@@ -69,6 +69,7 @@
                             <option value="{{ $k->id }}" {{ (string) old('kendaraan_id') === (string) $k->id ? 'selected' : '' }}>{{ $k->nama }} ({{ $k->jenis }})</option>
                         @endforeach
                     </select>
+                    <div class="form-text">Kendaraan yang sudah dibawa orang lain di laporan ini otomatis dicatat Bersama (tidak dihitung dua kali).</div>
                 </div>
             @endif
 
