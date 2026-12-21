@@ -276,7 +276,7 @@
             @endif
             @if (config('nms.aktif') && punyaIzin('nms.lihat', 'nms.kelola', 'nms.pelanggan.lihat', 'nms.pelanggan.kelola'))
             <li class="menu-item {{ \Route::is('nms.*') ? 'active' : '' }}">
-              <a href="{{ route('nms.index') }}" class="menu-link">
+              <a href="{{ punyaIzin('nms.lihat', 'nms.kelola') ? route('nms.index') : route('nms.pppoe') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-radar"></i>
                 <div>Monitoring Jaringan (NMS)</div>
               </a>
