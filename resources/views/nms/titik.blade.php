@@ -1,0 +1,132 @@
+@extends('nms.layout')
+@section('judul', 'Kelola ODP & pelanggan')
+@php
+  $warna = ['up' => 'var(--up)', 'sebagian' => 'var(--warn)', 'down' => 'var(--down)', 'terdampak' => 'var(--dampak)', 'kosong' => 'var(--unk)', 'unknown' => 'var(--unk)'];
+  $t0 = $ubah;
+@endphp
+@push('gaya')
+<style>
+  .pohon td.nama { white-space: nowrap; }
+  .pohon .cabang { color: #3b4a63; font-family: var(--mono); }
+  .jenis-olt { color: #c084fc; } .jenis-pon { color: #60a5fa; } .jenis-odc { color: #2dd4bf; } .jenis-odp { color: #facc15; }
+  .bilah-aksi { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--garis); padding: 10px 0 2px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .daftar-pel { max-height: 520px; overflow: auto; }
+</style>
+@endpush
+@section('isi')
+<div class="atas">
+  <div><h1>Kelola ODP & pelanggan</h1><div class="sub">Titik OLT → PON → ODC → ODP (ODP boleh diambil dari ODP lain / estafet), lalu centang pelanggan PPPoE untuk dipasang ke ODP.</div></div>
+  <a class="tombol" href="{{ route('nms.peta-pelanggan') }}"><i class="bx bx-sitemap"></i> Buka peta pelanggan</a>
+</div>
+
+<div class="panel">
+  <h2>{{ $t0 ? 'Ubah ' . $t0->namaLengkap() : 'Tambah titik' }}</h2>
+  <form method="POST" action="{{ $t0 ? route('nms.titik.ubah', $t0) : route('nms.titik.simpan') }}">
+    @csrf @if ($t0) @method('PUT') @endif
+    <div class="form-grid">
+      <div><label>Jenis</label><select name="jenis" id="jenis-titik" required>@foreach (\App\Nms\Models\Titik::JENIS as $k => $l)<option value="{{ $k }}" @selected(old('jenis', $t0->jenis ?? 'odp') === $k)>{{ $l }}</option>@endforeach</select></div>
+      <div><label>Nama</label><input name="nama" required maxlength="80" value="{{ old('nama', $t0->nama ?? '') }}" placeholder="mis. ODP-KRJ-01"></div>
+      <div><label>Kabel dari (induk)</label><select name="induk_id"><option value="">— tanpa induk —</option>
+        @foreach ($pohon as [$t, $d]) @continue($t0 && $t->id === $t0->id)
+          <option value="{{ $t->id }}" @selected((int) old('induk_id', $t0->induk_id ?? 0) === $t->id)>{{ str_repeat('· ', $d) }}{{ $t->namaLengkap() }}</option>
+        @endforeach</select></div>
+      <div class="khusus-olt"><label>IP manajemen OLT (di-ping)</label><input name="ip" value="{{ old('ip', $t0->ip ?? '') }}" placeholder="opsional"></div>
+      <div class="khusus-odp"><label>Kapasitas port</label><input name="kapasitas" type="number" min="1" max="256" value="{{ old('kapasitas', $t0->kapasitas ?? '') }}" placeholder="mis. 8 / 16"></div>
+      <div><label>Latitude</label><input name="lat" value="{{ old('lat', $t0->lat ?? '') }}" placeholder="-7.12345"></div>
+      <div><label>Longitude</label><input name="lng" value="{{ old('lng', $t0->lng ?? '') }}" placeholder="112.12345"></div>
+      <div><label>Alamat / patokan</label><input name="alamat" maxlength="160" value="{{ old('alamat', $t0->alamat ?? '') }}"></div>
+      <div><label>Keterangan</label><input name="keterangan" maxlength="255" value="{{ old('keterangan', $t0->keterangan ?? '') }}"></div>
+      <div><label><input type="hidden" name="aktif" value="0"><input type="checkbox" name="aktif" value="1" @checked(old('aktif', $t0->aktif ?? true))> Aktif dipantau</label></div>
+      <div style="display:flex;gap:6px"><button class="tombol utama"><i class="bx bx-save"></i> Simpan</button>@if ($t0)<a class="tombol" href="{{ route('nms.titik') }}">Batal</a>@endif</div>
+    </div>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Titik jaringan ({{ $titik->count() }})</h2>
+  @if ($titik->isEmpty())
+    <p class="redup">Belum ada titik. Mulai dari OLT, lalu PON, ODC, dan ODP.</p>
+  @else
+  <table class="tabel pohon">
+    <thead><tr><th>Nama</th><th>Status</th><th>Pelanggan</th><th>Lokasi</th><th>Keterangan</th><th></th></tr></thead>
+    <tbody>
+    @foreach ($pohon as [$t, $d])
+      <tr @if (! $t->aktif) style="opacity:.5" @endif>
+        <td class="nama">@if ($d)<span class="cabang">{{ str_repeat('│ ', $d - 1) }}└─ </span>@endif<b class="jenis-{{ $t->jenis }}">{{ $t->labelJenis() }}</b> {{ $t->nama }}@if ($t->ip)<span class="redup mono"> · {{ $t->ip }}</span>@endif</td>
+        <td><span class="lencana" style="--w: {{ $warna[$t->status] ?? 'var(--unk)' }}">{{ $t->labelStatus() }}</span>@if ($t->jenis === 'olt' && $t->ip && $t->ping_at)<div class="redup mono" style="font-size:11px">{{ $t->ping_ok ? 'ping ' . round($t->ping_ms, 1) . ' ms' : 'ping gagal' }}</div>@endif</td>
+        <td class="mono">@if ($t->jenis === 'odp'){{ $t->pelanggan_count }}{{ $t->kapasitas ? ' / ' . $t->kapasitas : '' }}@if ($t->kapasitas && $t->pelanggan_count > $t->kapasitas) <span style="color:var(--warn)" title="Melebihi kapasitas">⚠</span>@endif @endif
+          @if ($t->jml_pantau)<div class="redup" style="font-size:11px">{{ $t->jml_pantau - $t->jml_offline }}/{{ $t->jml_pantau }} online</div>@endif</td>
+        <td>@if ($t->linkMaps())<a href="{{ $t->linkMaps() }}" target="_blank" rel="noopener"><i class="bx bx-map"></i> Maps</a>@endif <span class="redup" style="font-size:12px">{{ $t->alamat }}</span></td>
+        <td class="redup" style="font-size:12px">{{ $t->keterangan }}</td>
+        <td style="white-space:nowrap">
+          <a class="tombol kecil" href="{{ route('nms.titik', ['ubah' => $t->id]) }}" title="Ubah"><i class="bx bx-edit"></i></a>
+          <form method="POST" action="{{ route('nms.titik.hapus', $t) }}" style="display:inline" onsubmit="return confirm('Hapus {{ $t->namaLengkap() }}?')">@csrf @method('DELETE')<button class="tombol kecil bahaya" title="Hapus"><i class="bx bx-trash"></i></button></form>
+        </td>
+      </tr>
+    @endforeach
+    </tbody>
+  </table>
+  @endif
+</div>
+
+<div class="panel">
+  <h2>Pasang pelanggan ke ODP</h2>
+  @if ($billingGagal)<div class="pesan warn">Daftar pelanggan dari Billing gagal dibaca ({{ $billingGagal }}). Yang tampil hanya pelanggan yang pernah terlihat di router.</div>@endif
+  <form method="GET" class="form-grid" style="margin-bottom:12px" data-langsung>
+    <div><label>Cari</label><input name="cari" value="{{ $f['cari'] ?? '' }}" placeholder="nama, kode, username, router"></div>
+    <div><label>Tampilkan</label><select name="odp">
+      <option value="belum" @selected($f['odp'] === 'belum')>Belum dipasang ({{ $jumlahBelum }})</option>
+      <option value="semua" @selected($f['odp'] === 'semua')>Semua pelanggan</option>
+      @foreach ($odp as $o)<option value="{{ $o->id }}" @selected($f['odp'] === (string) $o->id)>Di {{ $o->nama }} ({{ $o->pelanggan_count }})</option>@endforeach
+    </select></div>
+  </form>
+  <form method="POST" action="{{ route('nms.titik.pasang') }}" id="form-pasang">
+    @csrf
+    <div class="daftar-pel" data-hasil="daftar-pel">
+    <table class="tabel">
+      <thead><tr><th><input type="checkbox" id="centang-semua" title="Centang semua"></th><th>Pelanggan</th><th>Username</th><th>Router</th><th>Sesi</th><th>ODP sekarang</th></tr></thead>
+      <tbody>
+      @forelse ($daftar as $p)
+        <tr>
+          <td><input type="checkbox" name="username[]" value="{{ $p['username'] }}" class="centang"></td>
+          <td>{{ $p['nama'] ?: '—' }} <span class="redup mono" style="font-size:12px">{{ $p['kode'] }}</span>
+            @if (in_array($p['state'] ?? null, \App\Nms\Models\TitikPelanggan::STATE_ABAIKAN, true))<span class="lencana" style="--w: var(--unk)" title="Isolir / nonaktif / belum pernah online di Billing: tidak dihitung">tidak dipantau</span>@endif</td>
+          <td class="mono">{{ $p['username'] }}</td>
+          <td class="redup">{{ $p['router'] ?? '—' }}</td>
+          <td>@if ($p['online'] === null)<span class="redup">belum terlihat</span>@else<span class="titik {{ $p['online'] ? 's-up' : 's-down' }}"></span>{{ $p['online'] ? 'online' : 'offline' }}@endif</td>
+          <td>{{ $p['tp'] ? optional($titik->firstWhere('id', $p['tp']->titik_id))->nama : '—' }}</td>
+        </tr>
+      @empty
+        <tr><td colspan="6" class="redup">Tidak ada pelanggan untuk filter ini.</td></tr>
+      @endforelse
+      </tbody>
+    </table>
+    </div>
+    <div class="bilah-aksi">
+      <span class="redup" id="jumlah-centang">0 dicentang</span>
+      <select name="titik_id"><option value="">— pilih ODP —</option>@foreach ($odp as $o)<option value="{{ $o->id }}">{{ $o->nama }} ({{ $o->pelanggan_count }}{{ $o->kapasitas ? '/' . $o->kapasitas : '' }})</option>@endforeach</select>
+      <button class="tombol utama"><i class="bx bx-link"></i> Pasang ke ODP</button>
+      <button class="tombol bahaya" formaction="{{ route('nms.titik.lepas') }}" onclick="return confirm('Lepas pelanggan yang dicentang dari ODP-nya?')"><i class="bx bx-unlink"></i> Lepas dari ODP</button>
+    </div>
+  </form>
+</div>
+@endsection
+@push('skrip')
+<script>
+(function () {
+  const jenis = document.getElementById('jenis-titik');
+  const atur = () => {
+    document.querySelectorAll('.khusus-olt').forEach(e => e.style.display = jenis.value === 'olt' ? '' : 'none');
+    document.querySelectorAll('.khusus-odp').forEach(e => e.style.display = jenis.value === 'odp' ? '' : 'none');
+  };
+  jenis.addEventListener('change', atur); atur();
+  // delegasi: daftar pelanggan diganti otomatis saat filter berubah (layout NMS, data-hasil)
+  const hitung = () => { document.getElementById('jumlah-centang').textContent = document.querySelectorAll('.centang:checked').length + ' dicentang'; };
+  document.addEventListener('change', e => {
+    if (e.target.id === 'centang-semua') document.querySelectorAll('.centang').forEach(c => c.checked = e.target.checked);
+    if (e.target.id === 'centang-semua' || e.target.classList.contains('centang')) hitung();
+  });
+  document.addEventListener('nms:segar', hitung);
+})();
+</script>
+@endpush

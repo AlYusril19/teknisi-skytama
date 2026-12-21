@@ -369,6 +369,20 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
             Route::get('/mitra/{mitra}/grafik', 'grafik')->name('mitra.grafik')->whereNumber('mitra');
             Route::get('/mitra/{mitra}/live', 'live')->name('mitra.live')->whereNumber('mitra');
         });
+        // peta pelanggan PPPoE per OLT/PON/ODC/ODP (saklar NMS_PETA_PELANGGAN, docs/RANCANGAN-NMS-PETA-PELANGGAN.md)
+        Route::middleware('izin:nms.lihat,nms.kelola')->controller(\App\Http\Controllers\Nms\PetaPelangganController::class)->group(function () {
+            Route::get('/peta-pelanggan', 'peta')->name('peta-pelanggan');
+            Route::get('/peta-pelanggan/data', 'data')->name('peta-pelanggan.data');
+        });
+        Route::middleware('izin:nms.kelola')->controller(\App\Http\Controllers\Nms\TitikController::class)->group(function () {
+            Route::get('/titik', 'index')->name('titik');
+            Route::post('/titik', 'simpan')->name('titik.simpan');
+            Route::put('/titik/{titik}', 'ubah')->name('titik.ubah')->whereNumber('titik');
+            Route::delete('/titik/{titik}', 'hapus')->name('titik.hapus')->whereNumber('titik');
+            Route::post('/titik/pelanggan', 'pasang')->name('titik.pasang');
+            Route::post('/titik/pelanggan/lepas', 'lepas')->name('titik.lepas');
+            Route::post('/titik/posisi', 'posisi')->name('titik.posisi');
+        });
         Route::put('/mitra/{mitra}/vlan', [\App\Http\Controllers\Nms\MitraController::class, 'ubahVlan'])
             ->middleware('izin:nms.kelola')->name('mitra.vlan')->whereNumber('mitra');
         Route::middleware('izin:nms.kelola')->controller(\App\Http\Controllers\Nms\KelolaNmsController::class)->group(function () {

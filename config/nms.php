@@ -67,6 +67,14 @@ return [
         'live_detik' => 300,                                 // grafik live per pelanggan berhenti otomatis setelah ini
     ],
 
+    // Peta pelanggan PPPoE per OLT → PON → ODC → ODP (docs/RANCANGAN-NMS-PETA-PELANGGAN.md). Butuh NMS_PPPOE_AKTIF.
+    // ODP down = semua pelanggan dipantau offline (min pelanggan) selama sekian putaran berturut-turut (anti-kedip).
+    'titik' => [
+        'aktif' => (bool) env('NMS_PETA_PELANGGAN', false),
+        'min_pelanggan' => (int) env('NMS_ODP_MIN_PELANGGAN', 2),
+        'putaran' => (int) env('NMS_TITIK_PUTARAN', 2),
+    ],
+
     // Tahap 3: ping kualitas per pelanggan (IP PPPoE dari Billing). Hanya indikator kualitas, bukan penentu down.
     'ping_pelanggan' => [
         'aktif' => (bool) env('NMS_PING_PELANGGAN', false),

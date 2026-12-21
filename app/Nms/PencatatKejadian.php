@@ -23,7 +23,7 @@ class PencatatKejadian
     {
         $buka = 0;
         $tutup = 0;
-        $terbuka = Kejadian::terbuka()->get()->keyBy(fn ($k) => self::kunci($k->jenis, $k->perangkat_id, $k->tautan_id, $k->mitra_id ?? null));
+        $terbuka = Kejadian::terbuka()->get()->keyBy(fn ($k) => self::kunci($k->jenis, $k->perangkat_id, $k->tautan_id, $k->mitra_id ?? null, $k->titik_id ?? null));
 
         foreach ($aktif as $kunci => $k) {
             if ($ada = $terbuka->get($kunci)) {
@@ -44,6 +44,7 @@ class PencatatKejadian
                 continue;
             }
             $milikPutaran = match (true) {
+                ! empty($k->titik_id) => false, // kejadian titik peta pelanggan diurus AnalisisTitik::sinkron
                 ! empty($k->mitra_id) => in_array((int) $k->mitra_id, $mitraDiperiksa, true),
                 (bool) $k->tautan_id => in_array($k->tautan_id, $tautanDiperiksa, true),
                 default => $k->perangkat_id === null || in_array($k->perangkat_id, $perangkatDiperiksa, true),
@@ -57,8 +58,8 @@ class PencatatKejadian
         return ['buka' => $buka, 'tutup' => $tutup];
     }
 
-    public static function kunci(string $jenis, ?int $perangkatId, ?int $tautanId, ?int $mitraId = null): string
+    public static function kunci(string $jenis, ?int $perangkatId, ?int $tautanId, ?int $mitraId = null, ?int $titikId = null): string
     {
-        return $jenis . ':' . ($perangkatId ?? '-') . ':' . ($tautanId ?? '-') . ($mitraId ? ':m' . $mitraId : '');
+        return $jenis . ':' . ($perangkatId ?? '-') . ':' . ($tautanId ?? '-') . ($mitraId ? ':m' . $mitraId : '') . ($titikId ? ':t' . $titikId : '');
     }
 }

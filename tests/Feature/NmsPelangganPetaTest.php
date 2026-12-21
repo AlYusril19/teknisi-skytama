@@ -1,0 +1,356 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Pengaturan;
+use App\Models\Peran;
+use App\Nms\AnalisisTitik;
+use App\Nms\Models\Kejadian;
+use App\Nms\Models\Perangkat;
+use App\Nms\Models\Pppoe;
+use App\Nms\Models\Titik;
+use App\Nms\Models\TitikPelanggan;
+use App\Nms\NotifikasiNms;
+use App\Nms\PencatatKejadian;
+use App\Nms\Pengumpul;
+use App\Nms\Probe\PengujiPing;
+use App\Nms\Putaran;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/** Peta pelanggan PPPoE per OLT → PON → ODC → ODP (docs/RANCANGAN-NMS-PETA-PELANGGAN.md). */
+class NmsPelangganPetaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** @var array<string, bool> ip => balas ping */
+    public array $ping = [];
+
+    /** state Billing per username */
+    public array $state = [];
+
+    public array $telegram = [];
+
+    private Perangkat $router;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['nms.aktif' => true, 'nms.pppoe.aktif' => true, 'nms.titik.aktif' => true, 'nms.titik.min_pelanggan' => 2, 'nms.titik.putaran' => 2,
+            'nms.ping_pelanggan.aktif' => false, 'nms.mikrotik.aktif' => false, 'nms.mitra.aktif' => false, 'nms.peta_live.aktif' => false,
+            'nms.billing.key' => 'kunci-nms-ro', 'nms.telegram.bot_token' => null, 'services.billing.url' => 'http://billing.test']);
+        $this->palsukanApi([
+            'network/monitoring/clients' => fn () => Http::response(['data' => collect($this->state)->map(fn ($s, $u) => [
+                'pppoe_username' => $u, 'state' => $s, 'package_name' => '10 Mbps', 'ppp_address' => null, 'customer' => ['code' => 'K-' . $u, 'name' => 'Pak ' . ucfirst($u), 'alias' => null],
+            ])->values()->all(), 'meta' => ['last_page' => 1]]),
+            'api.telegram.org' => function ($req) {
+                $this->telegram[] = $req->data();
+
+                return Http::response(['ok' => true]);
+            },
+        ]);
+        $uji = $this;
+        $this->app->instance(PengujiPing::class, new class($uji) implements PengujiPing {
+            public function __construct(private $uji) {}
+
+            public function ping(array $ip, ?int $jumlah = null, ?int $paralel = null): array
+            {
+                return collect($ip)->map(fn ($a) => ($this->uji->ping[$a] ?? false)
+                    ? ['ok' => true, 'latensi_ms' => 1.5, 'loss_persen' => 0, 'error' => null]
+                    : ['ok' => false, 'latensi_ms' => null, 'loss_persen' => 100, 'error' => 'timeout'])->all();
+            }
+        });
+        $this->router = Perangkat::create(['nama' => 'Dist-A', 'jenis' => 'router_distribusi', 'ip' => '10.0.1.1', 'snmp_aktif' => true, 'status' => 'up']);
+    }
+
+    private function titik(string $jenis, string $nama, ?Titik $induk = null, array $lain = []): Titik
+    {
+        return Titik::create($lain + ['jenis' => $jenis, 'nama' => $nama, 'induk_id' => $induk?->id]);
+    }
+
+    /** Pasang pelanggan ke ODP + sesi PPPoE di router. [username => online] */
+    private function pelanggan(Titik $odp, array $sesi): void
+    {
+        foreach ($sesi as $u => $online) {
+            TitikPelanggan::create(['username' => $u, 'titik_id' => $odp->id]);
+            Pppoe::create(['perangkat_id' => $this->router->id, 'username' => $u, 'online' => $online]);
+            $this->state[$u] ??= $online ? 'online' : 'down';
+        }
+    }
+
+    private function online(array $user, bool $online): void
+    {
+        Pppoe::whereIn('username', $user)->update(['online' => $online]);
+    }
+
+    private function putaran(string $waktu, bool $routerTerbaca = true): array
+    {
+        Cache::flush();
+        $p = new Putaran(Carbon::parse($waktu));
+        $p->dinamis = $routerTerbaca ? [$this->router->id => []] : [];
+
+        return app(AnalisisTitik::class)->jalankan($p);
+    }
+
+    private function st(Titik $t): string
+    {
+        return $t->fresh()->status;
+    }
+
+    public function test_izin_saklar_dan_menu(): void
+    {
+        Peran::create(['kode' => 'noc', 'nama' => 'NOC', 'portal' => 'admin', 'izin' => ['nms.lihat']]);
+        $this->masuk(1, 'superadmin')->get(route('nms.peta-pelanggan'))->assertOk()->assertSee('Peta pelanggan')->assertSee('Kelola ODP');
+        $this->masuk(1, 'superadmin')->get(route('nms.titik'))->assertOk()->assertSee('Kelola ODP &amp; pelanggan', false);
+        $this->masuk(2, 'noc')->get(route('nms.peta-pelanggan'))->assertOk()->assertDontSee(route('nms.titik'));
+        $this->masuk(2, 'noc')->getJson(route('nms.peta-pelanggan.data'))->assertOk()->assertJsonPath('titik', []);
+        $this->masuk(2, 'noc')->get(route('nms.titik'))->assertRedirect();
+        $this->assertContains($this->masuk(2, 'noc')->post(route('nms.titik.simpan'), ['jenis' => 'olt', 'nama' => 'X'])->status(), [302, 403]);
+        $this->assertSame(0, Titik::count());
+        $this->masuk(3, 'operator')->get(route('nms.peta-pelanggan'))->assertRedirect();
+
+        // saklar mati (bawaan) atau PPPoE mati = belum aktif, menu tersembunyi, analisis tidak jalan
+        config(['nms.titik.aktif' => false]);
+        $this->masuk(1, 'superadmin')->get(route('nms.peta-pelanggan'))->assertOk()->assertSee('Belum aktif')->assertSee('NMS_PETA_PELANGGAN');
+        $this->masuk(1, 'superadmin')->getJson(route('nms.peta-pelanggan.data'))->assertNotFound();
+        $this->masuk(1, 'superadmin')->get(route('nms.index'))->assertDontSee('Peta pelanggan');
+        $this->assertSame([], $this->putaran('2026-12-21 10:00'));
+        config(['nms.titik.aktif' => true, 'nms.pppoe.aktif' => false]);
+        $this->masuk(1, 'superadmin')->get(route('nms.titik'))->assertOk()->assertSee('Belum aktif');
+    }
+
+    public function test_kelola_titik_validasi_pasang_lepas_dan_hapus(): void
+    {
+        $admin = $this->masuk(1, 'superadmin');
+        $admin->post(route('nms.titik.simpan'), ['jenis' => 'olt', 'nama' => 'OLT-1', 'ip' => '10.9.9.9', 'lat' => '-7.1', 'lng' => '112.5'])->assertSessionHas('success');
+        $olt = Titik::sole();
+        $this->assertSame('10.9.9.9', $olt->ip);
+        $this->assertSame('https://www.google.com/maps?q=-7.1,112.5', $olt->linkMaps());
+        $admin->post(route('nms.titik.simpan'), ['jenis' => 'pon', 'nama' => '1/1', 'induk_id' => $olt->id, 'ip' => '10.1.1.1'])->assertSessionHas('success');
+        $pon = Titik::where('jenis', 'pon')->sole();
+        $this->assertNull($pon->ip); // IP hanya untuk OLT
+        $admin->post(route('nms.titik.simpan'), ['jenis' => 'odc', 'nama' => 'ODC-1', 'induk_id' => $pon->id]);
+        $odc = Titik::where('jenis', 'odc')->sole();
+        $admin->post(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-A', 'induk_id' => $odc->id, 'kapasitas' => 2]);
+        $odpA = Titik::where('nama', 'ODP-A')->sole();
+        $admin->post(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-B', 'induk_id' => $odpA->id])->assertSessionHas('success'); // estafet
+        $odpB = Titik::where('nama', 'ODP-B')->sole();
+
+        // aturan: PON tidak boleh berinduk ODP, nama kembar, induk melingkar, koordinat setengah
+        $admin->post(route('nms.titik.simpan'), ['jenis' => 'pon', 'nama' => '1/2', 'induk_id' => $odpA->id])->assertSessionHas('error');
+        $admin->post(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-A'])->assertSessionHas('error');
+        $admin->put(route('nms.titik.ubah', $odpA), ['jenis' => 'odp', 'nama' => 'ODP-A', 'induk_id' => $odpB->id])->assertSessionHas('error');
+        $admin->post(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-Z', 'lat' => '-7.1'])->assertSessionHasErrors('lng');
+        $this->assertSame(5, Titik::count());
+
+        // pasang dengan centang (username huruf kecil), melebihi kapasitas = peringatan
+        $this->state = ['budi' => 'online', 'ani' => 'online', 'cici' => 'not_monitored'];
+        $admin->get(route('nms.titik'))->assertOk()->assertSee('Pak Budi')->assertSee('tidak dipantau');
+        $admin->post(route('nms.titik.pasang'), ['username' => ['Budi', 'ani', 'cici'], 'titik_id' => $odpA->id])
+            ->assertSessionHas('success', fn ($p) => str_contains($p, '3 pelanggan') && str_contains($p, 'melebihi kapasitas 2'));
+        $this->assertSame(['ani', 'budi', 'cici'], TitikPelanggan::where('titik_id', $odpA->id)->orderBy('username')->pluck('username')->all());
+        $admin->post(route('nms.titik.pasang'), ['username' => ['budi'], 'titik_id' => $odc->id])->assertSessionHasErrors('titik_id'); // hanya ODP
+        $admin->post(route('nms.titik.pasang'), ['username' => ['budi'], 'titik_id' => $odpB->id]);
+        $this->assertSame($odpB->id, (int) TitikPelanggan::where('username', 'budi')->value('titik_id')); // pindah ODP
+        $admin->get(route('nms.titik', ['odp' => 'belum']))->assertOk()->assertDontSee('Pak Budi');
+        $admin->get(route('nms.titik', ['odp' => $odpB->id]))->assertOk()->assertSee('Pak Budi')->assertDontSee('Pak Ani');
+
+        // hapus titik yang masih punya anak / pelanggan ditolak; ODP yang punya pelanggan tidak boleh jadi ODC
+        $admin->delete(route('nms.titik.hapus', $odpA))->assertSessionHas('error');
+        $admin->put(route('nms.titik.ubah', $odpB), ['jenis' => 'odc', 'nama' => 'ODP-B', 'induk_id' => $odpA->id])->assertSessionHas('error');
+        $admin->post(route('nms.titik.lepas'), ['username' => ['budi']])->assertSessionHas('success');
+        $admin->delete(route('nms.titik.hapus', $odpB))->assertSessionHas('success');
+        $this->assertNull(Titik::find($odpB->id));
+
+        // posisi peta
+        $admin->postJson(route('nms.titik.posisi'), ['posisi' => [$odpA->id => ['x' => 120.55, 'y' => 40]]])->assertOk()->assertJson(['disimpan' => 1]);
+        $this->assertEquals(120.6, $odpA->fresh()->x);
+
+        foreach (['nms.titik.tambah', 'nms.titik.pasang', 'nms.titik.lepas', 'nms.titik.hapus'] as $aksi) {
+            $this->assertDatabaseHas('audit_log', ['aksi' => $aksi]);
+        }
+    }
+
+    public function test_odp_down_bila_100_persen_offline_bertahan_dua_putaran(): void
+    {
+        $odc = $this->titik('odc', 'ODC-1');
+        $odp = $this->titik('odp', 'ODP-A', $odc);
+        $this->pelanggan($odp, ['budi' => true, 'ani' => true, 'cici' => true]);
+
+        $this->putaran('2026-12-21 10:00');
+        $this->assertSame('up', $this->st($odp));
+        $this->assertSame(3, $odp->fresh()->jml_pantau);
+
+        // 1 pelanggan offline: kuning, tanpa kejadian
+        $this->online(['budi'], false);
+        $this->putaran('2026-12-21 10:05');
+        $this->assertSame('sebagian', $this->st($odp));
+        $this->assertSame('offline', TitikPelanggan::where('username', 'budi')->value('status'));
+        $this->assertSame(0, Kejadian::count());
+
+        // semua offline: putaran pertama belum (anti-kedip), putaran kedua ODP down
+        $this->online(['ani', 'cici'], false);
+        $this->putaran('2026-12-21 10:10');
+        $this->assertSame('sebagian', $this->st($odp));
+        $this->assertSame(0, Kejadian::count());
+        $hasil = $this->putaran('2026-12-21 10:15');
+        $this->assertSame(1, $hasil['titik_down']);
+        $this->assertSame('down', $this->st($odp));
+        $this->assertSame('sebagian', $this->st($odc)); // ODC dengan satu cabang: akar tetap ODP
+        $k = Kejadian::sole();
+        $this->assertSame(['odp_down', $odp->id], [$k->jenis, (int) $k->titik_id]);
+        $this->assertStringContainsString('3/3 pelanggan offline', $k->keterangan);
+        $this->assertStringContainsString('cek kabel dari ODC ODC-1 ke ODP-A', $k->keterangan);
+        $this->assertSame('ODP ODP-A', $k->namaObjek());
+
+        // Analisis router tidak menutup kejadian titik
+        PencatatKejadian::sinkron([], Carbon::parse('2026-12-21 10:16'), [], []);
+        $this->assertNull($k->fresh()->selesai);
+
+        // satu kembali online: kejadian ditutup
+        $this->online(['ani'], true);
+        $this->putaran('2026-12-21 10:20');
+        $this->assertSame('sebagian', $this->st($odp));
+        $this->assertNotNull($k->fresh()->selesai);
+    }
+
+    public function test_isolir_dan_router_tak_terbaca_tidak_dihitung_down(): void
+    {
+        $odp = $this->titik('odp', 'ODP-A');
+        $this->pelanggan($odp, ['budi' => false, 'ani' => false, 'cici' => true]);
+        $this->state['budi'] = 'not_monitored'; // isolir
+        $this->state['ani'] = 'never_online';
+        TitikPelanggan::create(['username' => 'dodi', 'titik_id' => $odp->id]); // belum pernah terlihat di router
+
+        $this->putaran('2026-12-21 10:00');
+        $this->putaran('2026-12-21 10:05');
+        $this->assertSame('up', $this->st($odp));
+        $this->assertSame(1, $odp->fresh()->jml_pantau);
+        $this->assertSame('not_monitored', TitikPelanggan::where('username', 'budi')->value('billing_state'));
+        $this->assertSame(['abaikan', 'abaikan', 'online', 'abaikan'], TitikPelanggan::orderBy('id')->pluck('status')->all());
+
+        // Billing tidak bisa dihubungi: state terakhir tetap dipakai
+        $this->apiTambahan['network/monitoring/clients'] = Http::response([], 500);
+        $this->putaran('2026-12-21 10:10');
+        $this->assertSame('abaikan', TitikPelanggan::where('username', 'budi')->value('status'));
+
+        // router PPPoE tidak terbaca (SNMP gagal / down): tidak diketahui, bukan ODP down
+        $this->online(['cici'], false);
+        $this->putaran('2026-12-21 10:15', routerTerbaca: false);
+        $this->putaran('2026-12-21 10:20', routerTerbaca: false);
+        $this->assertSame('unknown', $this->st($odp));
+        $this->assertSame(0, Kejadian::count());
+        $this->router->update(['status' => 'down']);
+        $this->putaran('2026-12-21 10:25');
+        $this->assertSame('tak_tahu', TitikPelanggan::where('username', 'cici')->value('status'));
+        $this->assertSame(0, Kejadian::count());
+    }
+
+    public function test_akar_jalur_odc_dan_estafet_odp(): void
+    {
+        $olt = $this->titik('olt', 'OLT-1');
+        $pon = $this->titik('pon', '1/1', $olt);
+        $odc1 = $this->titik('odc', 'ODC-1', $pon);
+        $a = $this->titik('odp', 'ODP-A', $odc1);
+        $b = $this->titik('odp', 'ODP-B', $odc1);
+        $odc2 = $this->titik('odc', 'ODC-2', $pon);
+        $d = $this->titik('odp', 'ODP-D', $odc2, ['lat' => -7.2, 'lng' => 112.7]);
+        $e = $this->titik('odp', 'ODP-E', $d);   // estafet dari ODP-D
+        $f = $this->titik('odp', 'ODP-F', $e);   // estafet dari ODP-E
+        $this->pelanggan($a, ['a1' => false, 'a2' => false]);
+        $this->pelanggan($b, ['b1' => false, 'b2' => false]);
+        $this->pelanggan($d, ['d1' => true, 'd2' => true]);
+        $this->pelanggan($e, ['e1' => false, 'e2' => false]);
+        $this->pelanggan($f, ['f1' => false, 'f2' => false]);
+
+        $this->putaran('2026-12-21 10:00');
+        $this->putaran('2026-12-21 10:05');
+
+        // ODC-1: semua ODP di bawahnya padam = gangguan jalur di ODC-1
+        $this->assertSame('down', $this->st($odc1));
+        $this->assertSame('terdampak', $this->st($a));
+        $this->assertSame('terdampak', $this->st($b));
+        // estafet: ODP-D hidup, ODP-E & F padam = akar ODP-E (cek kabel D → E), F terdampak
+        $this->assertSame('sebagian', $this->st($d)); // pelanggan langsungnya hidup, hilirnya (E, F) padam
+        $this->assertSame('down', $this->st($e));
+        $this->assertSame('terdampak', $this->st($f));
+        $this->assertSame('sebagian', $this->st($odc2));
+        $this->assertSame('sebagian', $this->st($pon));
+        $this->assertSame('sebagian', $this->st($olt));
+
+        $odcDown = Kejadian::where('jenis', 'odc_down')->sole();
+        $this->assertStringContainsString('4/4 pelanggan offline', $odcDown->keterangan);
+        $this->assertStringContainsString('2 ODP terdampak (ODP-A, ODP-B)', $odcDown->keterangan);
+        $this->assertStringContainsString('cek kabel dari PON 1/1 ke ODC-1', $odcDown->keterangan);
+        $odpDown = Kejadian::where('jenis', 'odp_down')->sole();
+        $this->assertSame($e->id, (int) $odpDown->titik_id);
+        $this->assertStringContainsString('1 ODP terdampak (ODP-F)', $odpDown->keterangan);
+        $this->assertStringContainsString('cek kabel dari ODP ODP-D ke ODP-E', $odpDown->keterangan);
+
+        // data peta: akar untuk titik terdampak, ringkasan
+        $j = $this->masuk(1, 'superadmin')->getJson(route('nms.peta-pelanggan.data'))->assertOk()->json();
+        $byId = collect($j['titik'])->keyBy('id');
+        $this->assertSame($odc1->id, $byId[$a->id]['akar_id']);
+        $this->assertSame($e->id, $byId[$f->id]['akar_id']);
+        $this->assertNotNull($byId[$e->id]['gangguan']);
+        $this->assertSame(['pelanggan' => 10, 'online' => 2, 'offline' => 8, 'abaikan' => 0, 'tak_tahu' => 0, 'odp_down' => 1, 'jalur_down' => 1], $j['ringkas']);
+        $this->assertCount(10, $j['pelanggan']);
+    }
+
+    public function test_ping_olt_dan_notifikasi_telegram(): void
+    {
+        $olt = $this->titik('olt', 'OLT-1', null, ['ip' => '10.9.9.9', 'lat' => -7.25, 'lng' => 112.75]);
+        $pon = $this->titik('pon', '1/1', $olt);
+        $odp = $this->titik('odp', 'ODP-A', $pon);
+        $this->pelanggan($odp, ['budi' => true, 'ani' => true]);
+        $this->ping['10.9.9.9'] = true;
+        $this->putaran('2026-12-21 10:00');
+        $this->assertSame('up', $this->st($olt));
+        $this->assertTrue($olt->fresh()->ping_ok);
+
+        // OLT tidak menjawab ping: OLT akar, semua di bawahnya terdampak (langsung, tanpa menunggu putaran)
+        $this->ping['10.9.9.9'] = false;
+        $this->putaran('2026-12-21 10:05');
+        $this->assertSame('down', $this->st($olt));
+        $this->assertSame('terdampak', $this->st($pon));
+        $this->assertSame('terdampak', $this->st($odp));
+        $k = Kejadian::sole();
+        $this->assertSame('olt_down', $k->jenis);
+        $this->assertStringContainsString('OLT tidak menjawab ping', $k->keterangan);
+        $this->assertStringContainsString('1 ODP terdampak (ODP-A)', $k->keterangan);
+
+        // notifikasi: jenis titik bisa dicentang; pesan berisi titik, keterangan, link lokasi
+        config(['nms.telegram.bot_token' => '123:ABC']);
+        $this->masuk(1, 'superadmin')->get(route('nms.kelola'))->assertSee('OLT down')->assertSee('ODP down');
+        $this->masuk(1, 'superadmin')->post(route('nms.notifikasi'), ['aktif' => 1, 'chat' => '55555', 'jenis' => ['olt_down', 'odp_down'], 'pulih' => 1, 'tunda' => 0])
+            ->assertSessionHasNoErrors();
+        Pengaturan::where('kunci', 'nms_notif_aktif_sejak')->update(['nilai' => '2026-12-21 09:00:00']);
+        app(NotifikasiNms::class)->jalankan(Carbon::parse('2026-12-21 10:06'));
+        $this->assertCount(1, $this->telegram);
+        $teks = $this->telegram[0]['text'];
+        $this->assertStringContainsString('OLT down: <b>OLT OLT-1</b>', $teks);
+        $this->assertStringContainsString('OLT tidak menjawab ping', $teks);
+        $this->assertStringContainsString('https://www.google.com/maps?q=-7.25,112.75', $teks);
+
+        // saklar dimatikan: kejadian titik yang terbuka ditutup
+        config(['nms.titik.aktif' => false]);
+        $this->putaran('2026-12-21 10:10');
+        $this->assertNotNull($k->fresh()->selesai);
+    }
+
+    public function test_pengumpul_menjalankan_analisis_titik(): void
+    {
+        $odp = $this->titik('odp', 'ODP-A');
+        $this->pelanggan($odp, ['budi' => true, 'ani' => true]);
+        $this->router->update(['snmp_aktif' => false]);
+        $this->ping['10.0.1.1'] = true;
+        $hasil = app(Pengumpul::class)->jalankan(Carbon::parse('2026-12-21 10:00'));
+        $this->assertArrayHasKey('titik_down', $hasil);
+        // router tanpa SNMP putaran ini (tidak ada data sesi): pelanggan tidak diketahui
+        $this->assertSame('unknown', $this->st($odp));
+        $this->masuk(1, 'superadmin')->get(route('nms.peta-pelanggan'))->assertOk();
+    }
+}

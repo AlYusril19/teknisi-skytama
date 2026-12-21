@@ -1,0 +1,85 @@
+# Rancangan NMS — Peta Pelanggan PPPoE (OLT → PON → ODC → ODP)
+
+> Status: disetujui owner 21 Des 2026. Saklar `NMS_PETA_PELANGGAN` (bawaan mati). Bagian dari modul NMS (docs/RANCANGAN-NMS.md).
+
+## 1. Tujuan & keputusan owner
+
+- Gangguan pelanggan PPPoE langsung terlihat di peta: pelanggan putus, satu ODP down, atau satu jalur (ODC/PON/OLT) down,
+  termasuk ODP estafet (ODP diambil dari ODP lain), supaya teknisi tahu **titik mana yang perlu dicek**.
+- **Tanpa trafik.** Hanya status online/offline sesi PPPoE yang sudah dikumpulkan NMS Tahap 2 (`nms_pppoe`).
+- Data OLT/PON/ODC/ODP disimpan di **web teknisi** (bukan Billing). Billing hanya punya isian teks `olt`/`pon`/`port`
+  per layanan yang tidak dipakai dan tidak dikirim lewat API; data titik & pasangan pelanggan dikelola teknisi.
+- Pemasangan pelanggan ke ODP: **centang** banyak pelanggan sekaligus lalu pilih ODP (tanpa impor CSV).
+- **ODP down = 100%** pelanggan yang dipantau offline (minimal `NMS_ODP_MIN_PELANGGAN`, bawaan 2), bertahan
+  `NMS_TITIK_PUTARAN` putaran (bawaan 2 ≈ 10 menit, anti-kedip). 1 atau lebih offline tapi belum semua = kuning ("1 dari 8 offline"), tanpa kejadian.
+- Pelanggan **isolir / tidak dipantau di Billing** (`state = not_monitored`) dan yang belum pernah online (`never_online`)
+  tidak dihitung, tampil abu-abu. Billing tak bisa dihubungi = memakai state terakhir yang tersimpan.
+- Router PPPoE pelanggan down/terdampak atau SNMP-nya gagal putaran ini = pelanggan **tidak diketahui** (tidak dihitung offline).
+- **Ping OLT:** titik OLT boleh diisi IP manajemen, di-ping tiap putaran dari server. OLT tidak menjawab = OLT akar gangguan,
+  semua di bawahnya terdampak.
+- Notifikasi Telegram NMS yang ada: jenis baru `olt_down`, `pon_down`, `odc_down`, `odp_down`, bisa dicentang per jenis
+  (bawaan tidak ikut sampai dicentang). Isi: nama titik, "cek di sini", jumlah pelanggan offline, ODP terdampak, link Google Maps bila koordinat ada.
+  Pelanggan tunggal offline tidak dikirim.
+- Peta **simulasi** bergaya peta jaringan NMS (SVG, zoom/geser, node digeser & disimpan, grup diciutkan, Detail/Sederhana, popup kursor).
+  Tiap titik punya koordinat (lat, long) + alamat/patokan, tombol buka Google Maps.
+
+## 2. Pendekatan yang dipertimbangkan
+
+| Pendekatan | Untung | Rugi | Keputusan |
+|---|---|---|---|
+| Data titik di Billing, NMS menarik via API baru | Satu database pelanggan | Butuh ubah Billing (proyek lain), peta bergantung Billing tiap 5 menit | Tidak |
+| **Data titik di NMS teknisi** | Peta, kejadian, Telegram, status sesi sudah di sini; teknisi lapangan yang tahu ODP | Data pelanggan di dua tempat (pasangan memakai username PPPoE) | **Dipilih** |
+| Peta GIS (Leaflet/OSM) sekarang | Lokasi nyata | Koordinat belum ada | Ditunda; koordinat sudah disimpan untuk upgrade |
+
+## 3. Data (migrasi `2027_01_12_100009`, aditif)
+
+- `nms_titik`: `jenis` (olt/pon/odc/odp), `nama`, `induk_id` (titik hulu: kabel dari induk; ODP boleh berinduk ODP = estafet),
+  `ip` (OLT), `kapasitas` (port ODP), `lat`, `lng`, `alamat`, `keterangan`, `x`, `y` (posisi peta), `aktif`,
+  hasil terakhir: `status`, `status_sejak`, `padam_putaran`, `jml_pantau`, `jml_offline`, `jml_tak_tahu`, `ping_ok`, `ping_ms`, `ping_at`.
+- `nms_titik_pelanggan`: `username` (unik), `titik_id` (ODP), `port` (opsional), `billing_state` (state terakhir dari Billing).
+- `nms_kejadian.titik_id` (nullable).
+
+## 4. Aturan analisis (`App\Nms\AnalisisTitik`, jalan setelah `Analisis` tiap putaran)
+
+1. Status pelanggan: `online` (sesi terlihat di salah satu router), `offline`, `abaikan` (isolir / never_online / tak pernah terlihat di NMS),
+   `tak_tahu` (router sesi terakhirnya down/terdampak/SNMP gagal).
+2. Per titik dihitung isi **subtree**: dipantau (online + offline), offline, tak tahu.
+   **Padam** = dipantau ≥ `min_pelanggan` dan semua dipantau offline. `padam_putaran` naik tiap putaran padam, nol bila tidak.
+   Padam efektif bila `padam_putaran ≥ NMS_TITIK_PUTARAN`.
+3. **Akar** dicari dari atas: titik padam efektif yang induknya bukan akar/terdampak dan **bercabang**
+   (punya pelanggan langsung, atau ≥ 2 anak yang berisi pelanggan). Titik padam yang tidak bercabang (mis. ODC dengan satu ODP)
+   menurunkan akar ke satu-satunya anak berisi pelanggan. Semua titik di bawah akar = `terdampak`.
+4. OLT dengan IP yang gagal di-ping = akar (`down`), seluruh subtree `terdampak`.
+5. Status titik: `down` (akar), `terdampak`, `sebagian` (ada offline, belum padam), `up`, `kosong` (tanpa pelanggan dipantau), `unknown` (semua tak tahu).
+6. Kejadian `{jenis}_down` dibuka untuk tiap akar (`titik_id`), keterangan: "x/y pelanggan offline · n ODP terdampak (…) · cek kabel dari <induk>".
+   Ditutup saat pulih. `PencatatKejadian` mengenali `titik_id` supaya `Analisis` router tidak menutup kejadian titik.
+
+## 5. Halaman & izin
+
+| Halaman | Route | Izin |
+|---|---|---|
+| Peta pelanggan + data JSON | `GET /nms/peta-pelanggan`, `/nms/peta-pelanggan/data` | `nms.lihat` atau `nms.kelola` |
+| Kelola titik (tambah/ubah/hapus, pasang/lepas pelanggan centang, simpan posisi) | `/nms/titik*` | `nms.kelola` (audit `nms.titik.*`) |
+
+## 6. Upgrade mendatang
+
+- **Peta GIS**: Leaflet + OpenStreetMap memakai `lat`/`lng` titik yang sudah tersimpan, garis kabel dari `induk_id`.
+- **Status ONU dari OLT (SNMP)**: membedakan *dying gasp* (listrik pelanggan/area padam) dari *LOS* (kabel putus) dan membaca redaman.
+  Tanpa ini, listrik padam satu area terbaca sama dengan ODP down. Bergantung merek OLT (MIB berbeda).
+- Isian ODP & port di Work Order pemasangan teknisi.
+
+## 7. Kode & deploy
+
+| Bagian | File |
+|---|---|
+| Migrasi | `database/migrations/2027_01_12_100009_create_nms_titik.php` |
+| Model | `app/Nms/Models/Titik.php`, `TitikPelanggan.php` |
+| Analisis (dipanggil `Pengumpul` setelah `Analisis`) | `app/Nms/AnalisisTitik.php`; `PencatatKejadian` melewati kejadian ber-`titik_id` |
+| State Billing | `BillingNms::petaPppoe()` menambah `state` (endpoint lama `network/monitoring/clients`, tanpa ubah Billing) |
+| Halaman | `Nms\PetaPelangganController` (`nms/peta_pelanggan.blade.php`), `Nms\TitikController` (`nms/titik.blade.php`) |
+| Notifikasi | jenis `olt_down`/`pon_down`/`odc_down`/`odp_down` di `Kejadian::JENIS`; `NotifikasiNms` menambah link lokasi |
+| Tes | `tests/Feature/NmsPelangganPetaTest.php` |
+
+Deploy: `git pull`, `php artisan migrate --force`, isi `.env` `NMS_PETA_PELANGGAN=true` (PPPoE NMS harus aktif),
+`php artisan config:cache`, `route:cache`, `view:clear`. Lalu NMS → **Kelola ODP & pelanggan**: tambah OLT (IP opsional), PON, ODC, ODP
+(+ koordinat), centang pelanggan → pilih ODP. Untuk notifikasi, centang jenis OLT/PON/ODC/ODP down di Kelola → Notifikasi Telegram.

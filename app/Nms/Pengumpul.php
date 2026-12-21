@@ -35,6 +35,13 @@ class Pengumpul
         }
         $analisis = app(Analisis::class)->jalankan($perangkat, $putaran);
         try {
+            // peta pelanggan OLT/PON/ODC/ODP (saklar NMS_PETA_PELANGGAN), setelah status router putaran ini diketahui
+            $analisis += app(AnalisisTitik::class)->jalankan($putaran);
+        } catch (\Throwable $e) {
+            $putaran->catat('Analisis peta pelanggan gagal: ' . $e->getMessage());
+            Log::info('NMS analisis titik gagal: ' . $e->getMessage());
+        }
+        try {
             $notif = app(NotifikasiNms::class)->jalankan($putaran->waktu);
         } catch (\Throwable $e) {
             $notif = ['terkirim' => 0];

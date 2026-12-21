@@ -20,6 +20,11 @@ class Kejadian extends Model
         'failover' => 'Berjalan di ISP backup',
         'internet_putus' => 'Internet putus',
         'mitra_down' => 'Mitra dedicated down',
+        // peta pelanggan (titik_id): akar gangguan jalur pelanggan
+        'olt_down' => 'OLT down',
+        'pon_down' => 'PON down',
+        'odc_down' => 'ODC down',
+        'odp_down' => 'ODP down',
     ];
 
     protected $casts = ['mulai' => 'datetime', 'selesai' => 'datetime', 'notif_buka_at' => 'datetime', 'notif_tutup_at' => 'datetime'];
@@ -39,7 +44,12 @@ class Kejadian extends Model
         return $this->belongsTo(Mitra::class, 'mitra_id');
     }
 
-    /** Nama yang ditampilkan: perangkat, link, atau mitra. */
+    public function titik()
+    {
+        return $this->belongsTo(Titik::class, 'titik_id');
+    }
+
+    /** Nama yang ditampilkan: perangkat, link, mitra, atau titik OLT/PON/ODC/ODP. */
     public function namaObjek(): string
     {
         if ($this->perangkat_id && $this->perangkat) {
@@ -50,6 +60,10 @@ class Kejadian extends Model
         }
         if ($this->mitra_id && $this->mitra) {
             return 'Mitra ' . $this->mitra->namaTampil();
+        }
+
+        if (! empty($this->titik_id) && $this->titik) {
+            return $this->titik->namaLengkap();
         }
 
         return $this->jenis === 'internet_putus' ? 'Acuan internet' : 'Jaringan';

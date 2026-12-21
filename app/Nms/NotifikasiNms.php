@@ -103,7 +103,7 @@ class NotifikasiNms
             $baris[] = '🔴 <b>Gangguan</b>';
             foreach ($baru->take(25) as $k) {
                 $baris[] = '• ' . e($k->labelJenis()) . ': <b>' . e($this->nama($k)) . '</b>' . ($k->keterangan ? ' — ' . e($k->keterangan) : '')
-                    . ' (sejak ' . $k->mulai->format('H:i') . ')';
+                    . ' (sejak ' . $k->mulai->format('H:i') . ')' . $this->linkTitik($k);
             }
             if ($baru->count() > 25) {
                 $baris[] = '… dan ' . ($baru->count() - 25) . ' kejadian lain';
@@ -173,6 +173,14 @@ class NotifikasiNms
         }
 
         return $ok;
+    }
+
+    /** Kejadian titik peta pelanggan: link Google Maps bila koordinat titik diisi. */
+    private function linkTitik(Kejadian $k): string
+    {
+        $maps = ! empty($k->titik_id) ? $k->titik?->linkMaps() : null;
+
+        return $maps ? ' · <a href="' . e($maps) . '">lokasi</a>' : '';
     }
 
     private function nama(Kejadian $k): string

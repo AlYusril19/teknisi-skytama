@@ -42,7 +42,7 @@ class BillingNms
     }
 
     /**
-     * @return array<string, array{kode: ?string, nama: ?string, paket: ?string, ip: ?string}> kunci = username PPPoE (huruf kecil)
+     * @return array<string, array{kode: ?string, nama: ?string, paket: ?string, ip: ?string, state: ?string}> kunci = username PPPoE (huruf kecil)
      *
      * @throws \RuntimeException
      */
@@ -73,6 +73,8 @@ class BillingNms
                         'nama' => ($c['customer']['name'] ?? null) ?: ($c['customer']['alias'] ?? null),
                         'paket' => $c['package_name'] ?? null,
                         'ip' => filter_var($c['ppp_address'] ?? null, FILTER_VALIDATE_IP) ? $c['ppp_address'] : null,
+                        // state monitoring Billing (not_monitored = isolir/nonaktif); dipakai peta pelanggan
+                        'state' => isset($c['state']) ? mb_substr((string) $c['state'], 0, 20) : null,
                     ];
                 }
                 if ($hal >= (int) ($res->json('meta.last_page') ?? 1)) {
