@@ -453,6 +453,23 @@ sequenceDiagram
 
 Status penagihan: `baru → angsur → lunas` (`tanggal_lunas`). Hapus pembayaran pada tagihan lunas hanya superadmin.
 
+**Persetujuan superadmin (`PersetujuanPembayaran`, keputusan owner 23 Des 2026).** Saklar `pembayaran_perlu_persetujuan` di Pengaturan Tagihan
+(hanya superadmin yang bisa mengubahnya), default `0` = aturan lama di atas. Tabel `pengajuan_pembayaran` = pengajuan sekaligus riwayatnya.
+
+| Tindakan (saklar aktif) | Admin | Superadmin |
+|---|---|---|
+| Terima / tolak kiriman mitra (`pending`) | langsung, seperti dulu | langsung |
+| Batal, tagihan belum lunas | langsung, alasan wajib | langsung, alasan wajib |
+| Batal, tagihan lunas | diajukan | langsung, alasan wajib |
+| Edit pembayaran sah | diajukan | langsung, alasan wajib |
+
+- Berlaku sama untuk pembayaran manual, kiriman mitra, dan mitra tidak terdaftar (izin `penagihan`; lainnya izin `pembayaran`).
+- Data lama tetap berlaku sampai disetujui, jadi status tagihan dan API finance tidak berubah selama menunggu. Saat disetujui: data diperbarui, `perbaruiStatus`, audit `pembayaran.edit` / `pembayaran.batal`.
+- Kolom yang bisa diedit: `PengajuanPembayaran::KOLOM`. Salah tagihan / mitra = batalkan lalu catat ulang. Nominal tidak boleh melebihi tagihan (dicek saat mengajukan dan saat disetujui).
+- Satu pembayaran hanya satu pengajuan `menunggu`; pengaju bisa menariknya. Menolak wajib alasan.
+- Superadmin dikabari lewat Telegram, lonceng, dan Beranda Kerja; tautannya langsung ke halaman tagihan (`#pengajuan-ID`). Pengaju dikabari hasilnya.
+- Route: `pengajuan-pembayaran.edit/setujui/tolak/tarik`. Test: `PersetujuanPembayaranTest`.
+
 ### 8.3 Aduan mitra (RANCANGAN Tahap 3)
 
 | Field | Nilai |

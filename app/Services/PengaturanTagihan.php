@@ -58,6 +58,9 @@ class PengaturanTagihan
         // Keputusan owner 19 Des 2026: WO & tiket baru wajib pelanggan Billing (isi manual disembunyikan & ditolak).
         // Hanya berlaku bila Billing terkonfigurasi. '0' = isi manual tersedia lagi seperti dulu. Lihat WajibPelangganBilling.
         'fsm_wajib_pelanggan_billing' => '1',
+
+        // Edit pembayaran & batal pada tagihan lunas lewat persetujuan superadmin (PersetujuanPembayaran). '0' = aturan lama.
+        'pembayaran_perlu_persetujuan' => '0',
     ];
 
     private static ?array $cache = null;

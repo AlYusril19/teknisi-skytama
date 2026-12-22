@@ -64,7 +64,7 @@ class AntreanKerja
 
     private static function definisi(): array
     {
-        return [
+        return array_merge([
             ['kunci' => 'tiket_terbuka', 'grup' => 'Pelanggan', 'izin' => 'tiket', 'judul' => 'Tiket belum ditangani', 'ikon' => 'bx-support', 'warna' => 'danger',
                 'url' => route('tiket.index', ['status' => 'terbuka']),
                 'hitung' => fn () => ['jumlah' => Tiket::where('status', 'terbuka')->count()]],
@@ -135,6 +135,10 @@ class AntreanKerja
             ['kunci' => 'pembayaran', 'grup' => 'Keuangan', 'izin' => 'pembayaran', 'judul' => 'Pembayaran menunggu konfirmasi', 'ikon' => 'bx-wallet', 'warna' => 'warning',
                 'url' => route('pembayaran-admin.index'),
                 'hitung' => fn () => ['jumlah' => Pembayaran::where('status', 'pending')->count()]],
-        ];
+        ], PersetujuanPembayaran::superadmin() && PersetujuanPembayaran::aktif() ? [
+            ['kunci' => 'persetujuan_pembayaran', 'grup' => 'Keuangan', 'izin' => 'pembayaran', 'judul' => 'Ubah / batal pembayaran perlu persetujuan', 'ikon' => 'bx-edit', 'warna' => 'warning',
+                'url' => route('pembayaran-admin.index'),
+                'hitung' => fn () => ['jumlah' => PersetujuanPembayaran::jumlahMenunggu()]],
+        ] : []);
     }
 }

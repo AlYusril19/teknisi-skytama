@@ -3,6 +3,7 @@
 @section('content')
 @php
     $mitra = $penagihan->mitraLuar;
+    $menungguIds = $pengajuan->where('status', 'menunggu')->pluck('pembayaran_id');
     $total = $penagihan->totalNominal();
     $dibayar = $penagihan->totalDibayar();
     $sisa = max(0, $total - $dibayar);
@@ -29,6 +30,8 @@
         </form>
     @endunless
 </div>
+
+@include('admin.partials.pengajuan_pembayaran')
 
 <div class="row g-3 mb-4">
     @foreach ([
@@ -222,7 +225,7 @@
                 <div class="list-group list-group-flush">
                     @foreach ($penagihan->pembayaran as $bayar)
                         @php [$labelBayar, $warnaBayar] = $bayar->statusTampil(); @endphp
-                        <div class="list-group-item d-flex gap-3 align-items-start py-3 {{ $bayar->status === 'cancel' ? 'opacity-50' : '' }}">
+                        <div class="list-group-item d-flex flex-wrap gap-3 align-items-start py-3 {{ $bayar->status === 'cancel' ? 'opacity-50' : '' }}">
                             @if ($bayar->bukti_bayar)
                                 <a href="{{ asset('storage/' . $bayar->bukti_bayar) }}" target="_blank" rel="noopener" class="flex-shrink-0">
                                     <img src="{{ asset('storage/' . $bayar->bukti_bayar) }}" alt="Bukti bayar" class="rounded" width="44" height="44" style="object-fit: cover" loading="lazy">
@@ -247,10 +250,7 @@
                                 @endif
                             </div>
                             <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" title="Detail pembayaran" aria-label="Detail pembayaran" data-detail-bayar='@json($bayar->detailTampil(true))'><i class="bx bx-detail"></i><span class="d-none d-md-inline ms-1">Detail</span></button>
-                            @if ($bayar->status !== 'cancel')
-                                <button type="button" class="btn btn-sm btn-icon btn-outline-danger" title="Batalkan pembayaran" aria-label="Batalkan pembayaran" data-batal-bayar
-                                    data-action="{{ route('mitra-luar.batal-bayar', $bayar->id) }}" data-method="POST" data-nominal="{{ formatRupiah($bayar->jumlah_dibayar) }}"><i class="bx bx-x"></i></button>
-                            @endif
+                            @include('admin.partials.tombol_ubah_pembayaran', ['aksiBatal' => route('mitra-luar.batal-bayar', $bayar->id), 'metodeBatal' => 'POST'])
                         </div>
                     @endforeach
                 </div>
@@ -259,6 +259,7 @@
     </div>
 </div>
 @include('admin.partials.pembayaran_konfirmasi_batal')
+@include('admin.partials.pembayaran_edit')
 @include('partials.pembayaran_detail')
 @endsection
 

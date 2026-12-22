@@ -72,6 +72,10 @@ class PengaturanTagihanController extends Controller
         if ($request->has('laporan_draf_otomatis_wo')) { // C4; form lama tanpa kotak ini tidak mengubah saklar
             $data['laporan_draf_otomatis_wo'] = $request->boolean('laporan_draf_otomatis_wo') ? '1' : '0';
         }
+        // persetujuan pembayaran: hanya superadmin, agar admin tidak bisa mematikan pemeriksaan atas dirinya
+        if ($request->has('pembayaran_perlu_persetujuan') && session('user_role') === 'superadmin') {
+            $data['pembayaran_perlu_persetujuan'] = $request->boolean('pembayaran_perlu_persetujuan') ? '1' : '0';
+        }
         // mitra tidak terdaftar; form lama tanpa kotak ini tidak mengubah nilainya
         if ($request->has('mitra_luar_markup_persen')) {
             $data['mitra_luar_markup_persen'] = $request->filled('mitra_luar_markup_persen') ? $request->input('mitra_luar_markup_persen') : null;

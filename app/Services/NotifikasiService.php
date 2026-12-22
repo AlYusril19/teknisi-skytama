@@ -352,6 +352,19 @@ class NotifikasiService
                     'url' => route('pembayaran-admin.index'),
                 ];
             }
+            // perubahan / pembatalan pembayaran yang diajukan admin (hanya superadmin yang memutuskan)
+            $pengajuan = $role === HakAkses::SUPERADMIN ? PersetujuanPembayaran::menunggu() : collect();
+            if ($pengajuan->isNotEmpty()) {
+                $items[] = [
+                    'type' => 'link',
+                    'icon' => 'bx-edit',
+                    'color' => 'warning',
+                    'title' => 'Persetujuan pembayaran',
+                    'text' => $pengajuan->count() . ' perubahan / pembatalan menunggu persetujuan',
+                    'count' => $pengajuan->count(),
+                    'url' => $pengajuan->count() === 1 ? PersetujuanPembayaran::tautan($pengajuan->first()) : route('pembayaran-admin.index'),
+                ];
+            }
         } elseif (in_array($role, ['staff', 'magang'], true)) {
             $reject = LaporanKerja::where('user_id', $userId)->where('status', 'reject')->count();
             if ($reject > 0) {

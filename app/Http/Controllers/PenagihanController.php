@@ -219,7 +219,10 @@ class PenagihanController extends Controller
 
         $rekeningBank = \App\Models\RekeningBank::aktif()->urut()->get();
 
+        $pengajuan = \App\Services\PersetujuanPembayaran::untukTagihan(Penagihan::where('customer_id', $id)->pluck('id'));
+
         return view('admin.admin_penagihan_show', compact([
+            'pengajuan',
             'rekeningBank',
             'customer',
             'tagihans',

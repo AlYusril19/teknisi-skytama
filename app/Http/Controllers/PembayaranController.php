@@ -8,6 +8,7 @@ use App\Models\Penagihan;
 use App\Models\UserApi;
 use App\Services\Audit;
 use App\Services\PembayaranTagihan;
+use App\Services\PersetujuanPembayaran;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -29,7 +30,9 @@ class PembayaranController extends Controller
             $data->customerName = collect($customers)->firstWhere('id', $data->customer_id);
         }
         
-        return view('admin.admin_pembayaran_index', compact(['pembayarans']));
+        $pengajuan = PersetujuanPembayaran::menunggu();
+
+        return view('admin.admin_pembayaran_index', compact(['pembayarans', 'pengajuan']));
     }
 
     public function indexShow(string $id)
@@ -151,6 +154,9 @@ class PembayaranController extends Controller
                 return redirect()->back()->with('error', 'Pembayaran ini sudah dibatalkan.');
             }
             $request->validate(['alasan_batal' => 'nullable|string|max:255']);
+            if (PersetujuanPembayaran::aktif()) {
+                return $this->batalLewatPersetujuan($pembayaran, $request->input('alasan_batal'));
+            }
             PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'));
 
             return redirect()->back()->with('success', 'Tagihan dibatalkan');
@@ -190,6 +196,10 @@ class PembayaranController extends Controller
         }
         $request->validate(['alasan_batal' => 'nullable|string|max:255']);
 
+        if (PersetujuanPembayaran::aktif()) {
+            return $this->batalLewatPersetujuan($pembayaran, $request->input('alasan_batal'));
+        }
+
         $penagihan = $pembayaran->penagihan;
         $lunas = $penagihan && $penagihan->totalNominal() == $penagihan->totalDikonfirmasi();
         if (($pembayaran->status === 'lunas' || $lunas) && session('user_role') != 'superadmin') {
@@ -199,6 +209,16 @@ class PembayaranController extends Controller
         PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'));
 
         return redirect()->back()->with('success', 'Pembayaran dibatalkan (data tetap tersimpan)');
+    }
+
+    /** Saklar persetujuan aktif: langsung batal, atau diajukan ke superadmin bila tagihan sudah lunas. */
+    private function batalLewatPersetujuan(Pembayaran $pembayaran, ?string $alasan)
+    {
+        try {
+            return redirect()->back()->with('success', PersetujuanPembayaran::batal($pembayaran, $alasan));
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return redirect()->back()->with('error', $e->validator->errors()->first());
+        }
     }
 
     /**

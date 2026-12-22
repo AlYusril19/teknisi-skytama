@@ -208,6 +208,13 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::resource('/biaya-admin', BiayaController::class)->middleware('izin:biaya');
     Route::resource('/penagihan-admin', PenagihanController::class)->middleware('izin:penagihan');
     Route::resource('/pembayaran-admin', PembayaranController::class)->middleware('izin:pembayaran');
+    // edit pembayaran & putusan superadmin (App\Services\PersetujuanPembayaran; saklar pembayaran_perlu_persetujuan)
+    Route::middleware('izin:pembayaran,penagihan')->name('pengajuan-pembayaran.')->controller(\App\Http\Controllers\PengajuanPembayaranController::class)->group(function () {
+        Route::post('/pembayaran-admin/{pembayaran}/edit', 'edit')->whereNumber('pembayaran')->name('edit');
+        Route::post('/pengajuan-pembayaran/{pengajuan}/setujui', 'setujui')->whereNumber('pengajuan')->name('setujui');
+        Route::post('/pengajuan-pembayaran/{pengajuan}/tolak', 'tolak')->whereNumber('pengajuan')->name('tolak');
+        Route::post('/pengajuan-pembayaran/{pengajuan}/tarik', 'tarik')->whereNumber('pengajuan')->name('tarik');
+    });
     // mitra tidak terdaftar: tagihan per laporan (terbit saat Accept) + pembayaran dicatat admin
     Route::middleware('izin:penagihan')->prefix('mitra-tidak-terdaftar')->name('mitra-luar.')->controller(\App\Http\Controllers\MitraLuarController::class)->group(function () {
         Route::get('/', 'index')->name('index');

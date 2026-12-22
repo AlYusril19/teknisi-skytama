@@ -10,6 +10,7 @@ use App\Models\RekeningBank;
 use App\Services\Audit;
 use App\Services\MitraLuarTagihan;
 use App\Services\PembayaranTagihan;
+use App\Services\PersetujuanPembayaran;
 use App\Services\PengaturanTagihan;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -69,6 +70,7 @@ class MitraLuarController extends Controller
             'rekening' => RekeningBank::aktif()->urut()->get(),
             'tautanInvoice' => MitraLuarTagihan::tautanInvoice($penagihan),
             'tautanWhatsApp' => MitraLuarTagihan::tautanWhatsApp($penagihan),
+            'pengajuan' => PersetujuanPembayaran::untukTagihan([$penagihan->id]),
             'nomorWa' => MitraLuarTagihan::nomorWa($penagihan->mitraLuar->telepon ?? null),
         ]);
     }
@@ -150,6 +152,13 @@ class MitraLuarController extends Controller
             return back()->with('error', 'Pembayaran ini sudah dibatalkan.');
         }
         $request->validate(['alasan_batal' => 'nullable|string|max:255']);
+        if (PersetujuanPembayaran::aktif()) {
+            try {
+                return back()->with('success', PersetujuanPembayaran::batal($pembayaran, $request->input('alasan_batal'), 'mitra_luar.batal_bayar'));
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                return back()->with('error', $e->validator->errors()->first());
+            }
+        }
         PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'), 'mitra_luar.batal_bayar');
 
         return back()->with('success', 'Pembayaran dibatalkan.');

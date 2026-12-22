@@ -1,6 +1,7 @@
 @extends('layouts.app_sneat_admin')
 
 @section('content')
+@include('admin.partials.pengajuan_pembayaran', ['ringkas' => true])
 
 <div class="row">
   <div class="col-md-12">

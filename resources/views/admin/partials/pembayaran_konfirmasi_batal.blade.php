@@ -1,7 +1,8 @@
 {{--
     Modal konfirmasi & pembatalan pembayaran (admin). Dipicu tombol:
     - [data-konfirmasi-bayar] data-action, data-nominal, data-nomor_referensi / bank_pengirim / rekening_pengirim / waktu_transfer (isi awal dari mitra);
-    - [data-batal-bayar] data-action, data-method (PUT = action cancel, DELETE = destroy, POST), data-nominal.
+    - [data-batal-bayar] data-action, data-method (PUT = action cancel, DELETE = destroy, POST), data-nominal,
+      data-ajukan (diajukan ke superadmin), data-wajib-alasan.
 --}}
 <div class="modal fade" id="modalKonfirmasiBayar" tabindex="-1" aria-labelledby="judulKonfirmasiBayar" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -37,13 +38,14 @@
             </div>
             <div class="modal-body">
                 <p class="small text-muted mb-2">Pembayaran tidak dihapus: tetap tersimpan dengan status <strong>Dibatalkan</strong> dan status tagihan dihitung ulang.
-                    Untuk koreksi nominal, batalkan lalu catat ulang.</p>
+                    @unless (\App\Services\PersetujuanPembayaran::aktif()) Untuk koreksi nominal, batalkan lalu catat ulang. @endunless</p>
+                <div class="alert alert-warning py-2 small d-none" data-info-ajukan>Tagihan ini sudah lunas. Pembatalan dikirim ke superadmin, dan pembayaran tetap berlaku sampai disetujui.</div>
                 <label class="form-label" for="alasan_batal">Alasan</label>
                 <input type="text" class="form-control" id="alasan_batal" name="alasan_batal" maxlength="255" placeholder="Opsional, mis. nominal salah / transfer tidak masuk">
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Kembali</button>
-                <button type="submit" class="btn btn-danger"><i class="bx bx-x me-1"></i> Batalkan pembayaran</button>
+                <button type="submit" class="btn btn-danger"><i class="bx bx-x me-1"></i> <span data-teks-batal>Batalkan pembayaran</span></button>
             </div>
         </form>
     </div>
@@ -72,7 +74,12 @@
                 fb.querySelector('[name="_method"]').value = metode;
                 fb.querySelector('[name="_method"]').disabled = metode === 'POST';
                 fb.querySelector('[name="action"]').disabled = metode !== 'PUT';
-                fb.querySelector('[name="alasan_batal"]').value = '';
+                var alasan = fb.querySelector('[name="alasan_batal"]');
+                alasan.value = '';
+                alasan.required = !!t.dataset.wajibAlasan;
+                alasan.placeholder = (alasan.required ? 'Wajib' : 'Opsional') + ', mis. nominal salah / transfer tidak masuk';
+                mb.querySelector('[data-info-ajukan]').classList.toggle('d-none', !t.dataset.ajukan);
+                mb.querySelector('[data-teks-batal]').textContent = t.dataset.ajukan ? 'Ajukan pembatalan' : 'Batalkan pembayaran';
                 mb.querySelector('[data-isi-nominal]').textContent = t.dataset.nominal || '';
                 bootstrap.Modal.getOrCreateInstance(mb).show();
             }

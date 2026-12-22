@@ -9,6 +9,7 @@
     $sisaSemua = $listPenagihan->sum(fn ($d) => max(0, $d->totalTagihan - $d->totalPembayaran));
     $menunggu = $pembayaran->where('status', 'pending');
     $warnaStatus = fn ($s) => match ($s) { 'lunas' => ['Lunas', 'success'], 'angsur' => ['Diangsur', 'warning'], default => ['Belum dibayar', 'danger'] };
+    $menungguIds = $pengajuan->where('status', 'menunggu')->pluck('pembayaran_id');
     $adaBelumDitagih = $tagihans->count() > 0 || $tagihansBarang;
 @endphp
 
@@ -39,6 +40,8 @@
         </div>
     </form>
 </div>
+
+@include('admin.partials.pengajuan_pembayaran')
 
 <div class="row g-3 mb-4">
     @foreach ([
@@ -200,14 +203,10 @@
                                     <i class="bx bx-check me-1"></i> Setujui
                                 </button>
                             @endif
-                            @if ($data->status !== 'cancel')
-                                {{-- pending / transfer: aksi cancel lama; lainnya (manual, data lama): lewat destroy yang kini juga membatalkan --}}
-                                <button type="button" class="btn btn-sm btn-outline-danger" title="Batalkan pembayaran" data-batal-bayar
-                                    data-action="{{ in_array($data->status, ['pending', 'transfer']) ? route('pembayaran-admin.update', $data->id) : route('pembayaran-admin.destroy', $data->id) }}"
-                                    data-method="{{ in_array($data->status, ['pending', 'transfer']) ? 'PUT' : 'DELETE' }}" data-nominal="{{ formatRupiah($data->jumlah_dibayar) }}">
-                                    <i class="bx bx-x"></i><span class="d-none d-md-inline ms-1">Batalkan</span>
-                                </button>
-                            @endif
+                            {{-- pending / transfer: aksi cancel lama; lainnya (manual, data lama): lewat destroy yang kini juga membatalkan --}}
+                            @include('admin.partials.tombol_ubah_pembayaran', ['bayar' => $data,
+                                'aksiBatal' => in_array($data->status, ['pending', 'transfer']) ? route('pembayaran-admin.update', $data->id) : route('pembayaran-admin.destroy', $data->id),
+                                'metodeBatal' => in_array($data->status, ['pending', 'transfer']) ? 'PUT' : 'DELETE'])
                         </div>
                     </div>
                 @endforeach
@@ -334,6 +333,7 @@
 </div>
 
 @include('admin.partials.pembayaran_konfirmasi_batal')
+@include('admin.partials.pembayaran_edit')
 @include('partials.pembayaran_detail')
 
 <!-- Modal untuk menampilkan gambar -->

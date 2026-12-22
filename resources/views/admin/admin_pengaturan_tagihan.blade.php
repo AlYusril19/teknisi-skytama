@@ -103,6 +103,25 @@
         </div>
     </div>
 
+    {{-- Persetujuan superadmin untuk ubah / batal pembayaran (PersetujuanPembayaran) --}}
+    @if (session('user_role') === 'superadmin')
+    <div class="card mb-4" id="persetujuan-pembayaran">
+        <h5 class="card-header">Persetujuan pembayaran</h5>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input type="hidden" name="pembayaran_perlu_persetujuan" value="0">
+                <input class="form-check-input" type="checkbox" name="pembayaran_perlu_persetujuan" value="1" id="pembayaran_perlu_persetujuan"
+                    {{ (string) $v('pembayaran_perlu_persetujuan') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="pembayaran_perlu_persetujuan">Edit pembayaran dan pembatalan pada tagihan lunas perlu persetujuan superadmin</label>
+            </div>
+            <div class="form-text">
+                Aktif: admin mengajukan perubahan beserta alasannya, dan data lama tetap berlaku sampai superadmin menyetujui.
+                Dimatikan = aturan lama, tanpa tombol Edit. Pengajuan yang sudah masuk tetap bisa diputus.
+            </div>
+        </div>
+    </div>
+    @endif
+
     {{-- Mitra tidak terdaftar --}}
     <div class="card mb-4" id="mitra-luar">
         <h5 class="card-header">Mitra tidak terdaftar &amp; invoice</h5>
