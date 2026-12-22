@@ -16,6 +16,14 @@ class WorkOrderPelanggan extends Model
         'manual' => 'boolean',
     ];
 
+    /** Nama alias (nama yang dikenal di lapangan) dari snapshot Billing; null bila kosong atau sama dengan nama. */
+    public function alias(): ?string
+    {
+        $alias = trim((string) ($this->snapshot['alias'] ?? ''));
+
+        return $alias !== '' && mb_strtolower($alias) !== mb_strtolower(trim((string) ($this->snapshot['nama'] ?? ''))) ? $alias : null;
+    }
+
     /** Garansi perbaikan: setiap pelanggan masuk WO (semua jalur pembuatan WO) dicek terhadap WO selesai sebelumnya. */
     protected static function booted(): void
     {

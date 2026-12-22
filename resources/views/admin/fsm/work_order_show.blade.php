@@ -75,14 +75,16 @@
                     <div class="fw-semibold">Desa {{ $wo->desa }}</div>
                     @if ($wo->jumlah_pelanggan_desa)<div class="small text-muted">±{{ $wo->jumlah_pelanggan_desa }} pelanggan menurut Billing saat WO dibuat</div>@endif
                 @endif
+                @php $pppoe = \App\Services\PppoePelanggan::untuk($wo->pelanggan); @endphp
                 @forelse ($wo->pelanggan as $p)
                     @php $s = $p->snapshot; @endphp
                     <div class="d-flex justify-content-between gap-2 py-1 {{ $loop->first ? '' : 'border-top' }}">
                         <div>
-                            {{ $s['nama'] ?? '-' }} <span class="text-muted small">{{ $s['kode'] ?? '' }}</span>
+                            {{ $s['nama'] ?? '-' }}@if ($p->alias()) <span class="text-primary">({{ $p->alias() }})</span>@endif <span class="text-muted small">{{ $s['kode'] ?? '' }}</span>
                             @if ($p->manual)<span class="badge bg-label-warning">manual</span>@endif
                             @if (! empty($s['rating']['score']))<span class="badge {{ $s['rating']['score'] >= (int) config('fsm.rating_tinggi', 8) ? 'bg-warning text-dark' : 'bg-label-secondary' }}">★ {{ $s['rating']['score'] }}</span>@endif
                             <div class="small text-muted">{{ $s['alamat'] ?? '' }}{{ ! empty($s['desa']) ? ', ' . $s['desa'] : '' }}{{ ! empty($s['telepon']) ? ' · ' . $s['telepon'] : '' }}</div>
+                            @if (! empty($pppoe[$p->id]))<div class="small">PPPoE: <code class="user-select-all">{{ $pppoe[$p->id] }}</code></div>@endif
                         </div>
                         @if ($p->billing_customer_id && punyaIzin('pelanggan.lihat'))
                             <a class="small text-nowrap" href="{{ route('pelanggan-billing.show', $p->billing_customer_id) }}">Billing</a>

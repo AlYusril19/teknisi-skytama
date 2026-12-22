@@ -65,6 +65,7 @@
             Pelanggan ({{ $wo->pelanggan->count() }})
         @endif
     </h6>
+    @php $pppoe = \App\Services\PppoePelanggan::untuk($wo->pelanggan); @endphp
     <ul class="list-group list-group-flush">
         @forelse ($wo->pelanggan as $p)
             @php
@@ -73,10 +74,11 @@
                 $wa = $telepon ? preg_replace('/^0/', '62', $telepon) : null;
             @endphp
             <li class="list-group-item">
-                <div class="fw-semibold">{{ $s['nama'] ?? '-' }} <span class="small text-muted">{{ $s['kode'] ?? '' }}</span>
+                <div class="fw-semibold">{{ $s['nama'] ?? '-' }}@if ($p->alias()) <span class="text-primary">({{ $p->alias() }})</span>@endif <span class="small text-muted">{{ $s['kode'] ?? '' }}</span>
                     @if (! empty($s['rating']['score']))<span class="badge {{ $s['rating']['score'] >= (int) config('fsm.rating_tinggi', 8) ? 'bg-warning text-dark' : 'bg-label-secondary' }}">★ {{ $s['rating']['score'] }}</span>@endif</div>
                 <div class="small">{{ $s['alamat'] ?? '' }}{{ ! empty($s['desa']) ? ', ' . $s['desa'] : '' }}</div>
                 @if (! empty($s['layanan']['paket']))<div class="small text-muted">Paket {{ $s['layanan']['paket'] }}</div>@endif
+                @if (! empty($pppoe[$p->id]))<div class="small">PPPoE: <code class="user-select-all">{{ $pppoe[$p->id] }}</code></div>@endif
                 <div class="d-flex flex-wrap gap-2 mt-1">
                     @if ($telepon)
                         <a href="tel:{{ $telepon }}" class="btn btn-sm btn-outline-primary"><i class="bx bx-phone"></i></a>

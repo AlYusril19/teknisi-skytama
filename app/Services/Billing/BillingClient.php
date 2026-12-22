@@ -262,6 +262,38 @@ class BillingClient
         return $hasil;
     }
 
+    /**
+     * Semua user PPPoE yang sudah dipetakan di Billing (GET network/monitoring/clients?state=all&type=pppoe).
+     * Dipakai untuk menampilkan user PPPoE pelanggan di work order.
+     *
+     * @return array<int, array{service_id:int, kode:?string, pppoe:string}>
+     *
+     * @throws BillingTidakTersedia
+     */
+    public function daftarPppoe(int $maksHalaman = 20): array
+    {
+        $hasil = [];
+        for ($hal = 1; $hal <= $maksHalaman; $hal++) {
+            $json = $this->get('network/monitoring/clients', ['state' => 'all', 'type' => 'pppoe', 'per_page' => 500, 'page' => $hal]);
+            foreach ($json['data'] ?? [] as $c) {
+                $u = trim((string) ($c['pppoe_username'] ?? ''));
+                if ($u === '') {
+                    continue;
+                }
+                $hasil[] = [
+                    'service_id' => (int) ($c['service_id'] ?? 0),
+                    'kode' => $c['customer']['code'] ?? null,
+                    'pppoe' => $u,
+                ];
+            }
+            if ($hal >= (int) ($json['meta']['last_page'] ?? 1)) {
+                break;
+            }
+        }
+
+        return $hasil;
+    }
+
     private static function ringkasRating(array $r): array
     {
         return [

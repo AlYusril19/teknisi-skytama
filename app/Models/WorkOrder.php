@@ -129,7 +129,7 @@ class WorkOrder extends Model
         if ($daftar->isEmpty()) {
             return 'Tanpa pelanggan';
         }
-        $nama = $daftar->first()->snapshot['nama'] ?? '-';
+        $nama = ($daftar->first()->snapshot['nama'] ?? '-') . (($alias = $daftar->first()->alias()) ? ' (' . $alias . ')' : '');
 
         return $daftar->count() > 1 ? $nama . ' + ' . ($daftar->count() - 1) . ' pelanggan lain' : $nama;
     }
