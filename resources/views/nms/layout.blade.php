@@ -99,6 +99,12 @@
     .pagination .disabled .page-link { opacity: .4; }
     nav p.small { color: var(--redup); font-size: 12px; }
     @media (max-width: 800px) { .samping { display: none; } .ciut .samping { display: none; } .isi { padding: 14px; } .grid2 { grid-template-columns: 1fr; } }
+    .kaki-samping .jeda-sesi.nyala { color: #fde68a; }
+    .sesi-idle-warning { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 200%); z-index: 2000; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px);
+      background: #241405; color: #fde68a; border: 1px solid #b45309; border-radius: 8px; padding: 10px 14px; font-size: 13.5px; box-shadow: 0 10px 30px rgba(0,0,0,.55); visibility: hidden; transition: transform .25s ease-out, visibility .25s; }
+    .sesi-idle-warning.show { transform: translate(-50%, 0); visibility: visible; }
+    .sesi-idle-warning i { font-size: 22px; }
+    .sesi-idle-warning button { background: #0c4a6e; border: 1px solid #0369a1; color: #fff; padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; white-space: nowrap; }
   </style>
   @stack('gaya')
 </head>
@@ -147,6 +153,7 @@
     <div class="kaki-samping">
       @if (punyaIzin('tiket'))<a href="{{ route('gangguan.index') }}" title="Gangguan pelanggan"><i class="bx bx-error-alt"></i><span class="teks">Gangguan pelanggan</span></a>@endif
       <a href="{{ url(\App\Services\HakAkses::halamanAwal(session('user_role')) ?? '/') }}" title="Kembali ke panel"><i class="bx bx-arrow-back"></i><span class="teks">Kembali ke panel</span></a>
+      @if ((int) config('session.idle_timeout', 10) > 0)<button type="button" class="jeda-sesi" id="tombol-jeda-sesi" aria-pressed="false"><i class="bx bx-time-five"></i><span class="teks">Jeda logout otomatis</span></button>@endif
       <button type="button" id="tombol-ciut" title="Ciutkan / lebarkan menu"><i class="bx bx-chevrons-left"></i><span class="teks">Ciutkan menu</span></button>
     </div>
   </aside>
@@ -202,7 +209,8 @@
     pengendali = new AbortController();
     if (!opsi.diam) document.body.classList.add('memuat');
     try {
-      const r = await fetch(url, { headers: { 'Accept': 'text/html' }, signal: pengendali.signal, credentials: 'same-origin' });
+      const r = await fetch(url, { headers: opsi.diam ? { 'Accept': 'text/html', 'X-Idle-Ignore': '1' } : { 'Accept': 'text/html' }, // segar otomatis bukan aktivitas user
+        signal: pengendali.signal, credentials: 'same-origin' });
       if (r.redirected && new URL(r.url).pathname !== new URL(url, location.href).pathname) { location.href = r.url; return; }
       if (r.status === 401 || r.status === 419) { location.reload(); return; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -289,6 +297,33 @@
   }
   setInterval(() => { tampilDenyut(); hitungMundur(); }, 1000);
   tampilDenyut(); hitungMundur();
+})();
+</script>
+{{-- Logout otomatis sama dengan panel lain (aktivitas dibagi antar-tab). Untuk layar monitoring bisa dijeda per tab. --}}
+<script>
+  window.AppConfig = Object.assign(window.AppConfig || {}, {
+    baseUrl: @json(rtrim(url('/'), '/')),
+    csrf: @json(csrf_token()),
+    idleTimeout: @json((int) config('session.idle_timeout', 10)),
+  });
+</script>
+<script src="{{ asset('js/sesi-idle.js') }}?v={{ filemtime(public_path('js/sesi-idle.js')) }}"></script>
+<script>
+(function () {
+  const tombol = document.getElementById('tombol-jeda-sesi');
+  if (!tombol || !window.SesiIdle) return;
+  const KUNCI = 'nms_jeda_sesi', menit = window.AppConfig.idleTimeout; // sessionStorage: hanya tab ini, hilang saat tab ditutup
+  let nyala = false;
+  try { nyala = sessionStorage.getItem(KUNCI) === '1'; } catch (e) { /* mode privat */ }
+  const terapkan = () => {
+    window.SesiIdle.tahan = nyala;
+    tombol.classList.toggle('nyala', nyala); tombol.setAttribute('aria-pressed', nyala);
+    tombol.querySelector('.teks').textContent = nyala ? 'Logout dijeda (monitoring)' : 'Jeda logout otomatis';
+    tombol.title = nyala ? 'Sesi tidak habis selama tab NMS ini terlihat di layar. Klik untuk kembali ke ' + menit + ' menit.'
+      : 'Logout otomatis setelah ' + menit + ' menit tanpa aktivitas. Klik untuk menjeda di tab ini (layar monitoring).';
+  };
+  tombol.addEventListener('click', () => { nyala = !nyala; try { sessionStorage.setItem(KUNCI, nyala ? '1' : '0'); } catch (e) { /* abaikan */ } terapkan(); });
+  terapkan();
 })();
 </script>
 @stack('skrip')

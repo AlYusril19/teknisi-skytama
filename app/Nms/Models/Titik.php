@@ -110,6 +110,15 @@ class Titik extends Model
         return self::formatKeterangan($this->keterangan);
     }
 
+    /** Sidik isi yang diedit user (bukan status / posisi): berbeda = sudah diubah sejak form dibuka. */
+    public function rev(): string
+    {
+        $isi = array_map(fn ($v) => $v === null ? null : (string) $v,
+            $this->only(['jenis', 'nama', 'induk_id', 'ip', 'kapasitas', 'lat', 'lng', 'alamat', 'keterangan']));
+
+        return substr(md5(json_encode($isi)), 0, 12);
+    }
+
     public function linkMaps(): ?string
     {
         return $this->lat !== null && $this->lng !== null

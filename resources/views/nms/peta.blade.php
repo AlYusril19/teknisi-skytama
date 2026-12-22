@@ -725,7 +725,7 @@
     if (document.hidden) { liveKet = 'jeda (tab tidak dilihat)'; return tandaLive(); } // lanjut saat tab dilihat lagi
     if (Date.now() - aktivitas > LIVE.henti_menit * 60000) { liveHenti = true; liveKet = `berhenti: tidak ada aktivitas ${LIVE.henti_menit} menit, gerakkan mouse untuk lanjut`; return tandaLive(); }
     try {
-      const r = await fetch(URL_LIVE, { headers: { Accept: 'application/json' } });
+      const r = await fetch(URL_LIVE, { headers: { Accept: 'application/json', 'X-Idle-Ignore': '1' } });
       if (r.ok) {
         liveTerakhir = await r.json(); liveTerakhir.diterima = Date.now();
         const jam = new Date(liveTerakhir.waktu).toLocaleTimeString('id-ID');
@@ -759,7 +759,7 @@
   }
 
   async function muat() {
-    const r = await fetch(URL_DATA, { headers: { Accept: 'application/json' } });
+    const r = await fetch(URL_DATA, { headers: { Accept: 'application/json', 'X-Idle-Ignore': '1' } });
     if (!r.ok) { document.getElementById('info').textContent = 'Gagal memuat data peta.'; return; }
     data = await r.json();
     tataLetak();

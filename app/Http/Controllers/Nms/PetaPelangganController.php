@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Nms;
 
 use App\Http\Controllers\Controller;
+use App\Nms\BillingNms;
 use App\Nms\Models\Kejadian;
 use App\Nms\Models\Pppoe;
 use App\Nms\Models\Titik;
 use App\Nms\Models\TitikPelanggan;
+use App\Nms\EditorPeta;
 use App\Nms\Pengumpul;
+use Illuminate\Http\Request;
 
 /** Peta pelanggan PPPoE per OLT → PON → ODC → ODP (hanya baca; status dari AnalisisTitik tiap putaran). */
 class PetaPelangganController extends Controller
@@ -24,10 +27,28 @@ class PetaPelangganController extends Controller
         return view('nms.peta_pelanggan', ['bolehKelola' => punyaIzin('nms.pelanggan.kelola')]);
     }
 
-    public function data()
+    /** Kabar berkala dari browser: versi data terkini + siapa saja yang sedang mengedit. */
+    public function live(Request $request)
+    {
+        abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
+        $d = $request->validate([
+            'tab' => ['required', 'string', 'alpha_num', 'max:20'],
+            'edit' => ['required', 'boolean'],
+            'titik' => ['nullable', 'integer'],
+        ]);
+        $edit = (bool) $d['edit'] && punyaIzin('nms.pelanggan.kelola');
+
+        return response()->json([
+            'versi' => EditorPeta::versi(),
+            'editor' => EditorPeta::kabar($d['tab'], (int) session('user_id'), mb_substr((string) (session('user_name') ?: 'User'), 0, 40), $edit, isset($d['titik']) ? (int) $d['titik'] : null),
+        ]);
+    }
+
+    public function data(BillingNms $billing)
     {
         abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
 
+        $versi = EditorPeta::versi(); // sebelum membaca data
         $titik = Titik::where('aktif', true)->get()->keyBy('id');
         $kejadian = Kejadian::terbuka()->whereNotNull('titik_id')->get()->keyBy('titik_id');
         $akarDari = function (Titik $t) use ($titik) {
@@ -49,19 +70,20 @@ class PetaPelangganController extends Controller
                 $sesi[$u] = $p;
             }
         }
-        $pelanggan = TitikPelanggan::whereIn('titik_id', $titik->keys())->orderBy('username')->get()->map(function ($tp) use ($sesi) {
+        $kenal = $billing->petaPppoeTersimpan(); // nama pelanggan yang belum pernah terlihat di router
+        $pelanggan = TitikPelanggan::whereIn('titik_id', $titik->keys())->orderBy('username')->get()->map(function ($tp) use ($sesi, $kenal) {
             $s = $sesi[$tp->username] ?? null;
 
             return [
                 'u' => $tp->username, 'titik_id' => (int) $tp->titik_id, 'status' => $tp->status ?? 'abaikan',
-                'sejak' => $tp->status_sejak?->toIso8601String(), 'nama' => $s?->pelanggan_nama, 'kode' => $s?->pelanggan_kode,
+                'sejak' => $tp->status_sejak?->toIso8601String(), 'nama' => $s?->pelanggan_nama ?? $kenal[$tp->username]['nama'] ?? null, 'kode' => $s?->pelanggan_kode ?? $kenal[$tp->username]['kode'] ?? null,
                 'router' => $s?->perangkat?->nama, 'ip' => $s?->ip, 'terlihat' => $s?->terlihat_at?->toIso8601String(),
                 'isolir' => in_array($tp->billing_state, TitikPelanggan::STATE_ABAIKAN, true), 'pppoe_id' => $s?->id,
             ];
         })->values();
 
         $data = $titik->values()->map(fn (Titik $t) => [
-            'id' => $t->id, 'jenis' => $t->jenis, 'label_jenis' => $t->labelJenis(), 'nama' => $t->nama,
+            'id' => $t->id, 'rev' => $t->rev(), 'jenis' => $t->jenis, 'label_jenis' => $t->labelJenis(), 'nama' => $t->nama,
             'induk_id' => $t->induk_id && $titik->has($t->induk_id) ? $t->induk_id : null,
             'induk_asli' => $t->induk_id, // termasuk induk nonaktif (tidak tampil di peta), dipakai form edit supaya tidak hilang
             'status' => $t->status, 'status_label' => $t->labelStatus(), 'sejak' => $t->status_sejak?->toIso8601String(),
@@ -76,6 +98,7 @@ class PetaPelangganController extends Controller
         $dipantau = $pelanggan->whereIn('status', ['online', 'offline']);
 
         return response()->json([
+            'versi' => $versi,
             'waktu' => (Pengumpul::terakhir()['waktu'] ?? null),
             'titik' => $data,
             'pelanggan' => $pelanggan,

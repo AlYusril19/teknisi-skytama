@@ -198,6 +198,9 @@ class TitikController extends Controller
             return $r;
         }
         $d = $request->validate($this->aturan($titik));
+        if ($r = $this->sudahDiubah($request, $titik)) {
+            return $r;
+        }
         if ($err = $this->periksa($d, $titik)) {
             return $this->gagal($request, $err);
         }
@@ -213,14 +216,18 @@ class TitikController extends Controller
 
         $pesan = "{$titik->namaLengkap()} disimpan.";
 
-        return $request->expectsJson() ? response()->json(['pesan' => $pesan]) : redirect()->route('nms.titik')->with('success', $pesan);
+        return $request->expectsJson() ? response()->json(['pesan' => $pesan, 'rev' => $titik->fresh()->rev()]) : redirect()->route('nms.titik')->with('success', $pesan);
     }
 
     /** Pindah / lepas induk saja (line yang diseret di peta pelanggan). */
     public function induk(Request $request, Titik $titik)
     {
         abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
-        $d = $request->validate(['induk_id' => ['present', 'nullable', 'integer', Rule::exists('nms_titik', 'id')]]);
+        // dari = induk yang dilihat user saat menarik line; berbeda = sudah dipindah user lain
+        $d = $request->validate(['induk_id' => ['present', 'nullable', 'integer', Rule::exists('nms_titik', 'id')], 'dari' => ['nullable', 'integer']]);
+        if ($request->has('dari') && (int) $d['dari'] !== (int) $titik->induk_id) {
+            return $this->gagal($request, "Line {$titik->namaLengkap()} baru saja diubah user lain. Peta sudah diperbarui, silakan cek lagi.", 409);
+        }
         if ($err = $this->periksa(['jenis' => $titik->jenis, 'nama' => $titik->nama, 'induk_id' => $d['induk_id']], $titik)) {
             return $this->gagal($request, $err);
         }
@@ -230,18 +237,40 @@ class TitikController extends Controller
         $pesan = $induk ? "{$titik->namaLengkap()} terhubung ke {$induk->namaLengkap()}." : "{$titik->namaLengkap()} dilepas dari induknya.";
         Audit::catat('nms.titik.induk', $titik, null, $pesan, $sebelum, $titik->only(['induk_id']));
 
-        return response()->json(['pesan' => $pesan]);
+        return response()->json(['pesan' => $pesan, 'rev' => $titik->fresh()->rev()]);
+    }
+
+    /** rev = sidik isi saat form dibuka. Berbeda dengan sekarang: tolak supaya isian user lain tidak tertimpa diam-diam. */
+    private function sudahDiubah(Request $request, Titik $titik)
+    {
+        return $request->filled('rev') && $request->input('rev') !== $titik->rev()
+            ? $this->gagal($request, "{$titik->namaLengkap()} baru saja diubah user lain. Cek data terbaru sebelum menyimpan lagi.", 409)
+            : null;
+    }
+
+    /** dari = ODP asal yang dilihat user (null = belum dipasang). @return list<string> username yang ODP-nya sudah berbeda */
+    private function pindahDuluan(Request $request, $user): array
+    {
+        if (! $request->has('dari')) {
+            return [];
+        }
+        $kini = TitikPelanggan::whereIn('username', $user)->pluck('titik_id', 'username');
+
+        return $user->filter(fn ($u) => (int) ($kini[$u] ?? 0) !== (int) $request->input('dari'))->values()->all();
     }
 
     /** Aturan tidak terpenuhi: form biasa kembali dengan pesan, peta (JSON) dapat 422. */
-    private function gagal(Request $request, string $pesan)
+    private function gagal(Request $request, string $pesan, int $status = 422)
     {
-        return $request->expectsJson() ? response()->json(['message' => $pesan], 422) : back()->withInput()->with('error', $pesan);
+        return $request->expectsJson() ? response()->json(['message' => $pesan], $status) : back()->withInput()->with('error', $pesan);
     }
 
     public function hapus(Request $request, Titik $titik)
     {
         if ($r = $this->nonaktif()) {
+            return $r;
+        }
+        if ($r = $this->sudahDiubah($request, $titik)) {
             return $r;
         }
         if ($titik->anak()->exists() || $titik->pelanggan()->exists()) {
@@ -262,10 +291,14 @@ class TitikController extends Controller
         $d = $request->validate([
             'username' => ['required', 'array', 'min:1', 'max:1000'],
             'username.*' => ['required', 'string', 'max:64'],
+            'dari' => ['nullable', 'integer'],
             'titik_id' => ['required', 'integer', Rule::exists('nms_titik', 'id')->where('jenis', 'odp')],
         ], ['titik_id.exists' => 'Pilih ODP tujuan.', 'username.required' => 'Centang minimal satu pelanggan.']);
         $odp = Titik::findOrFail($d['titik_id']);
         $user = collect($d['username'])->map(fn ($u) => mb_strtolower(trim($u)))->filter()->unique()->values();
+        if ($beda = $this->pindahDuluan($request, $user)) {
+            return $this->gagal($request, 'ODP pelanggan ' . implode(', ', array_slice($beda, 0, 5)) . ' baru saja diubah user lain. Silakan cek lagi.', 409);
+        }
         foreach ($user as $u) {
             TitikPelanggan::updateOrCreate(['username' => $u], ['titik_id' => $odp->id]);
         }
@@ -288,8 +321,12 @@ class TitikController extends Controller
         $d = $request->validate([
             'username' => ['required', 'array', 'min:1', 'max:1000'],
             'username.*' => ['required', 'string', 'max:64'],
+            'dari' => ['nullable', 'integer'],
         ], ['username.required' => 'Centang minimal satu pelanggan.']);
         $user = collect($d['username'])->map(fn ($u) => mb_strtolower(trim($u)))->unique();
+        if ($beda = $this->pindahDuluan($request, $user)) {
+            return $this->gagal($request, 'ODP pelanggan ' . implode(', ', array_slice($beda, 0, 5)) . ' baru saja diubah user lain. Silakan cek lagi.', 409);
+        }
         $n = TitikPelanggan::whereIn('username', $user)->delete();
         Audit::catat('nms.titik.lepas', 'TitikPelanggan', null, "Lepas {$n} pelanggan dari ODP: " . mb_substr($user->implode(', '), 0, 400));
 
@@ -305,12 +342,24 @@ class TitikController extends Controller
         }
         $d = $request->validate([
             'posisi' => ['required', 'array', 'max:2000'],
-            'posisi.*.x' => ['required', 'numeric', 'between:-100000,100000'],
-            'posisi.*.y' => ['required', 'numeric', 'between:-100000,100000'],
+            // x & y null = kembali ke tata letak otomatis (Rapikan)
+            'posisi.*.x' => ['present', 'nullable', 'numeric', 'between:-100000,100000', 'required_with:posisi.*.y'],
+            'posisi.*.y' => ['present', 'nullable', 'numeric', 'between:-100000,100000', 'required_with:posisi.*.x'],
+            'dari' => ['nullable', 'array', 'max:2000'],
+            'dari.*.x' => ['nullable', 'numeric'],
+            'dari.*.y' => ['nullable', 'numeric'],
         ]);
+        // dari = posisi yang diharapkan (dipakai Urungkan): bila sudah digeser user lain, tidak ada yang diubah
+        $bulat = fn ($v) => $v === null ? null : round((float) $v, 1);
+        $kini = $request->has('dari') ? Titik::whereIn('id', array_keys($d['posisi']))->get(['id', 'nama', 'jenis', 'x', 'y'])->keyBy('id') : collect();
+        foreach ($d['dari'] ?? [] as $id => $p) {
+            if (($t = $kini->get((int) $id)) && [$bulat($t->x), $bulat($t->y)] !== [$bulat($p['x'] ?? null), $bulat($p['y'] ?? null)]) {
+                return $this->gagal($request, "{$t->namaLengkap()} sudah digeser user lain, jadi tidak bisa diurungkan.", 409);
+            }
+        }
         $n = 0;
         foreach ($d['posisi'] as $id => $p) {
-            $n += Titik::whereKey((int) $id)->update(['x' => round($p['x'], 1), 'y' => round($p['y'], 1)]);
+            $n += Titik::whereKey((int) $id)->update(['x' => $bulat($p['x']), 'y' => $bulat($p['y'])]);
         }
 
         return response()->json(['disimpan' => $n]);

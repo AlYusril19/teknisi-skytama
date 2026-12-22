@@ -124,7 +124,7 @@
     grafik[id].render();
   }
   async function muat() {
-    const r = await fetch(URL_GRAFIK + '?rentang=' + rentang, { headers: { Accept: 'application/json' } });
+    const r = await fetch(URL_GRAFIK + '?rentang=' + rentang, { headers: { Accept: 'application/json', 'X-Idle-Ignore': '1' } });
     const d = r.ok ? await r.json() : { titik: [], sumber: 'mentah' };
     const s = [{ name: 'Unduh', data: seri(d.titik, 1) }, { name: 'Unggah', data: seri(d.titik, 2) }];
     if (d.sumber === 'jam') s.push({ name: 'Unduh puncak', data: seri(d.titik, 5) });
@@ -171,7 +171,7 @@
   }
   async function ambilLive() {
     if (Date.now() - mulai > LIVE_DETIK * 1000) return hentikan('Live berhenti otomatis setelah ' + Math.round(LIVE_DETIK / 60) + ' menit.');
-    const r = await fetch(URL_LIVE, { headers: { Accept: 'application/json' } });
+    const r = await fetch(URL_LIVE, { headers: { Accept: 'application/json', 'X-Idle-Ignore': '1' } });
     if (r.status === 429) return;
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return hentikan(d.pesan || 'Live gagal.');

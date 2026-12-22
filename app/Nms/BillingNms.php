@@ -41,6 +41,12 @@ class BillingNms
         return 'Billing menerima key. Total pelanggan PPPoE: ' . ($res->json('meta.total') ?? count($res->json('data') ?? [])) . '.';
     }
 
+    /** Hasil petaPppoe() yang masih tersimpan, tanpa memanggil Billing (kosong bila belum ada). */
+    public function petaPppoeTersimpan(): array
+    {
+        return $this->siap() ? (array) Cache::get('nms:billing:pppoe', []) : [];
+    }
+
     /**
      * @return array<string, array{kode: ?string, nama: ?string, paket: ?string, ip: ?string, state: ?string}> kunci = username PPPoE (huruf kecil)
      *

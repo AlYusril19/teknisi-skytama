@@ -29,7 +29,7 @@
 <div class="panel">
   <h2>{{ $t0 ? 'Ubah ' . $t0->namaLengkap() : 'Tambah titik' }}</h2>
   <form method="POST" action="{{ $t0 ? route('nms.titik.ubah', $t0) : route('nms.titik.simpan') }}">
-    @csrf @if ($t0) @method('PUT') @endif
+    @csrf @if ($t0) @method('PUT') <input type="hidden" name="rev" value="{{ $t0->rev() }}"> @endif
     <div class="form-grid">
       <div><label>Jenis</label><select name="jenis" id="jenis-titik" required>@foreach (\App\Nms\Models\Titik::JENIS as $k => $l)<option value="{{ $k }}" @selected(old('jenis', $t0->jenis ?? 'odp') === $k)>{{ $l }}</option>@endforeach</select></div>
       <div><label>Nama</label><input name="nama" required maxlength="80" value="{{ old('nama', $t0->nama ?? '') }}" placeholder="mis. ODP-KRJ-01"></div>

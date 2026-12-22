@@ -4,6 +4,7 @@
  * - peringatan muncul 60 detik sebelum logout, gerakkan kursor untuk tetap login
  * - aktivitas dibagi antar-tab lewat localStorage, jadi aktif di satu tab menjaga tab lain
  * - aktivitas dilaporkan ke server (POST /sesi/ping) maksimal sekali per menit
+ * - SesiIdle.tahan = true: logout dijeda selama tab ini terlihat (layar monitoring NMS, tombol di sidebar NMS)
  */
 (function () {
   'use strict';
@@ -102,6 +103,7 @@
 
   function tick() {
     if (loggingOut) return;
+    if (window.SesiIdle.tahan && !document.hidden) { onActivity(); return; }
     const idle = Date.now() - lastActivity();
     if (idle >= IDLE_MS) {
       logout();
@@ -114,6 +116,7 @@
 
   // dipakai script lain: jika server membalas sesi habis (401), arahkan ke login
   window.SesiIdle = {
+    tahan: false,
     handle(res) {
       if (res && res.status === 401) { toLogin(); return true; }
       return false;

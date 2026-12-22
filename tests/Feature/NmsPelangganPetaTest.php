@@ -303,6 +303,87 @@ class NmsPelangganPetaTest extends TestCase
         $this->assertSame(0, $lain->pelanggan()->count());
         $a->postJson(route('nms.titik.lepas'), ['username' => ['ani']])->assertOk()->assertJsonPath('pesan', '1 pelanggan dilepas dari ODP.');
         $this->assertSame(1, $odp->pelanggan()->count());
+
+        // peta: nama pelanggan yang belum pernah terlihat di router diambil dari data Billing yang tersimpan, tanpa memanggil Billing
+        $nama = fn () => collect($a->getJson(route('nms.peta-pelanggan.data'))->assertOk()->json('pelanggan'))->firstWhere('u', 'budi')['nama'];
+        $this->assertSame('Pak Budi', $nama());
+        Cache::flush();
+        $this->assertNull($nama());
+    }
+
+    public function test_edit_bersama_versi_editor_dan_tidak_saling_menimpa(): void
+    {
+        Peran::create(['kode' => 'cs', 'nama' => 'CS', 'portal' => 'admin', 'izin' => ['nms.pelanggan.lihat']]);
+        $odc = $this->titik('odc', 'ODC-1');
+        $odc2 = $this->titik('odc', 'ODC-2');
+        $odp = $this->titik('odp', 'ODP-1', $odc, ['kapasitas' => 8, 'lat' => -7.1, 'lng' => 112.5, 'x' => 10, 'y' => 20]);
+        $live = fn (int $id, string $role, string $tab, bool $edit, ?int $titik = null) => $this->masuk($id, $role, 'User ' . $id)
+            ->postJson(route('nms.peta-pelanggan.live'), ['tab' => $tab, 'edit' => $edit, 'titik' => $titik])->assertOk();
+        $peta = fn () => $this->masuk(1, 'superadmin')->getJson(route('nms.peta-pelanggan.data'))->assertOk();
+        $t = fn () => collect($peta()->json('titik'))->firstWhere('id', $odp->id);
+
+        // siapa yang mengedit: terlihat user lain, tidak termasuk tab sendiri; yang hanya melihat tidak tercatat
+        $this->assertSame([], $live(1, 'superadmin', 'tabA', true, $odp->id)->json('editor'));
+        $this->assertSame([['id' => 1, 'nama' => 'User 1', 'titik' => $odp->id]], $live(3, 'cs', 'tabB', true)->json('editor')); // cs tidak boleh kelola
+        $this->assertSame([], $live(1, 'superadmin', 'tabA', true)->json('editor'));
+        $live(1, 'superadmin', 'tabA', false);
+        $this->assertSame([], $live(3, 'cs', 'tabB', false)->json('editor'));
+        $live(1, 'superadmin', 'tabA', true);
+        $this->travel(\App\Nms\EditorPeta::BATAS_DETIK + 1)->seconds();
+        \Illuminate\Support\Facades\Cache::put('nms:peta-pelanggan:editor', ['1:tabA' => ['id' => 1, 'nama' => 'User 1', 'titik' => null, 'waktu' => time() - 60]], 60);
+        $this->assertSame([], $live(3, 'cs', 'tabB', false)->json('editor')); // tab ditutup tanpa pamit
+        $this->travelBack();
+
+        // versi berganti setiap simpan berhasil, tetap bila hanya dibaca / ditolak
+        $v = $peta()->json('versi');
+        $this->assertSame($v, $live(3, 'cs', 'tabB', false)->json('versi'));
+        $a = $this->masuk(1, 'superadmin');
+        $a->putJson(route('nms.titik.induk', $odp), ['induk_id' => 99999])->assertStatus(422);
+        $this->assertSame($v, $peta()->json('versi'));
+        $a->postJson(route('nms.titik.posisi'), ['posisi' => [$odp->id => ['x' => 30, 'y' => 40]]])->assertOk();
+        $this->assertNotSame($v, $peta()->json('versi'));
+
+        // form: rev lama ditolak 409 setelah user lain menyimpan; status / posisi tidak mengubah rev
+        $rev = $t()['rev'];
+        $odp->update(['status' => 'down', 'x' => 1]);
+        $this->assertSame($rev, $t()['rev']);
+        $isi = ['jenis' => 'odp', 'nama' => 'ODP-1', 'induk_id' => $odc->id, 'kapasitas' => 8, 'lat' => -7.1, 'lng' => 112.5, 'aktif' => 1];
+        $rev2 = $a->putJson(route('nms.titik.ubah', $odp), ['alamat' => 'Gang A', 'rev' => $rev] + $isi)->assertOk()->json('rev');
+        $this->assertSame($t()['rev'], $rev2);
+        $a->putJson(route('nms.titik.ubah', $odp), ['alamat' => 'Gang B', 'rev' => $rev] + $isi)->assertStatus(409);
+        $this->assertSame('Gang A', $odp->fresh()->alamat);
+        // Kelola ODP (form biasa): pesan, isian tetap, tidak menimpa
+        $a->put(route('nms.titik.ubah', $odp), ['alamat' => 'Gang C', 'rev' => $rev] + $isi)->assertSessionHas('error');
+        $this->assertSame('Gang A', $odp->fresh()->alamat);
+        $a->get(route('nms.titik', ['ubah' => $odp->id]))->assertSee('name="rev" value="' . $rev2 . '"', false);
+
+        // line: ditolak bila induknya sudah dipindah user lain
+        $a->putJson(route('nms.titik.induk', $odp), ['induk_id' => $odc2->id, 'dari' => $odc->id])->assertOk();
+        $a->putJson(route('nms.titik.induk', $odp), ['induk_id' => null, 'dari' => $odc->id])->assertStatus(409);
+        $a->putJson(route('nms.titik.induk', $odp), ['induk_id' => $odc->id, 'dari' => null])->assertStatus(409);
+        $this->assertSame($odc2->id, $odp->fresh()->induk_id);
+
+        // urungkan geser: ditolak utuh bila salah satu titik sudah digeser user lain
+        $odc->update(['x' => null, 'y' => null]);
+        $odp->update(['x' => 50, 'y' => 60]);
+        $kirim = fn (array $dariOdp) => $a->postJson(route('nms.titik.posisi'), ['posisi' => [$odc->id => ['x' => 1, 'y' => 1], $odp->id => ['x' => 2, 'y' => 2]],
+            'dari' => [$odc->id => ['x' => null, 'y' => null], $odp->id => $dariOdp]]);
+        $kirim(['x' => 51, 'y' => 60])->assertStatus(409);
+        $this->assertNull($odc->fresh()->x);
+        $kirim(['x' => 50, 'y' => 60])->assertOk()->assertJson(['disimpan' => 2]);
+
+        // pelanggan: pasang / lepas ditolak bila sudah dipindah user lain
+        $odp2 = $this->titik('odp', 'ODP-2');
+        $a->postJson(route('nms.titik.pasang'), ['username' => ['ani'], 'titik_id' => $odp->id, 'dari' => null])->assertOk();
+        $a->postJson(route('nms.titik.pasang'), ['username' => ['ani'], 'titik_id' => $odp2->id, 'dari' => null])->assertStatus(409);
+        $a->postJson(route('nms.titik.lepas'), ['username' => ['ani'], 'dari' => $odp2->id])->assertStatus(409);
+        $this->assertSame($odp->id, (int) TitikPelanggan::where('username', 'ani')->value('titik_id'));
+        $a->postJson(route('nms.titik.lepas'), ['username' => ['ani'], 'dari' => $odp->id])->assertOk();
+
+        // hapus (urungkan tambah titik): ditolak bila sudah diubah user lain
+        $a->deleteJson(route('nms.titik.hapus', $odp2), ['rev' => 'lama'])->assertStatus(409);
+        $a->deleteJson(route('nms.titik.hapus', $odp2), ['rev' => $odp2->fresh()->rev()])->assertOk();
+        $a->deleteJson(route('nms.titik.hapus', $odp2))->assertNotFound();
     }
 
     public function test_kelola_titik_validasi_pasang_lepas_dan_hapus(): void
@@ -351,6 +432,12 @@ class NmsPelangganPetaTest extends TestCase
         // posisi peta
         $admin->postJson(route('nms.titik.posisi'), ['posisi' => [$odpA->id => ['x' => 120.55, 'y' => 40]]])->assertOk()->assertJson(['disimpan' => 1]);
         $this->assertEquals(120.6, $odpA->fresh()->x);
+        // rapikan: null = kembali ke tata letak otomatis; setengah null ditolak
+        $admin->postJson(route('nms.titik.posisi'), ['posisi' => [$odpA->id => ['x' => null, 'y' => 40]]])->assertStatus(422);
+        $admin->postJson(route('nms.titik.posisi'), ['posisi' => [$odpA->id => ['y' => 40]]])->assertStatus(422);
+        $this->assertEquals([120.6, 40], [$odpA->fresh()->x, $odpA->fresh()->y]);
+        $admin->postJson(route('nms.titik.posisi'), ['posisi' => [$odpA->id => ['x' => null, 'y' => null]]])->assertOk()->assertJson(['disimpan' => 1]);
+        $this->assertSame([null, null], [$odpA->fresh()->x, $odpA->fresh()->y]);
 
         foreach (['nms.titik.tambah', 'nms.titik.pasang', 'nms.titik.lepas', 'nms.titik.hapus'] as $aksi) {
             $this->assertDatabaseHas('audit_log', ['aksi' => $aksi]);

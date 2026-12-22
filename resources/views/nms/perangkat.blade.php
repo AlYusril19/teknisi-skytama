@@ -144,7 +144,7 @@
   async function ambil(sensor, interfaceId) {
     const q = new URLSearchParams({ sensor, perangkat: PERANGKAT, rentang });
     if (interfaceId) q.set('interface', interfaceId);
-    const r = await fetch(URL_GRAFIK + '?' + q, { headers: { Accept: 'application/json' } });
+    const r = await fetch(URL_GRAFIK + '?' + q, { headers: { Accept: 'application/json', 'X-Idle-Ignore': '1' } });
     return r.ok ? r.json() : { titik: [], sumber: 'mentah' };
   }
 

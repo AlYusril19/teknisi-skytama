@@ -152,8 +152,9 @@ Route::middleware(['auth.api', 'portal:admin,teknisi'])->group(function () {
         Route::middleware('izin:nms.pelanggan.lihat,nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\PetaPelangganController::class)->group(function () {
             Route::get('/peta-pelanggan', 'peta')->name('peta-pelanggan');
             Route::get('/peta-pelanggan/data', 'data')->name('peta-pelanggan.data');
+            Route::post('/peta-pelanggan/live', 'live')->name('peta-pelanggan.live');
         });
-        Route::middleware('izin:nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\TitikController::class)->group(function () {
+        Route::middleware(['izin:nms.pelanggan.kelola', \App\Http\Middleware\KunciTitikNms::class])->controller(\App\Http\Controllers\Nms\TitikController::class)->group(function () {
             Route::get('/titik', 'index')->name('titik');
             Route::post('/titik', 'simpan')->name('titik.simpan');
             Route::put('/titik/{titik}', 'ubah')->name('titik.ubah')->whereNumber('titik');

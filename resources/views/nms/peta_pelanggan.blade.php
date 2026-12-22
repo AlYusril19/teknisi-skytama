@@ -45,10 +45,43 @@
   .peta-wadah.sederhana #panel { display: none; }
   #popup { position: fixed; z-index: 60; width: 300px; max-height: 70vh; overflow: hidden; pointer-events: none; display: none;
     background: rgba(13,21,36,.97); border: 1px solid #2a3b55; border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
+  #popup.terkunci { pointer-events: auto; overflow-y: auto; border-color: #38bdf8; }
+  .bilah-kunci { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .bilah-kunci .tutup-kunci { margin-left: auto; font-size: 16px; line-height: 1; padding: 4px 8px; }
+  .tombol-ciut { cursor: pointer; }
+  .tombol-ciut circle { fill: #0c4a6e; stroke: #38bdf8; stroke-width: 1.4; }
+  .tombol-ciut:hover circle { fill: #0369a1; }
+  .tombol-ciut path { stroke: #fff; stroke-width: 1.8; stroke-linecap: round; }
+  #peta.pasang .tombol-ciut, #peta.tambah .tombol-ciut { pointer-events: none; opacity: .4; }
+  .pel.dikunci { stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 4px #38bdf8); }
+  .simpul.dikunci .kartu-node { stroke-width: 3; filter: drop-shadow(0 0 5px #38bdf8); }
   .alat-peta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--redup); margin-top: 8px; }
   .legenda span i { display: inline-block; width: 18px; height: 4px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
   .legenda span b { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; margin-right: 5px; }
+  /* cari di peta */
+  .cari-peta { position: relative; }
+  .cari-peta input { width: 230px; padding: 4px 10px; font-size: 12.5px; }
+  #hasil-peta { position: absolute; z-index: 50; top: calc(100% + 4px); left: 0; width: 330px; max-width: 88vw; max-height: 340px; overflow-y: auto; margin: 0; padding: 4px; list-style: none;
+    background: #0d1524; border: 1px solid #2a3b55; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.55); font-size: 12.5px; }
+  #hasil-peta[hidden] { display: none; }
+  #hasil-peta li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; }
+  #hasil-peta li[role=option] { cursor: pointer; }
+  #hasil-peta li[aria-selected=true] { background: #12253b; }
+  #hasil-peta li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  #hasil-peta small { display: block; color: var(--redup); }
+  #hasil-peta .bulat { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .sorot { fill: none; stroke: #fde047; stroke-width: 3; pointer-events: none; animation: kedip 1s 4; }
+  @media (prefers-reduced-motion: reduce) { .sorot { animation: none; } }
+  /* edit bersama */
+  .sedang-edit { display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; font-size: 12.5px; color: var(--redup); }
+  .sedang-edit[hidden] { display: none; }
+  .sedang-edit .orang { display: inline-flex; align-items: center; gap: 6px; color: var(--teks); }
+  .sedang-edit .orang i { width: 9px; height: 9px; border-radius: 50%; }
+  .lapis-editor { pointer-events: none; }
+  .lapis-editor text { font-size: 10.5px; font-weight: 700; fill: #0a0f1a; }
+  .konflik { border: 1px solid #b45309; background: #241405; color: #fde68a; border-radius: 8px; padding: 10px; font-size: 12.5px; }
+  .konflik .aksi { margin-top: 8px; }
   /* mode edit */
   #peta.edit { border-color: #0369a1; }
   #peta.edit .simpul, #peta.edit .ruang-judul, #peta.edit .pegangan { cursor: grab; }
@@ -79,6 +112,8 @@
   .blok-pel .brs { display: flex; align-items: center; gap: 7px; padding: 4px 0; border-bottom: 1px dashed #1b2638; }
   .blok-pel .brs > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .blok-pel .brs small { display: block; color: var(--redup); }
+  .blok-pel details { margin-top: 8px; font-size: 12.5px; }
+  .blok-pel summary { cursor: pointer; color: var(--aksen); }
   .blok-pel .ket-cari { font-size: 11.5px; color: var(--redup); margin-top: 6px; }
   .form-peta .aksi { display: flex; gap: 6px; flex-wrap: wrap; }
   #kabar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 70; max-width: min(560px, 92vw); margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,.55); }
@@ -91,6 +126,10 @@
 <div class="atas">
   <div><h1>Peta pelanggan</h1><div class="sub" id="info">Memuat…</div></div>
   <div class="alat-peta">
+    <div class="cari-peta">
+      <input type="search" id="cari-peta" maxlength="60" autocomplete="off" placeholder="Cari pelanggan / ODP di peta" aria-label="Cari pelanggan atau titik di peta" role="combobox" aria-expanded="false" aria-controls="hasil-peta" aria-autocomplete="list">
+      <ul id="hasil-peta" role="listbox" aria-label="Hasil pencarian" hidden></ul>
+    </div>
     <button type="button" class="tombol kecil" id="ciut-semua"><i class="bx bx-collapse"></i> Ciutkan ke ODC</button>
     <button type="button" class="tombol kecil" id="buka-semua"><i class="bx bx-expand"></i> Buka semua</button>
     <button type="button" class="tombol kecil" id="tombol-mode" title="Detail: kartu titik + titik pelanggan + panel info. Sederhana: titik & kabel saja, info lewat popup."><i class="bx bx-detail"></i> <span>Tampilan: Detail</span></button>
@@ -104,6 +143,7 @@
 <div class="bilah-edit" id="bilah-edit" hidden>
   <button type="button" class="tombol kecil" id="tombol-tambah" aria-pressed="false"><i class="bx bx-plus"></i> Tambah titik</button>
   <button type="button" class="tombol kecil" id="tombol-line" aria-pressed="false"><i class="bx bx-git-commit"></i> Pasang line</button>
+  <button type="button" class="tombol kecil" id="tombol-rapi" title="Susun ulang semua titik secara otomatis"><i class="bx bx-align-left"></i> Rapikan semua</button>
   <button type="button" class="tombol kecil" id="tombol-urung" disabled><i class="bx bx-undo"></i> Urungkan</button>
   <span class="bantuan" id="bantuan-edit"></span>
 </div>
@@ -113,9 +153,9 @@
     <div><h3 data-isi="judul"></h3><div class="sub" data-isi="status" style="margin:0"></div></div>
     <div class="blok-pel" data-khusus="pelanggan" hidden>
       <label for="fp-cari-pel" data-isi="jumlah-pel"></label>
-      <input id="fp-cari-pel" type="search" maxlength="60" placeholder="Cari nama, kode, username untuk dipasang">
+      <input id="fp-cari-pel" type="search" maxlength="60" placeholder="Ketik nama, kode, atau username untuk memasang">
       <div data-isi="hasil-pel" aria-live="polite"></div>
-      <div class="daftar-pel-odp" data-isi="terpasang"></div>
+      <details data-isi="lipat"><summary data-isi="ringkas-pel"></summary><div class="daftar-pel-odp" data-isi="terpasang"></div></details>
     </div>
     <div data-khusus="jenis"><label for="fp-jenis">Jenis</label><select id="fp-jenis" name="jenis">@foreach (\App\Nms\Models\Titik::JENIS as $k => $l)<option value="{{ $k }}">{{ $l }}</option>@endforeach</select></div>
     <div><label for="fp-nama">Nama</label><input id="fp-nama" name="nama" required maxlength="80"></div>
@@ -136,11 +176,13 @@
       <button type="button" class="tombol" data-aksi="tutup">Tutup</button>
       <button type="button" class="tombol" data-aksi="cabang"><i class="bx bx-plus"></i> Tambah cabang</button>
       <button type="button" class="tombol" data-aksi="ciut"></button>
+      <button type="button" class="tombol" data-aksi="rapi" title="Susun ulang semua titik di bawah titik ini"><i class="bx bx-align-left"></i> Rapikan blok</button>
     </div>
     <div class="petunjuk" style="margin:0" data-khusus="kelola"><a data-isi="kelola">Ubah jenis, nonaktifkan, atau hapus di Kelola ODP</a></div>
   </form>
 </template>
 @endif
+<div class="sedang-edit" id="sedang-edit" role="status" hidden></div>
 <div class="statbar" id="statbar"></div>
 <div class="peta-wadah" id="wadah-peta">
   <svg id="peta"></svg>
@@ -156,7 +198,7 @@
   <span><b style="background:#1f2937;border:1px solid #475569"></b>Tidak dipantau (isolir / nonaktif / belum online)</span>
   <span><i style="background:repeating-linear-gradient(90deg,#ef4444 0 5px,transparent 5px 9px)"></i>Kabel menuju titik down: cek kabel / splitter di sini</span>
   @if ($bolehKelola)<span>Mode edit: geser titik atau judul kotak (satu blok ikut pindah), klik titik untuk mengubah data (ODP: sekaligus pasang / lepas pelanggan), Pasang line untuk menghubungkan, Tambah titik untuk membuat OLT/PON/ODC/ODP baru</span>@endif
-  <span>Klik titik yang bercabang / judul kotak = ciutkan / buka · klik pelanggan = detail PPPoE · scroll = zoom, geser area kosong = pindah</span>
+  <span>Klik titik / pelanggan / judul kotak = kunci detailnya (Esc atau klik area kosong = lepas) · tombol − / + atau klik ganda = ciutkan / buka cabang · scroll = zoom, geser area kosong = pindah</span>
 </div>
 @endsection
 
@@ -164,6 +206,7 @@
 <script>
 (() => {
   const URL_DATA = @json(route('nms.peta-pelanggan.data'));
+  const URL_LIVE = @json(route('nms.peta-pelanggan.live'));
   const URL_POSISI = @json($bolehKelola ? route('nms.titik.posisi') : null);
   const URL_PPPOE = @json(url('/nms/pppoe')) + '/';
   const URL_TITIK = @json($bolehKelola ? route('nms.titik') : null);
@@ -183,7 +226,11 @@
   // mode edit: selalu mati saat halaman dibuka, supaya titik tidak tergeser tanpa sengaja
   let edit = false, pasang = false, tambah = false, calon = null, kotakTampil = [], pilihan = null, kotor = false, sibuk = false, versi = 0, tertunda = false, habisGeser = false;
   const tumpuk = []; // langkah yang bisa diurungkan: { label, balik: () => Promise }
+  // edit bersama: versi data yang tampil, editor lain, titik yang simpannya masih berjalan
+  let editor = [], gerak = null, revForm = null, nomorSimpan = 0, ditolak = false;
+  const menunggu = {}, TAB = Math.random().toString(36).slice(2, 12);
   let data = null, pos = {}, vb = null, vbManual = false, tunjuk = null, berubah = new Set();
+  let kunci = null, klikAkhir = null; // detail yang dikunci dengan klik (mode lihat): { id, u } — tidak berganti saat kursor melewati titik lain
   let ciut = new Set(JSON.parse(localStorage.getItem('nms-peta-pel-ciut') || '[]'));
   let sederhana = localStorage.getItem('nms-peta-pel-mode') === 'sederhana';
 
@@ -209,29 +256,36 @@
   const punyaAnak = id => (anak[id] || []).length > 0;
 
   // ---------- tata letak otomatis (kiri → kanan), posisi tersimpan dipakai bila ada ----------
-  const tinggiBaris = t => {
-    if (sederhana) return 54;
-    const n = t.jenis === 'odp' && !ciut.has(t.id) ? (pelPer[t.id] || []).length : 0;
+  // penuh = seolah semua cabang terbuka di tampilan Detail (dipakai Rapikan blok, supaya cukup longgar di semua tampilan)
+  const tinggiBaris = (t, penuh = false) => {
+    if (sederhana && !penuh) return 54;
+    const n = t.jenis === 'odp' && (penuh || !ciut.has(t.id)) ? (pelPer[t.id] || []).length : 0;
     return Math.max(KARTU_H + 22, 26 + Math.ceil(n / PER_BARIS) * JARAK_PEL + 8);
   };
   // lebar kolom berikutnya: ODP (estafet) memberi ruang untuk deretan titik pelanggannya
-  const lebarKolom = t => {
-    const n = t.jenis === 'odp' && !sederhana && !ciut.has(t.id) ? Math.min(PER_BARIS, (pelPer[t.id] || []).length) : 0;
+  const lebarKolom = (t, penuh = false) => {
+    const n = t.jenis === 'odp' && (penuh || (!sederhana && !ciut.has(t.id))) ? Math.min(PER_BARIS, (pelPer[t.id] || []).length) : 0;
     return n ? Math.max(KOLOM, KARTU_W + 14 + n * JARAK_PEL + 60) : KOLOM;
   };
-  const tataLetak = () => {
+  /** Posisi otomatis untuk titik-titik akar dan semua cabangnya. @return [posisi per id, y terakhir] */
+  const susunOtomatis = (daftarAkar, penuh = false) => {
     const auto = {}; let yy = 40;
     const tempat = (t, x, jejak) => {
-      const c = ciut.has(t.id) ? [] : (anak[t.id] || []).filter(x => !jejak.has(x.id));
-      if (!c.length) { const h = tinggiBaris(t); auto[t.id] = { x, y: yy + h / 2 }; yy += h; return; }
+      const c = ciut.has(t.id) && !penuh ? [] : (anak[t.id] || []).filter(x => !jejak.has(x.id));
+      if (!c.length) { const h = tinggiBaris(t, penuh); auto[t.id] = { x, y: yy + h / 2 }; yy += h; return; }
       yy += PAD + JUDUL; // ruang untuk judul & tepi kotak grup
-      c.forEach(a => tempat(a, x + lebarKolom(t), new Set([...jejak, a.id])));
+      c.forEach(a => tempat(a, x + lebarKolom(t, penuh), new Set([...jejak, a.id])));
       yy += PAD;
       auto[t.id] = { x, y: (auto[c[0].id].y + auto[c[c.length - 1].id].y) / 2 };
     };
-    akar.forEach(t => { tempat(t, 60, new Set([t.id])); yy += 34; });
+    daftarAkar.forEach(t => { tempat(t, 60, new Set([t.id])); yy += 34; });
+    return [auto, yy];
+  };
+  const tataLetak = () => {
+    gerak = null;
+    let [auto, yy] = susunOtomatis(akar);
     data.titik.forEach(t => {
-      if (berubah.has(t.id) && pos[t.id]) return; // sedang/baru digeser di browser ini
+      if (berubah.has(t.id) && pos[t.id]) return; // sedang digeser / simpannya belum dijawab server
       pos[t.id] = (t.x != null && t.y != null) ? { x: t.x, y: t.y } : (auto[t.id] || { x: 60, y: yy += 60 });
     });
   };
@@ -295,7 +349,7 @@
     // titik
     tampak.forEach(t => {
       const p = pos[t.id], w = WARNA[t.status] || '#64748b';
-      const g = el('g', { class: 'simpul' + (edit && pilihan === t.id ? ' dipilih' : ''), 'data-titik': t.id, transform: `translate(${p.x},${p.y})` }, simpul);
+      const g = el('g', { class: 'simpul' + (edit && pilihan === t.id ? ' dipilih' : '') + (kunci?.id === t.id && !kunci.u ? ' dikunci' : ''), 'data-titik': t.id, transform: `translate(${p.x},${p.y})` }, simpul);
       const isCiut = ciut.has(t.id) && punyaAnak(t.id);
       if (t.status === 'down') {
         el('rect', { x: -40, y: (sederhana ? -36 : -KARTU_H / 2 - 18), width: 80, height: 14, rx: 7, fill: '#7f1d1d', class: 'kedip' }, g);
@@ -304,31 +358,71 @@
       if (sederhana) {
         el('circle', { r: 16, fill: '#0f1b2e', stroke: w, 'stroke-width': t.status === 'down' ? 3.5 : 2.2, class: 'kartu-node' }, g);
         el('text', { y: 3.5, 'text-anchor': 'middle', fill: WARNA_JENIS[t.jenis], style: 'font-size:8.5px;font-weight:700' }, g).textContent = t.label_jenis;
-        el('text', { y: 30, 'text-anchor': 'middle', class: 'nama-bawah' }, g).textContent = potong(t.nama, 18) + (isCiut ? ' (+)' : '');
+        el('text', { y: 30, 'text-anchor': 'middle', class: 'nama-bawah' }, g).textContent = potong(t.nama, 18);
       } else {
         el('rect', { x: -KARTU_W / 2, y: -KARTU_H / 2, width: KARTU_W, height: KARTU_H, rx: 8, fill: '#0f1b2e', stroke: w, 'stroke-width': t.status === 'down' ? 3 : 1.6, class: 'kartu-node' }, g);
         el('rect', { x: -KARTU_W / 2, y: -KARTU_H / 2, width: 5, height: KARTU_H, rx: 2, fill: w }, g);
         el('text', { x: -KARTU_W / 2 + 12, y: -5, class: 'nama' }, g).innerHTML = `<tspan fill="${WARNA_JENIS[t.jenis]}">${esc(t.label_jenis)}</tspan> ${esc(potong(t.nama, 17))}`;
         let sub;
-        if (isCiut) { const r = ringkasCiut(t.id); sub = `${r.on}/${r.tot} online · ${r.odp} ODP${r.down ? ' · ' + r.down + ' down' : ''} (+)`; }
+        if (isCiut) { const r = ringkasCiut(t.id); sub = `${r.on}/${r.tot} online · ${r.odp} ODP${r.down ? ' · ' + r.down + ' down' : ''}`; }
         else if (t.jenis === 'olt' && t.ip) sub = (t.ping_ok === false ? 'ping gagal' : t.ping_ms != null ? `ping ${(+t.ping_ms).toFixed(1)} ms` : 'ping –') + ` · ${t.pantau - t.offline}/${t.pantau}`;
         else sub = t.pantau ? `${t.pantau - t.offline}/${t.pantau} online${t.tak_tahu ? ' · ' + t.tak_tahu + ' ?' : ''}` : (t.tak_tahu ? `${t.tak_tahu} tidak diketahui` : 'tanpa pelanggan dipantau');
         el('text', { x: -KARTU_W / 2 + 12, y: 12, class: 'kecil' }, g).textContent = sub;
         // pelanggan ODP = titik kecil di kanan kartu
         if (t.jenis === 'odp' && !ciut.has(t.id)) (pelPer[t.id] || []).forEach((c, n) => {
           const cx = KARTU_W / 2 + 14 + (n % PER_BARIS) * JARAK_PEL, cy = -KARTU_H / 2 + 7 + Math.floor(n / PER_BARIS) * JARAK_PEL;
-          const d = el('circle', { cx, cy, r: 4.6, fill: WARNA[c.status] || '#334155', stroke: c.status === 'abaikan' ? '#475569' : 'none', class: 'pel' }, g);
+          const d = el('circle', { cx, cy, r: 4.6, fill: WARNA[c.status] || '#334155', stroke: c.status === 'abaikan' ? '#475569' : 'none', class: 'pel' + (kunci?.id === t.id && kunci.u === c.u ? ' dikunci' : '') }, g);
           d.addEventListener('mouseenter', e => { e.stopPropagation(); tampilkan({ pel: c }); });
           d.addEventListener('mousedown', e => e.stopPropagation());
-          d.addEventListener('click', e => { e.stopPropagation(); if (edit) return klikTitik(t.id); if (c.pppoe_id) location.href = URL_PPPOE + c.pppoe_id; });
+          d.addEventListener('click', e => { e.stopPropagation(); if (edit) klikTitik(t.id); else aturKunci(t.id, c.u); });
         });
       }
       g.addEventListener('mouseenter', () => tampilkan({ titik: t }));
       g.addEventListener('mousedown', e => mulaiGeser(e, t.id, false));
+      if (punyaAnak(t.id)) {
+        const b = el('g', { class: 'tombol-ciut', transform: `translate(${sederhana ? 19 : KARTU_W / 2},0)` }, g);
+        el('circle', { r: 8 }, b); el('path', { d: isCiut ? 'M-3.5,0H3.5M0,-3.5V3.5' : 'M-3.5,0H3.5' }, b);
+        el('title', {}, b).textContent = isCiut ? 'Buka cabang' : 'Ciutkan cabang';
+        b.addEventListener('mousedown', e => { e.stopPropagation(); if (e.button === 0) { e.preventDefault(); akhiriGerak(); toggleCiut(t.id); } });
+      }
     });
     if (calon && calon.x != null) el('rect', { x: calon.x - (sederhana ? 16 : KARTU_W / 2), y: calon.y - (sederhana ? 16 : KARTU_H / 2), width: sederhana ? 32 : KARTU_W, height: sederhana ? 32 : KARTU_H, rx: sederhana ? 16 : 8, class: 'calon' }, svg);
+    gambarEditor();
     if (!vbManual) pas(); else terapkanVb();
   };
+
+  // ---------- editor lain & gerakan dari user lain ----------
+  const WARNA_EDITOR = ['#f472b6', '#a78bfa', '#38bdf8', '#34d399', '#fb923c', '#facc15'];
+  const warnaEditor = e => WARNA_EDITOR[e.id % WARNA_EDITOR.length];
+  const gambarEditor = () => {
+    svg.querySelector('.lapis-editor')?.remove();
+    const lapis = el('g', { class: 'lapis-editor' }, svg), per = {};
+    editor.forEach(e => { if (e.titik && byId[e.titik] && !tersembunyi(e.titik)) (per[e.titik] = per[e.titik] || []).push(e); });
+    Object.entries(per).forEach(([id, orang]) => {
+      const p = pos[id], w = warnaEditor(orang[0]), lw = sederhana ? 44 : KARTU_W + 10, lh = sederhana ? 44 : KARTU_H + 10, nama = potong(orang.map(o => o.nama).join(', '), 26);
+      el('rect', { x: p.x - lw / 2, y: p.y - lh / 2, width: lw, height: lh, rx: sederhana ? 22 : 11, fill: 'none', stroke: w, 'stroke-width': 2.5 }, lapis);
+      el('rect', { x: p.x - lw / 2, y: p.y + lh / 2 + 2, width: nama.length * 6.4 + 14, height: 16, rx: 5, fill: w }, lapis);
+      el('text', { x: p.x - lw / 2 + 7, y: p.y + lh / 2 + 14 }, lapis).textContent = nama;
+    });
+    const b = document.getElementById('sedang-edit'); b.hidden = !editor.length;
+    b.innerHTML = '<span>Sedang mengedit:</span>' + editor.map(e => `<span class="orang"><i style="background:${warnaEditor(e)}"></i>${esc(e.nama)}${e.titik && byId[e.titik] ? ` · ${esc(namaT(byId[e.titik]))}` : ''}</span>`).join('');
+  };
+  /** Titik yang berpindah (digeser / dipasang user lain) bergerak halus dari posisi lama ke posisi barunya. */
+  const gerakkan = lama => {
+    const ids = data.titik.map(t => t.id).filter(i => lama[i] && !tersembunyi(i) && Math.hypot(lama[i].x - pos[i].x, lama[i].y - pos[i].y) > 1);
+    if (!ids.length || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return gambar();
+    const g = gerak = { tuju: Object.fromEntries(ids.map(i => [i, pos[i]])) }, t0 = performance.now();
+    const langkah = kini => {
+      if (gerak !== g) return;
+      const f = Math.min(1, (kini - t0) / 400), h = 1 - (1 - f) ** 3;
+      ids.forEach(i => { pos[i] = f < 1 ? { x: lama[i].x + (g.tuju[i].x - lama[i].x) * h, y: lama[i].y + (g.tuju[i].y - lama[i].y) * h } : g.tuju[i]; });
+      if (f === 1) gerak = null;
+      gambar(); if (f < 1) requestAnimationFrame(langkah);
+    };
+    langkah(t0); requestAnimationFrame(langkah);
+    setTimeout(() => { if (gerak === g) akhiriGerak(); }, 700); // browser menahan animasi (jendela tertutup): langsung ke posisi akhir
+  };
+  const akhiriGerak = () => { if (gerak) { Object.assign(pos, gerak.tuju); gerak = null; gambar(); } };
 
   // ---------- panel / popup ----------
   const baris = (a, b) => `<div class="baris"><span>${a}</span><span>${b}</span></div>`;
@@ -361,28 +455,44 @@
       baris('Kode', esc(c.kode || '–')) + baris('Username', esc(c.u)) + baris('ODP', esc(odp ? odp.nama : '–')) +
       baris('Router', esc(c.router || '–')) + baris('IP', esc(c.ip || '–')) + baris('Terakhir terlihat', sejak(c.terlihat)) +
       (c.isolir ? '<div class="petunjuk">Isolir / nonaktif / belum pernah online di Billing: tidak dihitung saat menentukan ODP down.</div>' : '') +
-      (c.pppoe_id ? '<div class="petunjuk">Klik untuk detail PPPoE.</div>' : '');
+      (!kunci ? '<div class="petunjuk">Klik supaya detailnya tetap terbuka.</div>'
+        : c.pppoe_id ? `<div style="margin-top:12px"><a class="tombol utama" href="${URL_PPPOE + c.pppoe_id}"><i class="bx bx-user"></i> Buka halaman pelanggan</a></div>`
+        : '<div class="petunjuk">Halaman pelanggan belum ada: username ini belum pernah terlihat di router.</div>');
   };
   const isiKabel = ([a, b]) => `<h3>Kabel</h3><div class="sub">${esc(a.label_jenis + ' ' + a.nama)} → ${esc(b.label_jenis + ' ' + b.nama)}</div>` +
     baris('Status hilir', esc(b.status_label)) + baris('Pelanggan di hilir', `${b.pantau - b.offline}/${b.pantau} online`) +
     (b.status === 'down' ? `<div class="gangguan"><b>Cek kabel ini</b> atau splitter di ${esc(b.nama)}: semua pelanggan di hilirnya padam sementara ${esc(a.nama)} masih ada yang hidup.</div>` : '');
-  const kosong = () => `<h3>Info</h3><div class="petunjuk">Arahkan kursor ke titik, kabel, atau pelanggan untuk melihat detail di sini.</div>`;
-  const tampilkan = x => {
-    if (edit) return; // mode edit: panel dikunci ke titik yang diklik
+  const kosong = () => `<h3>Info</h3><div class="petunjuk">Arahkan kursor ke titik, kabel, atau pelanggan untuk melihat detail di sini. Klik titik supaya detailnya tetap terbuka.</div>`;
+  /** Kunci (klik / hasil cari) atau lepas detail di mode lihat. */
+  const aturKunci = (id, u = null) => { kunci = id ? { id, u } : null; if (kunci) segarKunci(); else tampilkan(null); gambar(); };
+  const segarKunci = () => {
+    const t = byId[kunci.id], c = kunci.u && (pelPer[kunci.id] || []).find(c => c.u === kunci.u);
+    if (!t) { kunci = null; return tampilkan(null); } // titiknya sudah dihapus
+    tampilkan(c ? { pel: c } : { titik: t }, true);
+  };
+  const tampilkan = (x, paksa = false) => {
+    if (edit || (kunci && !paksa)) return; // mode edit / detail dikunci: tidak mengikuti kursor
     tunjuk = x;
-    const html = !x ? kosong() : x.titik ? isiTitik(x.titik) : x.pel ? isiPel(x.pel) : isiKabel(x.kabel);
-    if (sederhana) { popup.innerHTML = html; popup.style.display = x ? 'block' : 'none'; posisiPopup(); }
-    else panel.innerHTML = html;
+    const html = (kunci ? `<div class="bilah-kunci">${!kunci.u && punyaAnak(kunci.id) ? `<button type="button" class="tombol kecil ciut-kunci">${ciut.has(kunci.id) ? 'Buka cabang' : 'Ciutkan cabang'}</button>` : ''}<button type="button" class="tombol kecil tutup-kunci" title="Tutup detail (Esc)" aria-label="Tutup detail">&times;</button></div>` : '') + (!x ? kosong() : x.titik ? isiTitik(x.titik) : x.pel ? isiPel(x.pel) : isiKabel(x.kabel));
+    const wadah = sederhana ? popup : panel, geserTurun = wadah.scrollTop, baru = kunci && !popup.classList.contains('terkunci');
+    popup.classList.toggle('terkunci', !!kunci && sederhana);
+    wadah.innerHTML = html;
+    if (sederhana) { popup.style.display = x ? 'block' : 'none'; posisiPopup(baru); }
+    if (kunci) {
+      wadah.scrollTop = geserTurun;
+      wadah.querySelector('.tutup-kunci').addEventListener('click', () => aturKunci(null));
+      wadah.querySelector('.ciut-kunci')?.addEventListener('click', () => toggleCiut(kunci.id));
+    }
   };
   let mx = 0, my = 0;
-  const posisiPopup = () => {
-    if (popup.style.display !== 'block') return;
+  const posisiPopup = (paksa = false) => {
+    if (popup.style.display !== 'block' || (kunci && !paksa)) return; // dikunci: popup diam di tempatnya
     const w = popup.offsetWidth, h = popup.offsetHeight;
     popup.style.left = Math.min(mx + 16, innerWidth - w - 8) + 'px';
     popup.style.top = Math.min(my + 16, innerHeight - h - 8) + 'px';
   };
   document.addEventListener('mousemove', e => { mx = e.clientX; my = e.clientY; posisiPopup(); });
-  svg.addEventListener('mouseleave', () => { if (sederhana) popup.style.display = 'none'; });
+  svg.addEventListener('mouseleave', () => { if (sederhana && !kunci) popup.style.display = 'none'; });
 
   // ---------- zoom & geser ----------
   const ukuran = () => ({ w: svg.clientWidth || 1000, h: svg.clientHeight || 600 });
@@ -407,7 +517,7 @@
   let geser = null;
   const mulaiGeser = (e, id, grup) => {
     e.stopPropagation(); if (e.button !== 0) return;
-    e.preventDefault(); document.activeElement?.blur?.();
+    e.preventDefault(); document.activeElement?.blur?.(); akhiriGerak();
     const p = titikSvg(e); habisGeser = false;
     if (edit && pasang && !grup) { mulaiLine(id, p); return; }
     const ids = grup || ciut.has(id) ? [id, ...turunan(id)] : [id]; // titik yang diciutkan membawa isinya
@@ -425,7 +535,7 @@
     }
     const p = titikSvg(e), dx = p.x - geser.awal.x, dy = p.y - geser.awal.y;
     if (!geser.pindah && Math.hypot(e.clientX - geser.cx, e.clientY - geser.cy) < 4) return;
-    if (!edit) { geser = { jenis: 'peta', cx: geser.cx, cy: geser.cy, vb: geser.vb }; svg.classList.add('geser-peta'); return; } // titik terkunci: yang bergeser petanya
+    if (!edit) { geser = { jenis: 'peta', cx: geser.cx, cy: geser.cy, vb: geser.vb }; habisGeser = true; svg.classList.add('geser-peta'); return; } // titik terkunci: yang bergeser petanya
     geser.pindah = true; vbManual = true;
     geser.ids.forEach(i => { pos[i] = { x: geser.asal[i].x + dx, y: geser.asal[i].y + dy }; berubah.add(i); });
     if (!rafAntre) { rafAntre = true; requestAnimationFrame(() => { rafAntre = false; gambar(); }); }
@@ -435,15 +545,22 @@
     const g = geser; geser = null; svg.classList.remove('geser-peta');
     if (g.jenis === 'line') selesaiLine(e, g);
     else if (g.jenis === 'titik' && !g.pindah) { // klik
-      if (edit && !g.grup) klikTitik(g.id);
-      else if (punyaAnak(g.id)) toggleCiut(g.id);
+      const ganda = !tambah && klikAkhir?.id === g.id && performance.now() - klikAkhir.t < 400; // dihitung sendiri: gambar ulang membuat dblclick browser tidak andal
+      klikAkhir = ganda ? null : { id: g.id, t: performance.now() };
+      if (ganda) { if (punyaAnak(g.id)) toggleCiut(g.id); }
+      else if (edit) klikTitik(g.id);
+      else aturKunci(g.id);
     } else if (g.jenis === 'titik') {
       const baru = Object.fromEntries(g.ids.map(i => [i, { ...pos[i] }]));
-      simpanPosisi(baru, g.asal).then(ok => { if (ok) catat(`geser ${g.ids.length > 1 ? 'blok ' : ''}${namaT(byId[g.id])}`, () => simpanPosisi(g.asal, baru)); });
-    } else if (g.jenis === 'peta' && tambah && !habisGeser && svg.contains(e.target)) taruhTitik(titikSvg(e));
+      simpanPosisi(baru, g.asal).then(ok => { if (ok) catat(`geser ${g.ids.length > 1 ? 'blok ' : ''}${namaT(byId[g.id])}`, () => simpanPosisi(g.asal, baru, true)); });
+    } else if (g.jenis === 'peta' && !edit && kunci && !habisGeser) aturKunci(null); // klik area kosong
+    else if (g.jenis === 'peta' && tambah && !habisGeser && svg.contains(e.target)) taruhTitik(titikSvg(e));
     if (tertunda && data) { tertunda = false; tataLetak(); gambar(); }
   });
-  const toggleCiut = id => { ciut.has(id) ? ciut.delete(id) : ciut.add(id); simpanCiut(); tataLetak(); gambar(); };
+  const toggleCiut = id => { ciut.has(id) ? ciut.delete(id) : ciut.add(id); simpanCiut(); tataLetak(); gambar();
+    if (kunci) segarKunci();
+    const b = edit && pilihan === id && panel.querySelector('[data-aksi=ciut]'); if (b) b.textContent = ciut.has(id) ? 'Buka cabang' : 'Ciutkan cabang';
+  };
 
   const klikTitik = id => tambah ? taruhCabang(id) : pilihTitik(id);
 
@@ -459,20 +576,36 @@
     try { r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF, Accept: 'application/json' }, body: JSON.stringify(isi) }); }
     catch { throw new Error('Tidak tersambung ke server. Perubahan belum tersimpan.'); }
     try { j = await r.json(); } catch { /* bukan JSON */ }
+    ditolak = [404, 409, 422].includes(r.status); // ditolak karena isinya, bukan karena koneksi
+    if ([404, 409].includes(r.status)) setTimeout(() => muat(), 0); // sudah diubah / dihapus user lain: tampilkan yang terbaru
+    if (r.status === 404) throw new Error('Titik ini sudah dihapus user lain.');
     if (!r.ok || r.redirected || !j) throw new Error([401, 419].includes(r.status) || r.redirected ? 'Sesi habis atau akses berubah. Muat ulang halaman, lalu coba lagi.'
       : (j?.errors ? Object.values(j.errors)[0][0] : j?.message) || 'Gagal menyimpan. Coba lagi.');
     versi++; // jawaban data yang diminta sebelum simpan ini sudah basi
     return j;
   };
-  const pakaiPosisi = p => { for (const i in p) { pos[i] = { ...p[i] }; berubah.add(+i); } gambar(); };
-  // simpan posisi baru; bila gagal, titik kembali ke posisi lama
-  const simpanPosisi = async (baru, lama) => {
+  // x null = titik itu kembali memakai tata letak otomatis
+  const pakaiPosisi = p => {
+    let otomatis = false;
+    for (const i in p) {
+      if (p[i].x != null) { pos[i] = { ...p[i] }; berubah.add(+i); continue; }
+      otomatis = true; delete pos[i]; berubah.delete(+i); if (byId[i]) byId[i].x = byId[i].y = null;
+    }
+    if (otomatis) tataLetak();
+    gambar();
+  };
+  const bulatkan = p => Object.fromEntries(Object.entries(p).map(([i, q]) => [i, q.x == null ? { x: null, y: null } : { x: Math.round(q.x * 10) / 10, y: Math.round(q.y * 10) / 10 }]));
+  // simpan posisi baru; bila gagal, titik kembali ke posisi lama. cek = tolak bila sudah digeser user lain (dipakai Urungkan)
+  const simpanPosisi = async (baru, lama, cek = false) => {
+    const n = ++nomorSimpan, milikku = i => menunggu[i] === n;
+    for (const i in baru) menunggu[i] = n;
     pakaiPosisi(baru);
-    try {
-      await kirim(URL_POSISI, 'POST', { posisi: Object.fromEntries(Object.entries(baru).map(([i, p]) => [i, { x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }])) });
-      for (const i in baru) if (byId[i]) { byId[i].x = baru[i].x; byId[i].y = baru[i].y; }
-      return true;
-    } catch (err) { pakaiPosisi(lama); kabar(err.message, 'gagal'); return false; }
+    let galat = null;
+    try { await kirim(URL_POSISI, 'POST', { posisi: bulatkan(baru), ...(cek ? { dari: bulatkan(lama) } : {}) }); } catch (err) { galat = err; }
+    // selesai: titik mengikuti data server lagi, jadi geseran user lain sesudah ini langsung terlihat
+    for (const i in baru) if (milikku(i)) { const p = galat ? lama[i] : baru[i]; delete menunggu[i]; berubah.delete(+i); if (byId[i]) { byId[i].x = p.x; byId[i].y = p.y; } }
+    if (galat) { if (!geser) { tataLetak(); gambar(); } kabar(galat.message, 'gagal'); return false; }
+    return true;
   };
 
 @if ($bolehKelola)
@@ -483,11 +616,40 @@
   const urungkan = async () => {
     const u = tumpuk[tumpuk.length - 1]; if (!u || sibuk || geser) return;
     sibuk = true; segarUrung();
-    const ok = await u.balik();
-    sibuk = false; if (ok) { tumpuk.splice(tumpuk.indexOf(u), 1); kabar(`Diurungkan: ${u.label}.`); }
+    ditolak = false; const ok = await u.balik();
+    sibuk = false; if (ok) kabar(`Diurungkan: ${u.label}.`);
+    if (ok || ditolak) tumpuk.splice(tumpuk.indexOf(u), 1); // ditolak = sudah diubah user lain, langkah ini tidak berlaku lagi
     segarUrung();
   };
   tombolUrung.addEventListener('click', urungkan);
+
+  // ---------- rapikan otomatis ----------
+  const rapikan = async (baru, label) => {
+    if (sibuk) return;
+    const lama = Object.fromEntries(Object.keys(baru).map(i => [i, { x: byId[i].x, y: byId[i].y }]));
+    sibuk = true; segarUrung();
+    const ok = await simpanPosisi(baru, lama); sibuk = false; segarUrung();
+    if (ok) { kabar(`Selesai: ${label}.`); catat(label, () => simpanPosisi(lama, baru, true)); }
+    return ok;
+  };
+  const KOSONG = { x: null, y: null };
+  const rapikanSemua = async () => {
+    const manual = data ? data.titik.filter(t => t.x != null) : [];
+    if (!manual.length) return kabar('Semua titik sudah memakai susunan otomatis.');
+    if (!confirm(`${manual.length} titik yang posisinya diatur manual akan disusun ulang.\nBisa dikembalikan dengan Urungkan.${editor.length ? `\n\nPERHATIAN: ${editor.map(e => e.nama).join(', ')} juga sedang mengedit peta ini.` : ''}\n\nLanjutkan?`)) return;
+    vbManual = false;
+    await rapikan(Object.fromEntries(manual.map(t => [t.id, KOSONG])), 'rapikan semua');
+  };
+  const rapikanBlok = id => {
+    const t = byId[id], bawah = turunan(id);
+    if (t.x == null) { // induk masih otomatis: cabangnya ikut otomatis lagi
+      const manual = bawah.filter(i => byId[i].x != null);
+      return manual.length ? rapikan(Object.fromEntries(manual.map(i => [i, KOSONG])), `rapikan blok ${namaT(t)}`) : kabar('Blok ini sudah memakai susunan otomatis.');
+    }
+    const [auto] = susunOtomatis([t], true), dx = pos[id].x - auto[id].x, dy = pos[id].y - auto[id].y; // titik induknya tetap di tempat
+    return rapikan(Object.fromEntries(bawah.map(i => [i, { x: auto[i].x + dx, y: auto[i].y + dy }])), `rapikan blok ${namaT(t)}`);
+  };
+  document.getElementById('tombol-rapi').addEventListener('click', rapikanSemua);
 
   // ---------- line (induk → cabang) ----------
   const bolehInduk = (i, t) => INDUK_BOLEH[t.jenis].includes(i.jenis);
@@ -498,18 +660,19 @@
     if (turunan(b.id).includes(a.id)) return { alasan: `${namaT(a)} ada di bawah ${namaT(b)}, jadi tidak bisa menjadi induknya.` };
     return { induk: a, cabang: b };
   };
-  const simpanInduk = async (id, induk) => {
-    try { const j = await kirim(`${URL_TITIK}/${id}/induk`, 'PUT', { induk_id: induk }); kabar(j.pesan); }
-    catch (err) { kabar(err.message, 'gagal'); return false; }
+  const simpanInduk = async (id, induk, dari) => {
+    try {
+      const j = await kirim(`${URL_TITIK}/${id}/induk`, 'PUT', { induk_id: induk, dari }); kabar(j.pesan);
+      if (pilihan === id) { revForm = j.rev; const s = kotor && panel.querySelector('[name=induk_id]'); if (s) s.value = induk ?? ''; } // isian lain yang belum disimpan tetap ada
+    } catch (err) { kabar(err.message, 'gagal'); return false; }
     await muat();
     if (pilihan === id && !kotor) formTitik(id);
-    else if (pilihan === id) { const s = panel.querySelector('[name=induk_id]'); if (s) s.value = induk ?? ''; } // isian lain yang belum disimpan tetap ada
     return true;
   };
   const gantiInduk = async (t, induk, label) => {
     const lama = t.induk_asli; sibuk = true; segarUrung();
-    const ok = await simpanInduk(t.id, induk); sibuk = false; segarUrung();
-    if (ok) catat(label, () => simpanInduk(t.id, lama));
+    const ok = await simpanInduk(t.id, induk, lama); sibuk = false; segarUrung();
+    if (ok) catat(label, () => simpanInduk(t.id, lama, induk));
   };
   const mulaiLine = (id, p) => {
     const a = byId[id];
@@ -553,17 +716,34 @@
     pilihan = null; calon = null; kotor = false; gambar();
     panel.innerHTML = `<h3>Line</h3><div class="sub">${esc(namaT(i))} → ${esc(namaT(t))}</div>` + baris('Pelanggan di hilir', `${t.pantau - t.offline}/${t.pantau} online`) +
       '<div class="petunjuk">Untuk memindah, nyalakan Pasang line lalu seret dari induk yang baru.</div><div style="margin-top:12px"><button type="button" class="tombol bahaya"><i class="bx bx-unlink"></i> Lepas line</button></div>';
-    panel.querySelector('button').addEventListener('click', async ev => { ev.currentTarget.disabled = true; await gantiInduk(byId[id], null, `lepas line ${namaT(i)} → ${namaT(t)}`); panelAwal(); });
+    panel.querySelector('button').addEventListener('click', async ev => { ev.currentTarget.disabled = true; await gantiInduk(t, null, `lepas line ${namaT(i)} → ${namaT(t)}`); panelAwal(); });
     keFormBilaSempit();
   };
   const ISIAN = ['nama', 'induk_id', 'ip', 'kapasitas', 'lat', 'lng', 'alamat', 'keterangan'];
   const dataTitik = t => ({ jenis: t.jenis, nama: t.nama, induk_id: t.induk_asli, ip: t.ip, kapasitas: t.kapasitas, lat: t.lat, lng: t.lng, alamat: t.alamat, keterangan: t.keterangan, aktif: 1 });
-  const simpanTitik = async (id, isi) => {
-    try { const j = await kirim(`${URL_TITIK}/${id}`, 'PUT', isi); kabar(j.pesan); } catch (err) { kabar(err.message, 'gagal'); return false; }
-    if (pilihan === id) kotor = false;
+  /** @return rev baru dari server, atau false bila gagal */
+  const simpanTitik = async (id, isi, rev) => {
+    let j;
+    try { j = await kirim(`${URL_TITIK}/${id}`, 'PUT', { ...isi, rev }); kabar(j.pesan); } catch (err) { kabar(err.message, 'gagal'); return false; }
+    if (pilihan === id) { kotor = false; revForm = j.rev; }
     await muat();
     if (pilihan === id) formTitik(id);
-    return true;
+    return j.rev;
+  };
+  /** Dipanggil setiap data baru datang: form yang sedang terbuka mungkin sudah diubah / dihapus user lain. */
+  const cekForm = () => {
+    if (!edit || !pilihan) return;
+    const t = byId[pilihan];
+    if (!t) { kabar('Titik yang kamu buka sudah dihapus atau dinonaktifkan user lain.', 'warn'); panelAwal(); return; }
+    if (t.rev === revForm) { panel.querySelector('.konflik')?.remove(); segarPel?.(false); return; }
+    if (!kotor) { formTitik(t.id); return; }
+    if (panel.querySelector('.konflik')) return;
+    const k = document.createElement('div'); k.className = 'konflik';
+    k.innerHTML = '<b>Titik ini baru saja diubah user lain.</b> Isianmu belum disimpan.<div class="aksi"><button type="button" class="tombol kecil">Pakai data terbaru</button><button type="button" class="tombol kecil">Tetap pakai isianku</button></div>';
+    const [terbaru, isianku] = k.querySelectorAll('button');
+    terbaru.addEventListener('click', () => { formTitik(t.id); });
+    isianku.addEventListener('click', () => { revForm = byId[t.id]?.rev ?? revForm; k.remove(); });
+    panel.querySelector('form')?.prepend(k); panel.scrollTop = 0;
   };
   /** Form dari template + pilihan induk sesuai jenis. tanpa = id yang tidak boleh jadi induk (titik itu sendiri & turunannya). */
   const formKosong = () => { const f = document.getElementById('tpl-form-titik').content.firstElementChild.cloneNode(true); return [f, n => f.querySelector(`[data-isi="${n}"]`), n => f.querySelector(`[data-aksi="${n}"]`)]; };
@@ -589,38 +769,40 @@
   };
   const formTitik = id => {
     const t = byId[id]; if (!t) return panelAwal();
-    pilihan = id; calon = null; kotor = false;
+    if (pilihan !== id) setTimeout(live, 0); // beri tahu user lain titik mana yang dibuka
+    pilihan = id; calon = null; kotor = false; revForm = t.rev;
     const [f, isi, aksi] = formKosong(), lama = dataTitik(t);
     isi('judul').textContent = namaT(t); isi('status').textContent = t.status_label;
     isi('kelola').href = `${URL_TITIK}?ubah=${id}`;
     f.querySelector('[data-khusus=jenis]').hidden = true; f.elements.jenis.value = t.jenis;
     aturJenis(f, t.jenis, t.induk_asli, new Set([id, ...turunan(id)]));
     ISIAN.filter(n => n !== 'induk_id').forEach(n => { f.elements[n].value = lama[n] ?? ''; });
-    const c = aksi('ciut'), labelCiut = () => { c.textContent = ciut.has(id) ? 'Buka cabang' : 'Ciutkan cabang'; };
-    sembunyi(c, !punyaAnak(id)); labelCiut();
-    c.addEventListener('click', () => { toggleCiut(id); labelCiut(); });
+    const c = aksi('ciut'); c.textContent = ciut.has(id) ? 'Buka cabang' : 'Ciutkan cabang';
+    sembunyi(c, !punyaAnak(id)); c.addEventListener('click', () => toggleCiut(id));
+    sembunyi(aksi('rapi'), !punyaAnak(id)); aksi('rapi').addEventListener('click', () => rapikanBlok(id));
     aksi('cabang').addEventListener('click', () => taruhCabang(id));
     if (t.jenis === 'odp') blokPelanggan(f, isi, id);
-    pasangForm(f, async isian => { if (await simpanTitik(id, { ...lama, ...isian })) catat(`ubah ${lama.jenis.toUpperCase()} ${lama.nama}`, () => simpanTitik(id, lama)); });
+    pasangForm(f, async isian => { const rev = await simpanTitik(id, { ...lama, ...isian }, revForm); if (rev) catat(`ubah ${lama.jenis.toUpperCase()} ${lama.nama}`, () => simpanTitik(id, lama, rev)); });
   };
 
   // ---------- pelanggan ODP (pasang / lepas langsung dari panel) ----------
+  let lipatBuka = false; // daftar terpasang dibuka / dilipat; diingat antar ODP
   let segarPel = null; // menggambar ulang blok pelanggan di panel yang sedang terbuka
   const bulatPel = w => `<span class="bulat" style="background:${w}"></span>`;
   /** Pasang username ke ODP tujuan (null = lepas). Dipakai juga untuk mengurungkan. */
-  const setPelanggan = async (u, tujuan) => {
+  const setPelanggan = async (u, tujuan, dari) => {
     try {
-      const j = await kirim(`${URL_TITIK}/pelanggan${tujuan ? '' : '/lepas'}`, 'POST', tujuan ? { username: [u], titik_id: tujuan } : { username: [u] });
+      const j = await kirim(`${URL_TITIK}/pelanggan${tujuan ? '' : '/lepas'}`, 'POST', tujuan ? { username: [u], titik_id: tujuan, dari } : { username: [u], dari });
       kabar(j.pesan, j.lebih ? 'warn' : 'ok');
-    } catch (err) { kabar(err.message, 'gagal'); return false; }
+    } catch (err) { kabar(err.message, 'gagal'); segarPel?.(); return false; }
     await muat(); segarPel?.();
     return true;
   };
   const gantiPelanggan = async (u, nama, tujuan, lama) => {
     if (sibuk) return false;
     sibuk = true; segarUrung();
-    const ok = await setPelanggan(u, tujuan); sibuk = false;
-    if (ok) catat(tujuan ? `pasang ${nama} ke ${byId[tujuan]?.nama ?? 'ODP'}` : `lepas ${nama}`, () => setPelanggan(u, lama)); else segarUrung();
+    const ok = await setPelanggan(u, tujuan, lama); sibuk = false;
+    if (ok) catat(tujuan ? `pasang ${nama} ke ${byId[tujuan]?.nama ?? 'ODP'}` : `lepas ${nama}`, () => setPelanggan(u, lama, tujuan)); else segarUrung();
     return ok;
   };
   const blokPelanggan = (f, isi, id) => {
@@ -631,22 +813,29 @@
     const gambarBlok = () => {
       const t = byId[id]; if (!t) return;
       const isiOdp = pelPer[id] || [], punya = new Set(isiOdp.map(c => c.u));
-      isi('jumlah-pel').textContent = `Pelanggan terpasang: ${isiOdp.length}${t.kapasitas ? ` / ${t.kapasitas} port` : ''}`;
-      isi('terpasang').innerHTML = isiOdp.map(c => `<div class="brs">${bulatPel(WARNA[c.status] || '#475569')}<span>${esc(c.nama || c.u)}<small>${esc([c.kode, c.nama ? c.u : ''].filter(Boolean).join(' · '))}</small></span><button type="button" class="tombol kecil" data-lepas="${esc(c.u)}" aria-label="Lepas ${esc(c.nama || c.u)}">Lepas</button></div>`).join('') || '<div class="redup">Belum ada pelanggan di ODP ini.</div>';
+      const label = 'Pelanggan terpasang: ' + isiOdp.length + (t.kapasitas ? ` / ${t.kapasitas} port` : '');
+      isi('jumlah-pel').textContent = label;
+      isi('lipat').hidden = !isiOdp.length; isi('ringkas-pel').textContent = `Lihat ${isiOdp.length} pelanggan terpasang`;
+      const brs = (c, warna, ket, tombol) => `<div class="brs">${bulatPel(warna)}<span>${esc(c.nama || c.u)}<small>${esc([c.kode, c.nama ? c.u : ''].filter(Boolean).join(' · '))}${ket}</small></span>${tombol}</div>`;
+      const lepas = c => `<button type="button" class="tombol kecil" data-lepas="${esc(c.u)}" aria-label="Lepas ${esc(c.nama || c.u)}">Lepas</button>`;
+      isi('terpasang').innerHTML = isiOdp.map(c => brs(c, WARNA[c.status] || '#475569', '', lepas(c))).join('');
+      // hasil hanya ada selama kolom cari diisi, supaya form di bawahnya tetap dekat
       if (!hasil) { isi('hasil-pel').innerHTML = ''; return; }
       if (hasil.galat) { isi('hasil-pel').innerHTML = `<div class="ket-cari" style="color:#fca5a5">${esc(hasil.galat)}</div>`; return; }
-      const sisa = hasil.pelanggan.filter(c => !punya.has(c.u));
-      isi('hasil-pel').innerHTML = '<div class="daftar-pel-odp">' + sisa.map(c => `<div class="brs">${bulatPel(c.online == null ? '#475569' : c.online ? WARNA.online : WARNA.offline)}<span>${esc(c.nama || c.u)}<small>${esc([c.kode, c.nama ? c.u : ''].filter(Boolean).join(' · '))}${c.odp ? ` · <b style="color:#fde68a">di ${esc(c.odp)}</b>` : ''}</small></span><button type="button" class="tombol kecil utama" data-pasang="${esc(c.u)}" aria-label="Pasang ${esc(c.nama || c.u)}">${c.titik_id ? 'Pindah' : 'Pasang'}</button></div>`).join('') + '</div>' +
-        `<div class="ket-cari">${!sisa.length ? 'Tidak ada pelanggan lain yang cocok.' : hasil.jumlah > hasil.pelanggan.length ? `Tampil ${hasil.pelanggan.length} dari ${hasil.jumlah}. Ketik nama untuk mempersempit.` : ''}${hasil.billing_gagal ? ' Billing tidak terbaca: hanya pelanggan yang pernah terlihat di router.' : ''}</div>`;
+      isi('hasil-pel').innerHTML = '<div class="daftar-pel-odp">' + hasil.pelanggan.map(c => brs(c, c.online == null ? '#475569' : c.online ? WARNA.online : WARNA.offline,
+        punya.has(c.u) ? ' · <b style="color:#86efac">sudah di ODP ini</b>' : c.odp ? ` · <b style="color:#fde68a">di ${esc(c.odp)}</b>` : '',
+        punya.has(c.u) ? lepas(c) : `<button type="button" class="tombol kecil utama" data-pasang="${esc(c.u)}" aria-label="Pasang ${esc(c.nama || c.u)}">${c.titik_id ? 'Pindah' : 'Pasang'}</button>`)).join('') + '</div>' +
+        `<div class="ket-cari">${!hasil.pelanggan.length ? 'Tidak ada pelanggan yang cocok.' : hasil.jumlah > hasil.pelanggan.length ? `Tampil ${hasil.pelanggan.length} dari ${hasil.jumlah}. Ketik lebih lengkap untuk mempersempit.` : ''}${hasil.billing_gagal ? ' Billing tidak terbaca: hanya pelanggan yang pernah terlihat di router.' : ''}</div>`;
     };
     const ambil = async () => {
       const n = ++minta; let h;
+      if (!cari.value.trim()) { hasil = null; gambarBlok(); return; }
       try { const r = await fetch(`${URL_TITIK}/pelanggan?cari=${encodeURIComponent(cari.value.trim())}`, { headers: { Accept: 'application/json' } }); if (!r.ok || r.redirected) throw 0; h = await r.json(); }
       catch { h = { galat: 'Daftar pelanggan gagal dimuat. Coba ketik lagi.' }; }
       if (n === minta) { hasil = h; gambarBlok(); } // jawaban pencarian lama diabaikan
     };
-    cari.addEventListener('focus', () => { if (!hasil) ambil(); });
-    cari.addEventListener('input', () => { clearTimeout(jeda); jeda = setTimeout(ambil, 300); });
+    isi('lipat').open = lipatBuka; isi('lipat').addEventListener('toggle', () => { lipatBuka = isi('lipat').open; });
+    cari.addEventListener('input', () => { clearTimeout(jeda); if (cari.value.trim()) jeda = setTimeout(ambil, 300); else ambil(); });
     blok.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b || sibuk) return;
       const u = b.dataset.pasang ?? b.dataset.lepas, c = (b.dataset.pasang ? hasil.pelanggan : pelPer[id] || []).find(x => x.u === u); if (!c) return;
@@ -656,7 +845,7 @@
       if (!await gantiPelanggan(u, nama, b.dataset.pasang ? id : null, b.dataset.pasang ? c.titik_id : id)) b.disabled = false;
     });
     // setelah pasang / lepas / urungkan: daftar terpasang langsung, hasil cari (ODP asal) diambil ulang
-    segarPel = () => { if (!blok.isConnected) return; gambarBlok(); if (hasil) ambil(); };
+    segarPel = (cariUlang = true) => { if (!blok.isConnected) return; gambarBlok(); if (hasil && cariUlang) ambil(); };
     gambarBlok();
   };
 
@@ -690,7 +879,7 @@
     pilihan = null; kotor = false; calon = { ...tempat };
     const [f, isi, aksi] = formKosong(), pil = f.elements.jenis, nama = f.elements.nama;
     isi('judul').textContent = 'Titik baru'; isi('status').textContent = 'Lokasi, alamat, dan keterangan bisa diisi nanti.';
-    f.querySelector('[data-khusus=kelola]').hidden = true; sembunyi(aksi('ciut'), true); sembunyi(aksi('cabang'), true); aksi('tutup').textContent = 'Batal';
+    f.querySelector('[data-khusus=kelola]').hidden = true; sembunyi(aksi('ciut'), true); sembunyi(aksi('rapi'), true); sembunyi(aksi('cabang'), true); aksi('tutup').textContent = 'Batal';
     pil.value = jenis; aturJenis(f, jenis, induk);
     let usul = nama.value = usulNama(jenis, induk);
     // jenis / induk diganti: sesuaikan pilihan induk dan usul nama, selama nama belum diketik sendiri
@@ -702,15 +891,15 @@
       let j;
       try { j = await kirim(URL_TITIK, 'POST', { ...isian, induk_id: jenis === 'olt' ? null : isian.induk_id, jenis, aktif: 1, ...xy }); } catch (err) { return kabar(err.message, 'gagal'); }
       jenisAkhir = jenis; namaAkhir[jenis] = isian.nama; kabar(j.pesan);
-      catat(`tambah ${jenis.toUpperCase()} ${isian.nama}`, () => hapusBaru(j.id));
       kotor = false; calon = null;
       await muat();
+      const rev = byId[j.id]?.rev; catat(`tambah ${jenis.toUpperCase()} ${isian.nama}`, () => hapusBaru(j.id, rev));
       if (tambah) { panelAwal(); gambar(); } else { formTitik(j.id); gambar(); } // Tambah titik tetap menyala: langsung klik tempat berikutnya
     });
     gambar(); keFormBilaSempit(); nama.focus({ preventScroll: true }); nama.select();
   };
-  const hapusBaru = async id => {
-    try { await kirim(`${URL_TITIK}/${id}`, 'DELETE', {}); } catch (err) { kabar(err.message, 'gagal'); return false; }
+  const hapusBaru = async (id, rev) => {
+    try { await kirim(`${URL_TITIK}/${id}`, 'DELETE', { rev }); } catch (err) { kabar(err.message, 'gagal'); return false; }
     delete pos[id]; berubah.delete(id);
     if (pilihan === id) panelAwal();
     await muat();
@@ -726,7 +915,7 @@
     document.getElementById('bilah-edit').hidden = !edit;
     document.getElementById('bantuan-edit').textContent = tambah ? 'Klik titik = cabang baru di bawahnya · klik tempat kosong = titik baru di situ. Esc = selesai.'
       : pasang ? 'Seret dari induk ke cabang, mis. ODC → ODP. Titik yang tidak bisa dihubungkan diredupkan. Esc = selesai.'
-      : 'Klik titik = ubah data · geser titik atau judul kotak = pindah · klik line = lepas · Ctrl+Z = urungkan';
+      : 'Klik titik = ubah data · geser titik atau judul kotak = pindah · klik line = lepas · − / + atau klik ganda = ciutkan / buka · Ctrl+Z = urungkan';
     svg.classList.toggle('edit', edit); svg.classList.toggle('pasang', pasang); svg.classList.toggle('tambah', tambah);
     terapkanMode(); if (data) gambar();
   };
@@ -739,9 +928,9 @@
   };
   document.getElementById('tombol-edit').addEventListener('click', () => {
     if (edit && !bolehTinggalkan()) return;
-    edit = !edit; pasang = tambah = false; pilihan = null; calon = null; kotor = false; tunjuk = null;
+    edit = !edit; pasang = tambah = false; pilihan = null; calon = null; kotor = false; tunjuk = null; kunci = klikAkhir = null; popup.classList.remove('terkunci');
     if (edit) panelAwal(); else tampilkan(null);
-    terapkanEdit();
+    terapkanEdit(); live();
   });
   document.getElementById('tombol-line').addEventListener('click', () => aturAlat('pasang', !pasang));
   document.getElementById('tombol-tambah').addEventListener('click', () => aturAlat('tambah', !tambah));
@@ -755,6 +944,8 @@
   segarUrung();
 @endif
 
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !edit && kunci && !e.target.closest?.('input')) aturKunci(null); });
+
   // ---------- tombol ----------
   const terapkanMode = () => {
     document.getElementById('wadah-peta').classList.toggle('sederhana', sederhana && !edit); // mode edit selalu butuh panel
@@ -763,7 +954,7 @@
   };
   document.getElementById('tombol-mode').addEventListener('click', () => {
     sederhana = !sederhana; localStorage.setItem('nms-peta-pel-mode', sederhana ? 'sederhana' : 'detail');
-    terapkanMode(); vbManual = false; if (data) { tataLetak(); gambar(); tampilkan(null); }
+    kunci = null; popup.classList.remove('terkunci'); terapkanMode(); vbManual = false; if (data) { tataLetak(); gambar(); tampilkan(null); }
   });
   document.getElementById('tombol-pas').addEventListener('click', () => { vbManual = false; pas(); });
   document.getElementById('ciut-semua').addEventListener('click', () => { ciut = new Set(data.titik.filter(t => t.jenis === 'odc' && punyaAnak(t.id)).map(t => t.id)); simpanCiut(); vbManual = false; tataLetak(); gambar(); });
@@ -787,24 +978,101 @@
     let ubah = false; for (let t = byId[byId[id]?.induk_id]; t; t = byId[t.induk_id]) if (ciut.delete(t.id)) ubah = true;
     if (ubah) { simpanCiut(); tataLetak(); gambar(); }
     const p = pos[id], u = ukuran(); vbManual = true; vb = { x: p.x - u.w * .6, y: p.y - u.h * .6, w: u.w * 1.2, h: u.h * 1.2 }; terapkanVb();
-    tampilkan({ titik: byId[id] });
+    const k = svg.getBoundingClientRect(); mx = k.x + k.width / 2; my = k.y + k.height / 2; // popup tampilan Sederhana di dekat titiknya
+    if (!edit) aturKunci(id);
   };
 
-  const muat = (v = versi) => fetch(URL_DATA, { headers: { Accept: 'application/json' } }).then(r => r.json()).then(d => {
+  // ---------- cari di peta (pelanggan, titik, alamat) ----------
+  let waktuSorot = null;
+  const sorot = (id, u) => {
+    svg.querySelectorAll('.sorot').forEach(e => e.remove());
+    const urut = u && !sederhana ? (pelPer[id] || []).findIndex(c => c.u === u) : -1, p = pos[id];
+    if (urut >= 0) el('circle', { cx: p.x + KARTU_W / 2 + 14 + (urut % PER_BARIS) * JARAK_PEL, cy: p.y - KARTU_H / 2 + 7 + Math.floor(urut / PER_BARIS) * JARAK_PEL, r: 9, class: 'sorot' }, svg);
+    else if (sederhana) el('circle', { cx: p.x, cy: p.y, r: 24, class: 'sorot' }, svg);
+    else el('rect', { x: p.x - KARTU_W / 2 - 7, y: p.y - KARTU_H / 2 - 7, width: KARTU_W + 14, height: KARTU_H + 14, rx: 12, class: 'sorot' }, svg);
+    clearTimeout(waktuSorot); waktuSorot = setTimeout(() => svg.querySelectorAll('.sorot').forEach(e => e.remove()), 8000);
+  };
+  const kolomCari = document.getElementById('cari-peta'), hasilCari = document.getElementById('hasil-peta');
+  let temuan = [], aktifCari = 0;
+  const tutupCari = () => { hasilCari.hidden = true; kolomCari.setAttribute('aria-expanded', 'false'); kolomCari.removeAttribute('aria-activedescendant'); };
+  const tandaiCari = () => { [...hasilCari.children].forEach((li, i) => { if (li.id) li.setAttribute('aria-selected', i === aktifCari); }); if (temuan.length) { kolomCari.setAttribute('aria-activedescendant', 'hp-' + aktifCari); hasilCari.children[aktifCari]?.scrollIntoView({ block: 'nearest' }); } };
+  const cariPeta = () => {
+    const q = kolomCari.value.trim().toLowerCase(); if (!q || !data) return tutupCari();
+    const cocok = (...t) => t.some(x => String(x ?? '').toLowerCase().includes(q));
+    const titik = data.titik.filter(t => cocok(namaT(t), t.alamat)).map(t => ({ id: t.id, judul: namaT(t), sub: t.alamat || t.status_label, warna: WARNA[t.status] }));
+    const pel = data.pelanggan.filter(c => byId[c.titik_id] && cocok(c.nama, c.kode, c.u)).map(c => ({ id: c.titik_id, u: c.u, judul: c.nama || c.u, sub: [c.kode, 'di ' + byId[c.titik_id].nama].filter(Boolean).join(' · '), warna: WARNA[c.status] }));
+    const semua = [...titik, ...pel].sort((a, b) => (b.judul.toLowerCase().startsWith(q) - a.judul.toLowerCase().startsWith(q)) || a.judul.localeCompare(b.judul, 'id', { numeric: true }));
+    temuan = semua.slice(0, 20); aktifCari = 0;
+    hasilCari.innerHTML = temuan.map((h, i) => `<li role="option" id="hp-${i}" data-i="${i}"><span class="bulat" style="background:${h.warna || '#475569'}"></span><span>${esc(h.judul)}<small>${esc(h.sub)}</small></span></li>`).join('') +
+      (!semua.length ? '<li class="redup">Tidak ada di peta. Pelanggan yang belum dipasang ke ODP tidak muncul di sini.</li>' : semua.length > 20 ? `<li class="redup">${semua.length - 20} lainnya, ketik lebih lengkap.</li>` : '');
+    hasilCari.hidden = false; kolomCari.setAttribute('aria-expanded', 'true'); tandaiCari();
+  };
+  const tujuCari = h => {
+    if (!h || !byId[h.id]) return;
+    tutupCari();
+    if (ciut.has(h.id) && h.u) toggleCiut(h.id); // titik pelanggan tersembunyi saat ODP diciutkan
+    fokus(h.id);
+@if ($bolehKelola)
+    if (edit && !tambah && pilihan !== h.id) pilihTitik(h.id);
+@endif
+    const c = h.u && (pelPer[h.id] || []).find(c => c.u === h.u); if (c && !edit) aturKunci(h.id, h.u);
+    sorot(h.id, h.u);
+  };
+  kolomCari.addEventListener('input', cariPeta);
+  kolomCari.addEventListener('focus', cariPeta);
+  kolomCari.addEventListener('blur', tutupCari);
+  kolomCari.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.stopPropagation(); if (!hasilCari.hidden) { e.preventDefault(); tutupCari(); } return; }
+    if (hasilCari.hidden || !temuan.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); aktifCari = (aktifCari + (e.key === 'ArrowDown' ? 1 : -1) + temuan.length) % temuan.length; tandaiCari(); }
+    else if (e.key === 'Enter') { e.preventDefault(); tujuCari(temuan[aktifCari]); }
+  });
+  hasilCari.addEventListener('mousedown', e => { e.preventDefault(); const li = e.target.closest('[data-i]'); if (li) tujuCari(temuan[+li.dataset.i]); });
+
+  const muat = (v = versi) => fetch(URL_DATA, { headers: { Accept: 'application/json', 'X-Idle-Ignore': '1' } }).then(r => r.json()).then(d => {
     if (v !== versi) return muat(); // ada simpan di tengah jalan: ambil ulang
+    const lama = data ? { ...pos } : {}; if (gerak) Object.assign(lama, gerak.tuju);
     data = d; susun();
+    for (const i in pos) if (!byId[i]) { delete pos[i]; berubah.delete(+i); }
+@if ($bolehKelola)
+    cekForm();
+@endif
     if (!data.titik.length) {
       document.getElementById('info').textContent = 'Belum ada titik.';
       pos = {}; svg.innerHTML = ''; pas(); // viewBox tetap ada supaya titik pertama bisa ditaruh
       if (!edit) panel.innerHTML = `<h3>Belum ada titik</h3><div class="petunjuk">Tambahkan OLT, PON, ODC, dan ODP lewat Mode edit → Tambah titik, lalu klik ODP untuk memasang pelanggan.</div>`;
       return;
     }
-    if (!geser) { tataLetak(); gambar(); } else tertunda = true;
+    if (!geser) { tataLetak(); gerakkan(lama); } else tertunda = true;
     ringkasan();
-    if (tunjuk && tunjuk.titik && byId[tunjuk.titik.id]) tampilkan({ titik: byId[tunjuk.titik.id] }); else if (!tunjuk) tampilkan(null);
+    if (kunci && !edit) segarKunci(); else if (tunjuk && tunjuk.titik && byId[tunjuk.titik.id]) tampilkan({ titik: byId[tunjuk.titik.id] }); else if (!tunjuk) tampilkan(null);
   }).catch(() => { document.getElementById('info').textContent = 'Gagal memuat data peta.'; });
 
-  terapkanMode(); muat(); setInterval(() => { if (!document.hidden) muat(); }, 60000);
+  // ---------- kabar berkala: ada perubahan? siapa yang sedang mengedit? ----------
+  // Buka/tutup blok, zoom, dan tampilan Detail/Sederhana tidak dikirim: milik tiap user (localStorage).
+  let waktuLive = null, liveJalan = false, liveLagi = false;
+  const live = async () => {
+    clearTimeout(waktuLive);
+    if (liveJalan) { liveLagi = true; return; }
+    let jeda = edit ? 2500 : 5000;
+    if (!document.hidden) {
+      liveJalan = true;
+      try {
+        const r = await fetch(URL_LIVE, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': CSRF, Accept: 'application/json', 'X-Idle-Ignore': '1' },
+          body: JSON.stringify({ tab: TAB, edit, titik: geser && geser.jenis === 'titik' ? geser.id : pilihan }) });
+        if (window.SesiIdle?.handle(r)) return; // sesi habis: ke halaman login
+        if (!r.ok || r.redirected) throw new Error('live');
+        const j = await r.json(), beda = JSON.stringify(j.editor) !== JSON.stringify(editor);
+        editor = j.editor; if (beda && data && !geser) gambarEditor();
+        if (data && j.versi !== data.versi && !sibuk) await muat();
+      } catch { jeda = 15000; } finally { liveJalan = false; }
+    }
+    if (liveLagi) { liveLagi = false; jeda = 0; }
+    waktuLive = setTimeout(live, jeda);
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) live(); });
+
+  terapkanMode(); muat().then(live); setInterval(() => { if (!document.hidden) muat(); }, 60000);
   window.addEventListener('resize', () => { if (data && !vbManual) pas(); });
 })();
 </script>

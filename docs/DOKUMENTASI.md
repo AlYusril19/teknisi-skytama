@@ -170,7 +170,7 @@ sequenceDiagram
 | `izin:a,b` | `IzinMiddleware` | Lolos bila role punya **salah satu** izin (superadmin selalu lolos) |
 | `role:superadmin` | `RoleMiddleware` | Khusus menu Role & Akses |
 | (global web) | `TolakAkunNonaktif` | Sesi akun yang kini nonaktif (mirror `users.status` ≠ `aktif`) dihentikan, kembali ke login |
-| (global web) | `IdleTimeout` | Logout otomatis setelah `session.idle_timeout` menit (default 10) tanpa aktivitas; aktivitas dilaporkan `POST /sesi/ping` dari `public/js/sesi-idle.js`; request polling dengan header `X-Idle-Ignore` tidak dihitung |
+| (global web) | `IdleTimeout` | Logout otomatis setelah `session.idle_timeout` menit (default 10) tanpa aktivitas; aktivitas dilaporkan `POST /sesi/ping` dari `public/js/sesi-idle.js`; request polling dengan header `X-Idle-Ignore` tidak dihitung. NMS memakai aturan yang sama (segar otomatis tidak dihitung aktivitas); tombol *Jeda logout otomatis* di sidebar NMS menahan sesi selama tab itu terlihat, per tab (`sessionStorage`), bawaan mati |
 
 ### 3.3 Role bawaan & izin (`app/Services/HakAkses.php`)
 
