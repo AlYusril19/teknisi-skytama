@@ -248,4 +248,39 @@ class PembayaranFinanceTest extends TestCase
         $this->su()->get(route('penagihan-admin.show', self::CUSTOMER))->assertOk()->assertSee('modalDetailBayar', false)->assertSee('data-detail-bayar', false)->assertSee('1400019174383');
         $this->mitra()->get(route('pembayaran-mitra.show', $id))->assertOk()->assertSee('data-detail-bayar', false)->assertSee('Mandiri (kode 008)');
     }
+
+    /** Error production 22-12-2026: nama mitra dari Gudang kosong -> 500, pembayaran manual admin tidak bisa dicatat. */
+    public function test_catat_manual_tetap_jalan_bila_data_mitra_dari_gudang_kosong(): void
+    {
+        $html = fn (int $status) => fn () => Http::response('<html>galat</html>', $status);
+        $kasus = [
+            'pelanggan tanpa mitra' => ['/api/get-customer' => Http::response([['id' => self::CUSTOMER, 'mitra_id' => null, 'nama' => 'Toko Alfa']])],
+            'akun mitra sudah dihapus' => ['/api/get-customer' => Http::response([['id' => self::CUSTOMER, 'mitra_id' => 7999, 'nama' => 'Toko Alfa']]),
+                '/api/get-user/' => $html(404)],
+            'gudang membatasi / galat' => ['/api/get-customer' => $html(429), '/api/get-user' => $html(429)],
+        ];
+        foreach ($kasus as $nama => $api) {
+            \Illuminate\Support\Facades\Cache::flush();
+            $this->palsukanApi($api);
+            $id = $this->tagihan();
+            $this->catatManual($id)->assertRedirect()->assertSessionHas('success');
+            $this->assertSame(1, Pembayaran::where('penagihan_id', $id)->count(), $nama);
+            $this->assertSame('angsur', $this->statusTagihan($id), $nama);
+        }
+        $ringkasan = DB::table('audit_log')->where('aksi', 'pembayaran.catat_manual')->orderBy('id')->pluck('ringkasan');
+        $this->assertStringContainsString('(Toko Alfa)', $ringkasan[0]);
+        $this->assertStringContainsString('(Toko Alfa)', $ringkasan[1]);
+        $this->assertStringContainsString('(Pelanggan #' . self::CUSTOMER . ')', $ringkasan[2]);
+    }
+
+    public function test_konfirmasi_tetap_berhasil_bila_gudang_tidak_bisa_dihubungi(): void
+    {
+        $id = $this->tagihan();
+        $this->kirimMitra($id)->assertSessionHasNoErrors();
+        $this->palsukanApi(['/api/get-customer' => fn () => throw new \Illuminate\Http\Client\ConnectionException('mati')]);
+        $this->su()->from(route('penagihan-show.index', $id))
+            ->put(route('pembayaran-admin.update', Pembayaran::firstOrFail()->id), ['action' => 'accept'])
+            ->assertRedirect()->assertSessionHas('success');
+        $this->assertSame('transfer', Pembayaran::firstOrFail()->status);
+    }
 }

@@ -10,6 +10,7 @@ use App\Services\Audit;
 use App\Services\PembayaranTagihan;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class PembayaranController extends Controller
 {
@@ -71,8 +72,7 @@ class PembayaranController extends Controller
             ->where('status', '<>', 'cancel')
             ->get();
         
-        $mitraId = getMitraId($penagihan->customer_id)->first();
-        $custName = ApiResponse::get('/api/get-user/'.$mitraId)->json()['name'];
+        $custName = $this->namaPembayar($penagihan);
 
         $tagihanBarang = $penagihan->laporan_kerja->flatMap->tagihan->sum('total_biaya');
         $tagihanTeknisi = $penagihan->penjualan->sum('total_biaya');
@@ -111,7 +111,7 @@ class PembayaranController extends Controller
             . ' inv ' . $penagihan->nomorInvoice() . ' (' . $custName . ')');
         
         $message = "Admin <b>" . $userName . "</b> Telah melakukan pembayaran manual pelanggan <b>".$custName."</b>\nDengan nominal: " . formatRupiah($request->jumlah_dibayar);
-        sendMessageAdmin($message);
+        $this->kabari(fn () => sendMessageAdmin($message));
         return redirect()->back()->with('success', 'tagihan sukses dibayar');
     }
 
@@ -163,12 +163,14 @@ class PembayaranController extends Controller
             $data = $request->validate(Pembayaran::aturanPengirim(), Pembayaran::pesanPengirim());
             PembayaranTagihan::konfirmasi($pembayaran, $data);
 
-            $mitraId = getMitraId($pembayaran->customer_id)->first();
-            $chatIdMitra = $mitraId ? (UserApi::getUserById($mitraId)['id_telegram'] ?? null) : null;
-            if ($chatIdMitra) {
-                $message = "Tagihan anda telah disetujui oleh Admin " . session('user_name') . "\nTerimakasih";
-                sendMessage($message, $chatIdMitra);
-            }
+            $this->kabari(function () use ($pembayaran) {
+                $mitraId = getMitraId($pembayaran->customer_id)->first();
+                $chatIdMitra = $mitraId ? (UserApi::getUserById($mitraId)['id_telegram'] ?? null) : null;
+                if ($chatIdMitra) {
+                    $message = "Tagihan anda telah disetujui oleh Admin " . session('user_name') . "\nTerimakasih";
+                    sendMessage($message, $chatIdMitra);
+                }
+            });
 
             return redirect()->back()->with('success', 'Tagihan di setujui');
         }
@@ -197,5 +199,33 @@ class PembayaranController extends Controller
         PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'));
 
         return redirect()->back()->with('success', 'Pembayaran dibatalkan (data tetap tersimpan)');
+    }
+
+    /**
+     * Nama untuk audit & Telegram: akun mitra, lalu nama pelanggan, lalu nomor pelanggan.
+     * Hanya keterangan: data Gudang yang kosong / gagal tidak boleh menghalangi pencatatan pembayaran.
+     */
+    private function namaPembayar(Penagihan $penagihan): string
+    {
+        $nama = null;
+        try {
+            $pelanggan = collect(ApiResponse::get('/api/get-customer')->json())->firstWhere('id', $penagihan->customer_id);
+            $mitraId = $pelanggan['mitra_id'] ?? null;
+            $nama = ($mitraId ? (UserApi::getUserById($mitraId)['name'] ?? null) : null) ?: ($pelanggan['nama'] ?? null);
+        } catch (\Throwable $e) {
+            Log::warning('Nama mitra untuk pembayaran inv ' . $penagihan->nomorInvoice() . ' tidak didapat: ' . $e->getMessage());
+        }
+
+        return $nama ?: 'Pelanggan #' . $penagihan->customer_id;
+    }
+
+    /** Notifikasi setelah data tersimpan: gagal kirim tidak boleh menjadi error, agar admin tidak mencatat dua kali. */
+    private function kabari(callable $kirim): void
+    {
+        try {
+            $kirim();
+        } catch (\Throwable $e) {
+            Log::warning('Notifikasi pembayaran gagal: ' . $e->getMessage());
+        }
     }
 }
