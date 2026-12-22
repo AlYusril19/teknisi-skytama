@@ -60,6 +60,7 @@
 |---|---|---|
 | Peta pelanggan + data JSON | `GET /nms/peta-pelanggan`, `/nms/peta-pelanggan/data` | `nms.pelanggan.lihat` atau `nms.pelanggan.kelola` |
 | Kelola titik (tambah/ubah/hapus, pasang/lepas pelanggan centang, simpan posisi) | `/nms/titik*` | `nms.pelanggan.kelola` (audit `nms.titik.*`) |
+| **Mode edit** di peta (mati saat halaman dibuka; titik terkunci di luar mode ini): klik titik = form di panel (ODP: cari pelanggan lalu pasang / pindah / lepas), geser titik / judul kotak = pindah satu blok (OLT, PON, ODC, ODP bercabang), Pasang line = seret induk → cabang, klik line = lepas, Tambah titik = klik titik (cabang) atau tempat kosong (di dalam kotak: induk = kotak terdalam) dengan usul nama bernomor lanjut, Urungkan / Ctrl+Z (30 langkah, hilang saat halaman ditutup) | `GET /nms/titik/pelanggan?cari=` (maks 30), `POST /nms/titik/pelanggan` + `/lepas` (JSON), `POST /nms/titik` (JSON, `x`/`y`), `DELETE /nms/titik/{titik}` (urungkan tambah), `PUT /nms/titik/{titik}/induk` (line), `PUT /nms/titik/{titik}` (JSON), `POST /nms/titik/posisi` | `nms.pelanggan.kelola` (audit `nms.titik.induk`, `nms.titik.ubah`). Line = `induk_id`, jadi ikut menentukan akar gangguan mulai putaran berikutnya |
 | Keterangan titik berformat (Markdown sederhana: `**tebal**`, `*miring*`, `++garis bawah++`, daftar `1.` / `-`, Enter = baris baru; toolbar + Ctrl+B/I/U) | form Kelola, tampil di tabel & panel peta | kolom TEXT (migrasi `2027_01_12_100011`), maks 5000; HTML aman lewat `Titik::formatKeterangan` (HTML mentah di-escape, link tak aman ditolak, tag di luar daftar putih dibuang) |
 
 ## 6. Upgrade mendatang
@@ -77,7 +78,7 @@
 | Model | `app/Nms/Models/Titik.php`, `TitikPelanggan.php` |
 | Analisis (dipanggil `Pengumpul` setelah `Analisis`) | `app/Nms/AnalisisTitik.php`; `PencatatKejadian` melewati kejadian ber-`titik_id` |
 | State Billing | `BillingNms::petaPppoe()` menambah `state` (endpoint lama `network/monitoring/clients`, tanpa ubah Billing) |
-| Halaman | `Nms\PetaPelangganController` (`nms/peta_pelanggan.blade.php`), `Nms\TitikController` (`nms/titik.blade.php`) |
+| Halaman | `Nms\PetaPelangganController` (`nms/peta_pelanggan.blade.php`), `Nms\TitikController` (`nms/titik.blade.php`); toolbar keterangan bersama di `nms/partials/format_keterangan` + `alat_format` |
 | Notifikasi | jenis `olt_down`/`pon_down`/`odc_down`/`odp_down` di `Kejadian::JENIS`; `NotifikasiNms` menambah link lokasi |
 | Tes | `tests/Feature/NmsPelangganPetaTest.php` |
 

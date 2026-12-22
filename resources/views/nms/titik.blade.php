@@ -4,6 +4,7 @@
   $warna = ['up' => 'var(--up)', 'sebagian' => 'var(--warn)', 'down' => 'var(--down)', 'terdampak' => 'var(--dampak)', 'kosong' => 'var(--unk)', 'unknown' => 'var(--unk)'];
   $t0 = $ubah;
 @endphp
+@include('nms.partials.format_keterangan')
 @push('gaya')
 <style>
   .pohon td.nama { white-space: nowrap; }
@@ -15,14 +16,6 @@
   .terpilih .chip { display: inline-flex; align-items: center; gap: 4px; background: #0c2238; border: 1px solid #1e4a72; border-radius: 12px; padding: 2px 4px 2px 10px; margin: 2px 4px 2px 0; }
   .terpilih .chip button { background: none; border: 0; color: var(--redup); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; }
   .terpilih .chip button:hover { color: #fca5a5; }
-  .ket-titik { margin-top: 12px; }
-  .ket-titik label { display: block; margin-bottom: 4px; }
-  .ket-titik textarea { width: 100%; min-height: 110px; resize: vertical; font: inherit; line-height: 1.5; border-top-left-radius: 0; border-top-right-radius: 0; }
-  .alat-format { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 4px; background: #0b1220; border: 1px solid var(--garis); border-bottom: 0; border-radius: 6px 6px 0 0; }
-  .alat-format button { min-width: 30px; height: 28px; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--teks, #e2e8f0); cursor: pointer; font-size: 14px; }
-  .alat-format button:hover, .alat-format button:focus-visible { background: #16233a; border-color: #2a3b57; }
-  .alat-format .sekat { width: 1px; height: 18px; background: var(--garis); margin: 0 4px; }
-  .alat-format .bantuan-format { font-size: 11.5px; margin-left: 8px; }
   .ket-ringkas { font-size: 12px; max-width: 320px; }
   .ket-ringkas p, .ket-ringkas ol, .ket-ringkas ul { margin: 0 0 4px; } .ket-ringkas ol, .ket-ringkas ul { padding-left: 18px; }
 </style>
@@ -53,15 +46,7 @@
     </div>
     <div class="ket-titik">
       <label for="isi-keterangan">Keterangan <span class="redup">(petunjuk lapangan: jalur kabel, kunci box, kontak pemilik tiang, dll.)</span></label>
-      <div class="alat-format" role="toolbar" aria-label="Format keterangan">
-        <button type="button" data-format="tebal" title="Tebal (Ctrl+B)"><b>B</b></button>
-        <button type="button" data-format="miring" title="Miring (Ctrl+I)"><i>I</i></button>
-        <button type="button" data-format="garis" title="Garis bawah (Ctrl+U)"><u>U</u></button>
-        <span class="sekat"></span>
-        <button type="button" data-format="nomor" title="Daftar bernomor"><i class="bx bx-list-ol"></i></button>
-        <button type="button" data-format="butir" title="Daftar butir"><i class="bx bx-list-ul"></i></button>
-        <span class="redup bantuan-format">**tebal** · *miring* · ++garis bawah++ · baris diawali "1." atau "-" · Enter = baris baru</span>
-      </div>
+      @include('nms.partials.alat_format')
       <textarea name="keterangan" id="isi-keterangan" rows="5" maxlength="{{ \App\Nms\Models\Titik::KETERANGAN_MAKS }}" placeholder="mis.&#10;1. Kabel feeder lewat tiang PLN depan masjid&#10;2. Box ODP **dikunci**, kunci di pos ronda&#10;- Pemilik tiang: Pak RT 03">{{ old('keterangan', $t0->keterangan ?? '') }}</textarea>
     </div>
     <div style="display:flex;gap:6px;margin-top:10px"><button class="tombol utama"><i class="bx bx-save"></i> Simpan</button>@if ($t0)<a class="tombol" href="{{ route('nms.titik') }}">Batal</a>@endif</div>
@@ -153,33 +138,8 @@
   };
   jenis.addEventListener('change', atur); atur();
 
-  // toolbar format keterangan: membungkus teks terpilih / menambah awalan daftar per baris
-  const ket = document.getElementById('isi-keterangan');
-  const bungkus = tanda => {
-    const a = ket.selectionStart, b = ket.selectionEnd, isi = ket.value.slice(a, b) || 'teks';
-    ket.setRangeText(tanda + isi + tanda, a, b, 'select');
-    ket.setSelectionRange(a + tanda.length, a + tanda.length + isi.length);
-  };
-  const daftar = nomor => {
-    const v = ket.value, a = v.lastIndexOf('\n', ket.selectionStart - 1) + 1;
-    let b = v.indexOf('\n', Math.max(ket.selectionEnd - 1, a)); if (b < 0) b = v.length;
-    const baris = v.slice(a, b).split('\n').map((t, i) => (nomor ? (i + 1) + '. ' : '- ') + t.replace(/^\s*(\d+\.|[-*])\s+/, ''));
-    ket.setRangeText(baris.join('\n'), a, b, 'select');
-  };
-  const jalankan = f => { ket.focus(); ({ tebal: () => bungkus('**'), miring: () => bungkus('*'), garis: () => bungkus('++'), nomor: () => daftar(true), butir: () => daftar(false) })[f](); };
-  document.querySelector('.alat-format').addEventListener('click', e => { const t = e.target.closest('[data-format]'); if (t) jalankan(t.dataset.format); });
-  ket.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && ['b', 'i', 'u'].includes(e.key.toLowerCase())) { e.preventDefault(); jalankan({ b: 'tebal', i: 'miring', u: 'garis' }[e.key.toLowerCase()]); return; }
-    if (e.key !== 'Enter' || e.shiftKey) return;
-    // Enter di baris daftar: lanjutkan nomor / butir; Enter di butir kosong: akhiri daftar
-    const v = ket.value, p = ket.selectionStart, awal = v.lastIndexOf('\n', p - 1) + 1, baris = v.slice(awal, p);
-    const m = baris.match(/^(\s*)(\d+)\.\s+(.*)$/) || baris.match(/^(\s*)([-*])\s+(.*)$/);
-    if (!m) return;
-    e.preventDefault();
-    if (m[3] === '') { ket.setRangeText('', awal, p, 'end'); return; }
-    const lanjut = /\d/.test(m[2]) ? (+m[2] + 1) + '. ' : m[2] + ' ';
-    ket.setRangeText('\n' + m[1] + lanjut, p, ket.selectionEnd, 'end');
-  });
+  nmsFormatKeterangan(document.querySelector('.ket-titik')); // toolbar tebal/miring/daftar (nms.partials.format_keterangan)
+
   // Pilihan pelanggan disimpan di Map (bukan di checkbox), karena daftar diganti otomatis saat filter/cari berubah
   // (layout NMS, data-hasil). Yang dikirim = input tersembunyi di #isian-terpilih, di luar daftar.
   const pilih = new Map();

@@ -38,6 +38,30 @@ class TitikController extends Controller
         $pohon = self::urutPohon($titik);
         $ubah = isset($f['ubah']) ? $titik->firstWhere('id', (int) $f['ubah']) : null;
 
+        [$pelanggan, $pasangan, $billingGagal] = $this->semuaPelanggan($billing);
+        $odpFilter = $f['odp'] ?? 'belum';
+        $cari = mb_strtolower(trim($f['cari'] ?? ''));
+        $daftar = collect($pelanggan)
+            ->map(fn ($p) => $p + ['tp' => $pasangan->get($p['username'])])
+            ->filter(fn ($p) => match ($odpFilter) {
+                'belum' => $p['tp'] === null,
+                'semua' => true,
+                default => $p['tp'] && (int) $p['tp']->titik_id === (int) $odpFilter,
+            })
+            ->filter(fn ($p) => $cari === '' || str_contains(mb_strtolower($p['username'] . ' ' . $p['nama'] . ' ' . $p['kode'] . ' ' . $p['router']), $cari))
+            ->sortBy(fn ($p) => mb_strtolower($p['nama'] ?: $p['username']))
+            ->values();
+
+        return view('nms.titik', [
+            'pohon' => $pohon, 'titik' => $titik, 'ubah' => $ubah, 'daftar' => $daftar, 'f' => $f + ['odp' => $odpFilter],
+            'billingGagal' => $billingGagal, 'jumlahBelum' => collect($pelanggan)->keys()->diff($pasangan->keys())->count(),
+            'odp' => $titik->where('jenis', 'odp')->sortBy('nama'),
+        ]);
+    }
+
+    /** Semua pelanggan PPPoE yang dikenal. @return array{0: array<string, array>, 1: \Illuminate\Support\Collection, 2: ?string} [pelanggan per username, pasangan ODP per username, galat Billing] */
+    private function semuaPelanggan(BillingNms $billing): array
+    {
         // daftar pelanggan: Billing (termasuk yang belum pernah online) + sesi yang terlihat di router
         $pelanggan = [];
         $billingGagal = null;
@@ -57,24 +81,25 @@ class TitikController extends Controller
         foreach ($pasangan as $u => $tp) { // sudah dipasang tapi tidak ada di Billing / router
             $pelanggan[$u] ??= ['username' => $u, 'nama' => null, 'kode' => null, 'router' => null, 'online' => null, 'state' => $tp->billing_state];
         }
-        $odpFilter = $f['odp'] ?? 'belum';
-        $cari = mb_strtolower(trim($f['cari'] ?? ''));
-        $daftar = collect($pelanggan)
-            ->map(fn ($p) => $p + ['tp' => $pasangan->get($p['username'])])
-            ->filter(fn ($p) => match ($odpFilter) {
-                'belum' => $p['tp'] === null,
-                'semua' => true,
-                default => $p['tp'] && (int) $p['tp']->titik_id === (int) $odpFilter,
-            })
-            ->filter(fn ($p) => $cari === '' || str_contains(mb_strtolower($p['username'] . ' ' . $p['nama'] . ' ' . $p['kode'] . ' ' . $p['router']), $cari))
-            ->sortBy(fn ($p) => mb_strtolower($p['nama'] ?: $p['username']))
+
+        return [$pelanggan, $pasangan, $billingGagal];
+    }
+
+    /** Cari pelanggan untuk dipasang dari panel ODP di peta (JSON). Yang belum punya ODP lebih dulu, maksimal 30. */
+    public function cariPelanggan(Request $request, BillingNms $billing)
+    {
+        abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
+        $cari = mb_strtolower(trim($request->validate(['cari' => ['nullable', 'string', 'max:60']])['cari'] ?? ''));
+        [$pelanggan, $pasangan, $billingGagal] = $this->semuaPelanggan($billing);
+        $titik = Titik::pluck('nama', 'id');
+        $cocok = collect($pelanggan)
+            ->filter(fn ($p) => $cari === '' || str_contains(mb_strtolower($p['username'] . ' ' . $p['nama'] . ' ' . $p['kode']), $cari))
+            ->map(fn ($p) => ['u' => $p['username'], 'nama' => $p['nama'], 'kode' => $p['kode'], 'online' => $p['online'],
+                'titik_id' => ($id = $pasangan->get($p['username'])?->titik_id) ? (int) $id : null, 'odp' => $id ? $titik->get($id) : null])
+            ->sortBy(fn ($p) => ($p['titik_id'] ? '1' : '0') . mb_strtolower($p['nama'] ?: $p['u']))
             ->values();
 
-        return view('nms.titik', [
-            'pohon' => $pohon, 'titik' => $titik, 'ubah' => $ubah, 'daftar' => $daftar, 'f' => $f + ['odp' => $odpFilter],
-            'billingGagal' => $billingGagal, 'jumlahBelum' => collect($pelanggan)->keys()->diff($pasangan->keys())->count(),
-            'odp' => $titik->where('jenis', 'odp')->sortBy('nama'),
-        ]);
+        return response()->json(['pelanggan' => $cocok->take(30), 'jumlah' => $cocok->count(), 'billing_gagal' => $billingGagal !== null]);
     }
 
     /** Urutan tampilan pohon: induk lalu anak-anaknya, dengan kedalaman. @return list<array{0: Titik, 1: int}> */
@@ -151,14 +176,20 @@ class TitikController extends Controller
         if ($r = $this->nonaktif()) {
             return $r;
         }
-        $d = $request->validate($this->aturan());
+        // x, y hanya dikirim dari peta (titik ditaruh di tempat yang diklik)
+        $d = $request->validate($this->aturan() + [
+            'x' => ['nullable', 'numeric', 'between:-100000,100000', 'required_with:y'],
+            'y' => ['nullable', 'numeric', 'between:-100000,100000', 'required_with:x'],
+        ]);
         if ($err = $this->periksa($d)) {
-            return back()->withInput()->with('error', $err);
+            return $this->gagal($request, $err);
         }
-        $t = Titik::create($this->isi($d, $request));
+        $t = Titik::create($this->isi($d, $request) + ['x' => $d['x'] ?? null, 'y' => $d['y'] ?? null]);
         Audit::catat('nms.titik.tambah', $t, null, "Tambah titik {$t->namaLengkap()}");
 
-        return back()->with('success', "{$t->namaLengkap()} ditambahkan.");
+        $pesan = "{$t->namaLengkap()} ditambahkan.";
+
+        return $request->expectsJson() ? response()->json(['pesan' => $pesan, 'id' => $t->id], 201) : back()->with('success', $pesan);
     }
 
     public function ubah(Request $request, Titik $titik)
@@ -168,34 +199,59 @@ class TitikController extends Controller
         }
         $d = $request->validate($this->aturan($titik));
         if ($err = $this->periksa($d, $titik)) {
-            return back()->withInput()->with('error', $err);
+            return $this->gagal($request, $err);
         }
         if ($titik->anak()->get()->contains(fn ($a) => ! in_array($d['jenis'], Titik::INDUK_BOLEH[$a->jenis], true))) {
-            return back()->withInput()->with('error', 'Jenis tidak bisa diubah: titik di bawahnya tidak boleh berinduk ' . Titik::JENIS[$d['jenis']] . '.');
+            return $this->gagal($request, 'Jenis tidak bisa diubah: titik di bawahnya tidak boleh berinduk ' . Titik::JENIS[$d['jenis']] . '.');
         }
         if ($d['jenis'] !== 'odp' && $titik->pelanggan()->exists()) {
-            return back()->withInput()->with('error', 'Titik ini masih punya pelanggan; hanya ODP yang boleh punya pelanggan.');
+            return $this->gagal($request, 'Titik ini masih punya pelanggan; hanya ODP yang boleh punya pelanggan.');
         }
         $sebelum = $titik->only(['jenis', 'nama', 'induk_id', 'ip', 'lat', 'lng']);
         $titik->update($this->isi($d, $request));
         Audit::catat('nms.titik.ubah', $titik, null, "Ubah titik {$titik->namaLengkap()}", $sebelum, $titik->only(array_keys($sebelum)));
 
-        return redirect()->route('nms.titik')->with('success', "{$titik->namaLengkap()} disimpan.");
+        $pesan = "{$titik->namaLengkap()} disimpan.";
+
+        return $request->expectsJson() ? response()->json(['pesan' => $pesan]) : redirect()->route('nms.titik')->with('success', $pesan);
     }
 
-    public function hapus(Titik $titik)
+    /** Pindah / lepas induk saja (line yang diseret di peta pelanggan). */
+    public function induk(Request $request, Titik $titik)
+    {
+        abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
+        $d = $request->validate(['induk_id' => ['present', 'nullable', 'integer', Rule::exists('nms_titik', 'id')]]);
+        if ($err = $this->periksa(['jenis' => $titik->jenis, 'nama' => $titik->nama, 'induk_id' => $d['induk_id']], $titik)) {
+            return $this->gagal($request, $err);
+        }
+        $sebelum = $titik->only(['induk_id']);
+        $titik->update(['induk_id' => $d['induk_id']]);
+        $induk = $titik->induk()->first();
+        $pesan = $induk ? "{$titik->namaLengkap()} terhubung ke {$induk->namaLengkap()}." : "{$titik->namaLengkap()} dilepas dari induknya.";
+        Audit::catat('nms.titik.induk', $titik, null, $pesan, $sebelum, $titik->only(['induk_id']));
+
+        return response()->json(['pesan' => $pesan]);
+    }
+
+    /** Aturan tidak terpenuhi: form biasa kembali dengan pesan, peta (JSON) dapat 422. */
+    private function gagal(Request $request, string $pesan)
+    {
+        return $request->expectsJson() ? response()->json(['message' => $pesan], 422) : back()->withInput()->with('error', $pesan);
+    }
+
+    public function hapus(Request $request, Titik $titik)
     {
         if ($r = $this->nonaktif()) {
             return $r;
         }
         if ($titik->anak()->exists() || $titik->pelanggan()->exists()) {
-            return back()->with('error', "{$titik->namaLengkap()} masih punya titik di bawahnya atau pelanggan. Pindahkan dulu.");
+            return $this->gagal($request, "{$titik->namaLengkap()} masih punya titik di bawahnya atau pelanggan. Pindahkan dulu.");
         }
         $nama = $titik->namaLengkap();
         $titik->delete();
         Audit::catat('nms.titik.hapus', 'Titik', $titik->id, "Hapus titik {$nama}");
 
-        return back()->with('success', "{$nama} dihapus.");
+        return $request->expectsJson() ? response()->json(['pesan' => "{$nama} dihapus."]) : back()->with('success', "{$nama} dihapus.");
     }
 
     public function pasang(Request $request)
@@ -216,11 +272,12 @@ class TitikController extends Controller
         Audit::catat('nms.titik.pasang', $odp, null, "Pasang {$user->count()} pelanggan ke {$odp->namaLengkap()}: " . mb_substr($user->implode(', '), 0, 400));
         $isi = $odp->pelanggan()->count();
         $pesan = "{$user->count()} pelanggan dipasang ke {$odp->namaLengkap()}.";
-        if ($odp->kapasitas && $isi > $odp->kapasitas) {
+        $lebih = $odp->kapasitas && $isi > $odp->kapasitas;
+        if ($lebih) {
             $pesan .= " Perhatian: ODP berisi {$isi} pelanggan, melebihi kapasitas {$odp->kapasitas} port.";
         }
 
-        return back()->with('success', $pesan);
+        return $request->expectsJson() ? response()->json(['pesan' => $pesan, 'lebih' => (bool) $lebih]) : back()->with('success', $pesan);
     }
 
     public function lepas(Request $request)
@@ -236,7 +293,9 @@ class TitikController extends Controller
         $n = TitikPelanggan::whereIn('username', $user)->delete();
         Audit::catat('nms.titik.lepas', 'TitikPelanggan', null, "Lepas {$n} pelanggan dari ODP: " . mb_substr($user->implode(', '), 0, 400));
 
-        return back()->with('success', "{$n} pelanggan dilepas dari ODP.");
+        $pesan = "{$n} pelanggan dilepas dari ODP.";
+
+        return $request->expectsJson() ? response()->json(['pesan' => $pesan]) : back()->with('success', $pesan);
     }
 
     public function posisi(Request $request)

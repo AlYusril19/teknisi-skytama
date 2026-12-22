@@ -63,6 +63,7 @@ class PetaPelangganController extends Controller
         $data = $titik->values()->map(fn (Titik $t) => [
             'id' => $t->id, 'jenis' => $t->jenis, 'label_jenis' => $t->labelJenis(), 'nama' => $t->nama,
             'induk_id' => $t->induk_id && $titik->has($t->induk_id) ? $t->induk_id : null,
+            'induk_asli' => $t->induk_id, // termasuk induk nonaktif (tidak tampil di peta), dipakai form edit supaya tidak hilang
             'status' => $t->status, 'status_label' => $t->labelStatus(), 'sejak' => $t->status_sejak?->toIso8601String(),
             'pantau' => $t->jml_pantau, 'offline' => $t->jml_offline, 'tak_tahu' => $t->jml_tak_tahu,
             'kapasitas' => $t->kapasitas, 'ip' => $t->ip, 'ping_ok' => $t->ping_ok, 'ping_ms' => $t->ping_ms,

@@ -222,6 +222,89 @@ class NmsPelangganPetaTest extends TestCase
             ->assertSessionHasErrors('keterangan');
     }
 
+    public function test_mode_edit_peta_line_induk_dan_ubah_data(): void
+    {
+        Peran::create(['kode' => 'cs', 'nama' => 'CS', 'portal' => 'admin', 'izin' => ['nms.pelanggan.lihat']]);
+        $olt = $this->titik('olt', 'OLT-1');
+        $odc = $this->titik('odc', 'ODC-1', $olt);
+        $odc2 = $this->titik('odc', 'ODC-2', $olt);
+        $odp = $this->titik('odp', 'ODP-1', $odc, ['keterangan' => 'lama', 'x' => 10, 'y' => 20]);
+        $estafet = $this->titik('odp', 'ODP-2', $odp);
+
+        // tombol & jalur simpan hanya untuk yang boleh kelola
+        $this->masuk(1, 'superadmin')->get(route('nms.peta-pelanggan'))->assertOk()->assertSee('id="tombol-edit"', false)->assertSee('id="tpl-form-titik"', false);
+        $this->masuk(3, 'cs')->get(route('nms.peta-pelanggan'))->assertOk()->assertDontSee('id="tombol-edit"', false)->assertDontSee('id="tpl-form-titik"', false);
+        $this->assertContains($this->masuk(3, 'cs')->putJson(route('nms.titik.induk', $odp), ['induk_id' => $odc2->id])->status(), [302, 403]);
+        $this->assertSame($odc->id, $odp->fresh()->induk_id);
+
+        // line baru = pindah induk; kolom lain tidak berubah
+        $a = $this->masuk(1, 'superadmin');
+        $a->putJson(route('nms.titik.induk', $odp), ['induk_id' => $odc2->id])->assertOk()->assertJsonPath('pesan', 'ODP ODP-1 terhubung ke ODC ODC-2.');
+        $this->assertSame([$odc2->id, 'lama', 10.0], [$odp->fresh()->induk_id, $odp->fresh()->keterangan, $odp->fresh()->x]);
+        $this->assertDatabaseHas('audit_log', ['aksi' => 'nms.titik.induk']);
+        // melingkar, jenis salah, titik tidak ada, tanpa isian: ditolak dan tidak berubah
+        $a->putJson(route('nms.titik.induk', $odp), ['induk_id' => $estafet->id])->assertStatus(422)->assertJsonPath('message', 'Induk tidak boleh titik ini sendiri atau turunannya.');
+        $a->putJson(route('nms.titik.induk', $odc), ['induk_id' => $odp->id])->assertStatus(422);
+        $a->putJson(route('nms.titik.induk', $odp), ['induk_id' => 99999])->assertStatus(422);
+        $a->putJson(route('nms.titik.induk', $odp), [])->assertStatus(422);
+        $this->assertSame($odc2->id, $odp->fresh()->induk_id);
+        $a->putJson(route('nms.titik.induk', $odp), ['induk_id' => null])->assertOk();
+        $this->assertNull($odp->fresh()->induk_id);
+
+        // form di panel peta: JSON; aturan sama dengan Kelola ODP
+        $isi = ['jenis' => 'odp', 'nama' => 'ODP-1 baru', 'induk_id' => $odc->id, 'kapasitas' => 8, 'lat' => -7.1, 'lng' => 112.1, 'alamat' => 'Gang 1', 'keterangan' => '**baru**', 'aktif' => 1];
+        $a->putJson(route('nms.titik.ubah', $odp), $isi)->assertOk()->assertJsonPath('pesan', 'ODP ODP-1 baru disimpan.');
+        $this->assertSame(['ODP-1 baru', $odc->id, 10.0, true], [$odp->fresh()->nama, $odp->fresh()->induk_id, $odp->fresh()->x, $odp->fresh()->aktif]);
+        $a->putJson(route('nms.titik.ubah', $odp), ['nama' => 'ODP-2'] + $isi)->assertStatus(422)->assertJsonPath('message', 'ODP dengan nama ODP-2 sudah ada.');
+
+        // tambah titik dari peta: JSON berisi id, posisi klik tersimpan; hapus (urungkan) juga JSON
+        $r = $a->postJson(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-3', 'induk_id' => $odp->id, 'x' => 120.5, 'y' => -30, 'aktif' => 1])->assertCreated()->assertJsonPath('pesan', 'ODP ODP-3 ditambahkan.');
+        $baru = Titik::findOrFail($r->json('id'));
+        $this->assertSame([$odp->id, 120.5, -30.0, true], [$baru->induk_id, $baru->x, $baru->y, $baru->aktif]);
+        $a->postJson(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-3'])->assertStatus(422)->assertJsonPath('message', 'ODP dengan nama ODP-3 sudah ada.');
+        $a->postJson(route('nms.titik.simpan'), ['jenis' => 'odc', 'nama' => 'ODC-3', 'induk_id' => $odp->id])->assertStatus(422);
+        $a->postJson(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-4', 'x' => 5])->assertStatus(422);
+        $a->deleteJson(route('nms.titik.hapus', $odp))->assertStatus(422); // masih punya cabang
+        $a->deleteJson(route('nms.titik.hapus', $baru))->assertOk();
+        $this->assertNull(Titik::find($baru->id));
+        $this->assertContains($this->masuk(3, 'cs')->postJson(route('nms.titik.simpan'), ['jenis' => 'olt', 'nama' => 'OLT-X'])->status(), [302, 403]);
+        $a = $this->masuk(1, 'superadmin');
+
+        // induk nonaktif tidak tampil di peta, tapi tetap dikirim supaya form edit tidak menghapusnya
+        $odc->update(['aktif' => false]);
+        $t = collect($a->getJson(route('nms.peta-pelanggan.data'))->assertOk()->json('titik'))->firstWhere('id', $odp->id);
+        $this->assertSame([null, $odc->id], [$t['induk_id'], $t['induk_asli']]);
+    }
+
+    public function test_pasang_pelanggan_dari_panel_odp_di_peta(): void
+    {
+        Peran::create(['kode' => 'cs', 'nama' => 'CS', 'portal' => 'admin', 'izin' => ['nms.pelanggan.lihat']]);
+        $odp = $this->titik('odp', 'ODP-1', null, ['kapasitas' => 1]);
+        $lain = $this->titik('odp', 'ODP-2');
+        $this->pelanggan($lain, ['ani' => true]);
+        $this->state += ['budi' => 'online', 'citra' => 'down']; // hanya dikenal Billing
+        Cache::flush();
+
+        $this->masuk(3, 'cs')->get(route('nms.titik.pelanggan'))->assertRedirect(); // hanya kelola
+        $a = $this->masuk(1, 'superadmin');
+        // tanpa kata cari: semua, yang belum punya ODP lebih dulu
+        $r = $a->getJson(route('nms.titik.pelanggan'))->assertOk()->assertJsonPath('jumlah', 3)->assertJsonPath('billing_gagal', false);
+        $this->assertSame(['budi', 'citra', 'ani'], array_column($r->json('pelanggan'), 'u'));
+        $this->assertSame([$lain->id, 'ODP-2'], [$r->json('pelanggan.2.titik_id'), $r->json('pelanggan.2.odp')]);
+        // nama, kode, username; huruf besar kecil sama
+        $a->getJson(route('nms.titik.pelanggan', ['cari' => 'PAK BUD']))->assertJsonPath('jumlah', 1)->assertJsonPath('pelanggan.0.u', 'budi')->assertJsonPath('pelanggan.0.titik_id', null);
+        $a->getJson(route('nms.titik.pelanggan', ['cari' => 'k-citra']))->assertJsonPath('jumlah', 1);
+
+        $a->postJson(route('nms.titik.pasang'), ['username' => ['budi'], 'titik_id' => $odp->id])->assertOk()->assertJsonPath('lebih', false);
+        // pindah dari ODP lain; melewati kapasitas tetap boleh dengan peringatan
+        $r = $a->postJson(route('nms.titik.pasang'), ['username' => ['ani'], 'titik_id' => $odp->id])->assertOk()->assertJsonPath('lebih', true);
+        $this->assertStringContainsString('melebihi kapasitas 1 port', $r->json('pesan'));
+        $this->assertSame(['ani', 'budi'], $odp->pelanggan()->orderBy('username')->pluck('username')->all());
+        $this->assertSame(0, $lain->pelanggan()->count());
+        $a->postJson(route('nms.titik.lepas'), ['username' => ['ani']])->assertOk()->assertJsonPath('pesan', '1 pelanggan dilepas dari ODP.');
+        $this->assertSame(1, $odp->pelanggan()->count());
+    }
+
     public function test_kelola_titik_validasi_pasang_lepas_dan_hapus(): void
     {
         $admin = $this->masuk(1, 'superadmin');

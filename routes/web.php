@@ -157,7 +157,9 @@ Route::middleware(['auth.api', 'portal:admin,teknisi'])->group(function () {
             Route::get('/titik', 'index')->name('titik');
             Route::post('/titik', 'simpan')->name('titik.simpan');
             Route::put('/titik/{titik}', 'ubah')->name('titik.ubah')->whereNumber('titik');
+            Route::put('/titik/{titik}/induk', 'induk')->name('titik.induk')->whereNumber('titik');
             Route::delete('/titik/{titik}', 'hapus')->name('titik.hapus')->whereNumber('titik');
+            Route::get('/titik/pelanggan', 'cariPelanggan')->name('titik.pelanggan');
             Route::post('/titik/pelanggan', 'pasang')->name('titik.pasang');
             Route::post('/titik/pelanggan/lepas', 'lepas')->name('titik.lepas');
             Route::post('/titik/posisi', 'posisi')->name('titik.posisi');
