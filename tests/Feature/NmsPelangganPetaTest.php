@@ -148,6 +148,43 @@ class NmsPelangganPetaTest extends TestCase
         $this->masuk(1, 'superadmin')->get(route('nms.titik'))->assertOk()->assertSee('Belum aktif');
     }
 
+    public function test_role_teknisi_bisa_diberi_izin_nms_lewat_menu_role(): void
+    {
+        $staff = Peran::updateOrCreate(['kode' => 'staff'], ['nama' => 'Staff (teknisi)', 'portal' => 'teknisi', 'izin' => [], 'sistem' => true]);
+        // sebelum diberi izin: teknisi tidak bisa membuka NMS, menu tidak tampil
+        $this->masuk(7, 'staff')->get(route('teknisi.index'))->assertDontSee('Monitoring Jaringan');
+        $this->masuk(7, 'staff')->get(route('nms.pppoe'))->assertRedirect(route('teknisi.index'));
+
+        // superadmin mencentang izin di role bawaan teknisi; izin admin lain & ganti portal diabaikan
+        $this->masuk(1, 'superadmin')->get(route('peran.edit', $staff->id))->assertOk()->assertSee('Akses tambahan untuk teknisi')->assertSee('data-teknisi="1"', false);
+        $this->masuk(1, 'superadmin')->put(route('peran.update', $staff->id), [
+            'nama' => 'Staff (teknisi)', 'portal' => 'admin', 'izin' => ['nms.pelanggan.lihat', 'laporan.lihat', 'tiket'],
+        ])->assertSessionHasNoErrors();
+        $staff->refresh();
+        $this->assertSame('teknisi', $staff->portal);
+        $this->assertSame(['nms.pelanggan.lihat'], $staff->izin);
+        $this->masuk(1, 'superadmin')->get(route('peran.index'))->assertSee('+ nms.pelanggan.lihat');
+
+        // sesudah: menu Monitoring Jaringan di sidebar teknisi → Pelanggan PPPoE & peta pelanggan, tetap portal teknisi
+        $this->masuk(7, 'staff')->get(route('teknisi.index'))->assertSee('Monitoring Jaringan')->assertSee(route('nms.pppoe'));
+        $this->masuk(7, 'staff')->get(route('nms.pppoe'))->assertOk();
+        $this->masuk(7, 'staff')->get(route('nms.peta-pelanggan'))->assertOk()->assertDontSee(route('nms.titik'));
+        foreach (['nms.index', 'nms.peta', 'nms.kelola', 'nms.titik'] as $r) {
+            $this->masuk(7, 'staff')->get(route($r))->assertRedirect();
+        }
+        $this->masuk(7, 'staff')->get(route('tiket.index'))->assertRedirect(); // izin admin tidak ikut
+        $this->masuk(7, 'staff')->get(route('laporan.index'))->assertOk();               // portal teknisi tetap jalan
+
+        // izin router & kelola ODP juga bisa; '*' tidak pernah berlaku di portal teknisi
+        $staff->update(['izin' => ['nms.lihat', 'nms.pelanggan.kelola', '*']]);
+        \App\Services\HakAkses::resetCache();
+        $this->masuk(7, 'staff')->get(route('nms.index'))->assertOk();
+        $this->masuk(7, 'staff')->get(route('nms.titik'))->assertOk();
+        $this->masuk(7, 'staff')->post(route('nms.titik.simpan'), ['jenis' => 'olt', 'nama' => 'OLT-T'])->assertSessionHas('success');
+        $this->masuk(7, 'staff')->get(route('nms.kelola'))->assertRedirect();
+        $this->assertFalse(\App\Services\HakAkses::punya('gaji', 'staff'));
+    }
+
     public function test_migrasi_izin_role_lama_tetap_punya_akses_pelanggan(): void
     {
         $noc = Peran::create(['kode' => 'noc', 'nama' => 'NOC', 'portal' => 'admin', 'izin' => ['nms.lihat', 'tiket']]);

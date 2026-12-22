@@ -154,8 +154,8 @@ class PeranController extends Controller
         if ($portalTerkunci) {
             $data['portal'] = $portalTerkunci;
         }
-        // izin menu hanya berarti untuk portal admin
-        $data['izin'] = $data['portal'] === 'admin' ? array_values(array_unique($data['izin'] ?? [])) : [];
+        // izin menu berlaku untuk portal admin; portal teknisi hanya izin tertentu (NMS), mitra tidak ada
+        $data['izin'] = array_values(array_intersect(array_unique($data['izin'] ?? []), HakAkses::izinUntukPortal($data['portal'])));
 
         return $data;
     }

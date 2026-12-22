@@ -121,6 +121,67 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::delete('/reimburse-saya/{reimburse}', [\App\Http\Controllers\ReimburseSayaController::class, 'destroy'])->name('reimburse-saya.destroy');
 });
 
+// Monitoring jaringan (NMS, docs/RANCANGAN-NMS.md). Saklar NMS_AKTIF; mati = halaman "belum aktif".
+// Portal admin dan teknisi: role teknisi boleh diberi izin NMS (HakAkses::IZIN_PORTAL_TEKNISI) di menu Role & Akses.
+Route::middleware(['auth.api', 'portal:admin,teknisi'])->group(function () {
+    Route::prefix('nms')->name('nms.')->controller(\App\Http\Controllers\Nms\NmsController::class)->group(function () {
+        Route::middleware('izin:nms.lihat,nms.kelola')->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/peta', 'peta')->name('peta');
+            Route::get('/peta/data', 'petaData')->name('peta.data');
+            Route::get('/peta/live', 'petaLive')->name('peta.live');
+            Route::get('/perangkat/{perangkat}', 'perangkat')->name('perangkat')->whereNumber('perangkat');
+            Route::get('/grafik', 'grafik')->name('grafik');
+            Route::get('/riwayat', 'riwayat')->name('riwayat');
+        });
+        // Tahap 2/3: pelanggan PPPoE (saklar NMS_PPPOE_AKTIF / NMS_PING_PELANGGAN)
+        Route::middleware('izin:nms.pelanggan.lihat,nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\PppoeController::class)->group(function () {
+            Route::get('/pppoe', 'index')->name('pppoe');
+            Route::get('/pppoe/{pppoe}', 'detail')->name('pppoe.detail')->whereNumber('pppoe');
+            Route::get('/pppoe/{pppoe}/grafik', 'grafik')->name('pppoe.grafik')->whereNumber('pppoe');
+            Route::get('/pppoe/{pppoe}/live', 'live')->name('pppoe.live')->whereNumber('pppoe');
+        });
+        // mitra dedicated IP statis (saklar NMS_MITRA_AKTIF)
+        Route::middleware('izin:nms.lihat,nms.kelola')->controller(\App\Http\Controllers\Nms\MitraController::class)->group(function () {
+            Route::get('/mitra', 'index')->name('mitra');
+            Route::get('/mitra/{mitra}', 'detail')->name('mitra.detail')->whereNumber('mitra');
+            Route::get('/mitra/{mitra}/grafik', 'grafik')->name('mitra.grafik')->whereNumber('mitra');
+            Route::get('/mitra/{mitra}/live', 'live')->name('mitra.live')->whereNumber('mitra');
+        });
+        // peta pelanggan PPPoE per OLT/PON/ODC/ODP (saklar NMS_PETA_PELANGGAN, docs/RANCANGAN-NMS-PETA-PELANGGAN.md)
+        Route::middleware('izin:nms.pelanggan.lihat,nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\PetaPelangganController::class)->group(function () {
+            Route::get('/peta-pelanggan', 'peta')->name('peta-pelanggan');
+            Route::get('/peta-pelanggan/data', 'data')->name('peta-pelanggan.data');
+        });
+        Route::middleware('izin:nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\TitikController::class)->group(function () {
+            Route::get('/titik', 'index')->name('titik');
+            Route::post('/titik', 'simpan')->name('titik.simpan');
+            Route::put('/titik/{titik}', 'ubah')->name('titik.ubah')->whereNumber('titik');
+            Route::delete('/titik/{titik}', 'hapus')->name('titik.hapus')->whereNumber('titik');
+            Route::post('/titik/pelanggan', 'pasang')->name('titik.pasang');
+            Route::post('/titik/pelanggan/lepas', 'lepas')->name('titik.lepas');
+            Route::post('/titik/posisi', 'posisi')->name('titik.posisi');
+        });
+        Route::put('/mitra/{mitra}/vlan', [\App\Http\Controllers\Nms\MitraController::class, 'ubahVlan'])
+            ->middleware('izin:nms.kelola')->name('mitra.vlan')->whereNumber('mitra');
+        Route::middleware('izin:nms.kelola')->controller(\App\Http\Controllers\Nms\KelolaNmsController::class)->group(function () {
+            Route::get('/kelola', 'index')->name('kelola');
+            Route::post('/kelola/perangkat', 'simpanPerangkat')->name('perangkat.simpan');
+            Route::put('/kelola/perangkat/{perangkat}', 'ubahPerangkat')->name('perangkat.ubah')->whereNumber('perangkat');
+            Route::delete('/kelola/perangkat/{perangkat}', 'hapusPerangkat')->name('perangkat.hapus')->whereNumber('perangkat');
+            Route::post('/kelola/tautan', 'simpanTautan')->name('tautan.simpan');
+            Route::put('/kelola/tautan/{tautan}', 'ubahTautan')->name('tautan.ubah')->whereNumber('tautan');
+            Route::delete('/kelola/tautan/{tautan}', 'hapusTautan')->name('tautan.hapus')->whereNumber('tautan');
+            Route::post('/peta/posisi', 'simpanPosisi')->name('peta.posisi');
+            Route::post('/periksa', 'periksa')->name('periksa');
+            Route::post('/notifikasi', 'simpanNotifikasi')->name('notifikasi');
+            Route::post('/notifikasi/uji', 'ujiNotifikasi')->name('notifikasi.uji');
+            Route::post('/kredensial', 'simpanKredensial')->name('kredensial');
+            Route::post('/kredensial/uji', 'ujiKredensial')->name('kredensial.uji');
+        });
+    });
+});
+
 // Panel admin: semua role berportal "admin" (superadmin, admin, operator, role buatan superadmin).
 // Tiap menu dijaga izin yang diatur di menu Role & Akses (lihat App\Services\HakAkses).
 Route::middleware(['auth.api', 'portal:admin'])->group(function () {
@@ -344,63 +405,6 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::get('/status-server', [\App\Http\Controllers\StatusServerController::class, 'index'])->name('status-server.index')->middleware('izin:sistem.status');
     Route::get('/status-server/pasang-scheduler.sh', [\App\Http\Controllers\StatusServerController::class, 'skripCron'])->name('status-server.skrip-cron')->middleware('izin:sistem.status');
 
-    // Monitoring jaringan (NMS, docs/RANCANGAN-NMS.md). Saklar NMS_AKTIF; mati = halaman "belum aktif".
-    Route::prefix('nms')->name('nms.')->controller(\App\Http\Controllers\Nms\NmsController::class)->group(function () {
-        Route::middleware('izin:nms.lihat,nms.kelola')->group(function () {
-            Route::get('/', 'index')->name('index');
-            Route::get('/peta', 'peta')->name('peta');
-            Route::get('/peta/data', 'petaData')->name('peta.data');
-            Route::get('/peta/live', 'petaLive')->name('peta.live');
-            Route::get('/perangkat/{perangkat}', 'perangkat')->name('perangkat')->whereNumber('perangkat');
-            Route::get('/grafik', 'grafik')->name('grafik');
-            Route::get('/riwayat', 'riwayat')->name('riwayat');
-        });
-        // Tahap 2/3: pelanggan PPPoE (saklar NMS_PPPOE_AKTIF / NMS_PING_PELANGGAN)
-        Route::middleware('izin:nms.pelanggan.lihat,nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\PppoeController::class)->group(function () {
-            Route::get('/pppoe', 'index')->name('pppoe');
-            Route::get('/pppoe/{pppoe}', 'detail')->name('pppoe.detail')->whereNumber('pppoe');
-            Route::get('/pppoe/{pppoe}/grafik', 'grafik')->name('pppoe.grafik')->whereNumber('pppoe');
-            Route::get('/pppoe/{pppoe}/live', 'live')->name('pppoe.live')->whereNumber('pppoe');
-        });
-        // mitra dedicated IP statis (saklar NMS_MITRA_AKTIF)
-        Route::middleware('izin:nms.lihat,nms.kelola')->controller(\App\Http\Controllers\Nms\MitraController::class)->group(function () {
-            Route::get('/mitra', 'index')->name('mitra');
-            Route::get('/mitra/{mitra}', 'detail')->name('mitra.detail')->whereNumber('mitra');
-            Route::get('/mitra/{mitra}/grafik', 'grafik')->name('mitra.grafik')->whereNumber('mitra');
-            Route::get('/mitra/{mitra}/live', 'live')->name('mitra.live')->whereNumber('mitra');
-        });
-        // peta pelanggan PPPoE per OLT/PON/ODC/ODP (saklar NMS_PETA_PELANGGAN, docs/RANCANGAN-NMS-PETA-PELANGGAN.md)
-        Route::middleware('izin:nms.pelanggan.lihat,nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\PetaPelangganController::class)->group(function () {
-            Route::get('/peta-pelanggan', 'peta')->name('peta-pelanggan');
-            Route::get('/peta-pelanggan/data', 'data')->name('peta-pelanggan.data');
-        });
-        Route::middleware('izin:nms.pelanggan.kelola')->controller(\App\Http\Controllers\Nms\TitikController::class)->group(function () {
-            Route::get('/titik', 'index')->name('titik');
-            Route::post('/titik', 'simpan')->name('titik.simpan');
-            Route::put('/titik/{titik}', 'ubah')->name('titik.ubah')->whereNumber('titik');
-            Route::delete('/titik/{titik}', 'hapus')->name('titik.hapus')->whereNumber('titik');
-            Route::post('/titik/pelanggan', 'pasang')->name('titik.pasang');
-            Route::post('/titik/pelanggan/lepas', 'lepas')->name('titik.lepas');
-            Route::post('/titik/posisi', 'posisi')->name('titik.posisi');
-        });
-        Route::put('/mitra/{mitra}/vlan', [\App\Http\Controllers\Nms\MitraController::class, 'ubahVlan'])
-            ->middleware('izin:nms.kelola')->name('mitra.vlan')->whereNumber('mitra');
-        Route::middleware('izin:nms.kelola')->controller(\App\Http\Controllers\Nms\KelolaNmsController::class)->group(function () {
-            Route::get('/kelola', 'index')->name('kelola');
-            Route::post('/kelola/perangkat', 'simpanPerangkat')->name('perangkat.simpan');
-            Route::put('/kelola/perangkat/{perangkat}', 'ubahPerangkat')->name('perangkat.ubah')->whereNumber('perangkat');
-            Route::delete('/kelola/perangkat/{perangkat}', 'hapusPerangkat')->name('perangkat.hapus')->whereNumber('perangkat');
-            Route::post('/kelola/tautan', 'simpanTautan')->name('tautan.simpan');
-            Route::put('/kelola/tautan/{tautan}', 'ubahTautan')->name('tautan.ubah')->whereNumber('tautan');
-            Route::delete('/kelola/tautan/{tautan}', 'hapusTautan')->name('tautan.hapus')->whereNumber('tautan');
-            Route::post('/peta/posisi', 'simpanPosisi')->name('peta.posisi');
-            Route::post('/periksa', 'periksa')->name('periksa');
-            Route::post('/notifikasi', 'simpanNotifikasi')->name('notifikasi');
-            Route::post('/notifikasi/uji', 'ujiNotifikasi')->name('notifikasi.uji');
-            Route::post('/kredensial', 'simpanKredensial')->name('kredensial');
-            Route::post('/kredensial/uji', 'ujiKredensial')->name('kredensial.uji');
-        });
-    });
 });
 
 // Role & hak akses: khusus superadmin (tidak bisa diberikan lewat checklist)

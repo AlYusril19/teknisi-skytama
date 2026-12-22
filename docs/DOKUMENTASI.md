@@ -166,7 +166,7 @@ sequenceDiagram
 | Alias | Kelas | Fungsi |
 |---|---|---|
 | `auth.api` | `AuthWithToken` | Wajib punya `api_token` di session, selain itu ke `/login` |
-| `portal:admin\|teknisi\|mitra` | `PortalMiddleware` | Portal role efektif harus cocok; jika tidak, diarahkan ke halaman awalnya |
+| `portal:admin\|teknisi\|mitra` | `PortalMiddleware` | Portal role efektif harus cocok (boleh beberapa: `portal:admin,teknisi` untuk `/nms`); jika tidak, diarahkan ke halaman awalnya |
 | `izin:a,b` | `IzinMiddleware` | Lolos bila role punya **salah satu** izin (superadmin selalu lolos) |
 | `role:superadmin` | `RoleMiddleware` | Khusus menu Role & Akses |
 | (global web) | `TolakAkunNonaktif` | Sesi akun yang kini nonaktif (mirror `users.status` ≠ `aktif`) dihentikan, kembali ke login |
@@ -184,12 +184,14 @@ Role bisa ditambah/diubah superadmin (tabel `peran`); `HakAkses::BAWAAN` dipakai
 | kepala_teknisi | admin | laporan.lihat, laporan.approve, work_order, tiket, pelanggan.lihat, jenis_pekerjaan, kendaraan, shift |
 | operator | admin | laporan.lihat, laporan.approve, tiket, pelanggan.lihat |
 | petugas_qc | admin | laporan.lihat, pelanggan.lihat |
-| staff, magang | teknisi | — |
+| staff, magang | teknisi | — (boleh ditambah izin NMS, lihat di bawah) |
 | mitra | mitra | — |
 
 > Isi di DB lokal/production bisa berbeda dari tabel di atas karena sudah diubah lewat menu Role & Akses. Cek menu itu untuk kondisi sebenarnya.
 
 **Daftar izin** (`HakAkses::IZIN`): `laporan.lihat`, `laporan.approve`, `laporan.opsi_tagihan`, `tagihan.ubah`, `dashboard`, `penagihan`, `pembayaran`, `biaya`, `reimburse`, `work_order`, `tiket`, `pelanggan.lihat`, `jenis_pekerjaan`, `audit.lihat`, `kendaraan`, `hari_libur`, `shift`, `gaji`, `pengaturan_tagihan`.
+
+**Izin untuk role teknisi (Des 2026):** role berportal teknisi tetap masuk portal teknisi, tetapi boleh diberi izin di `HakAkses::IZIN_PORTAL_TEKNISI` (`nms.lihat`, `nms.kelola`, `nms.pelanggan.lihat`, `nms.pelanggan.kelola`). Form Role menampilkan hanya grup NMS untuk portal teknisi; izin lain dibuang saat simpan (`HakAkses::izinUntukPortal`), `*` tidak berlaku di luar portal admin. Route `/nms` memakai `portal:admin,teknisi`; menu **Monitoring Jaringan** muncul di sidebar teknisi (`layouts/app_sneat.blade.php`) bila punya salah satu izin NMS.
 
 **Menambah izin baru:** tambahkan kode di `HakAkses::IZIN` (otomatis muncul di checklist Role & Akses) → pakai `izin:kode_baru` di route → tampilkan menu dengan `HakAkses::punya('kode_baru')` di sidebar. Role lama tidak otomatis punya izin baru (kecuali `*`), jadi beri tahu admin untuk mencentangnya, atau tambahkan ke `BAWAAN` bila memang default.
 

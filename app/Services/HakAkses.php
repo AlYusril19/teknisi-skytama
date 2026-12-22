@@ -104,6 +104,22 @@ class HakAkses
 
     private static ?array $cachePeran = null;
 
+    /**
+     * Izin yang boleh dipasang ke role berportal teknisi (selain itu izin hanya berarti untuk portal admin).
+     * Monitoring jaringan: teknisi lapangan bisa diberi akses NMS lewat menu Role & Akses.
+     */
+    public const IZIN_PORTAL_TEKNISI = ['nms.lihat', 'nms.kelola', 'nms.pelanggan.lihat', 'nms.pelanggan.kelola'];
+
+    /** Izin yang berlaku untuk portal tertentu (admin = semua). */
+    public static function izinUntukPortal(?string $portal): array
+    {
+        return match ($portal) {
+            'admin' => self::semuaKodeIzin(),
+            'teknisi' => self::IZIN_PORTAL_TEKNISI,
+            default => [],
+        };
+    }
+
     public static function semuaKodeIzin(): array
     {
         return array_merge(...array_map('array_keys', array_values(self::IZIN)));
@@ -169,8 +185,12 @@ class HakAkses
             return true;
         }
         $p = self::peran($kode);
-        if (! $p || $p['portal'] !== 'admin') {
+        if (! $p) {
             return false;
+        }
+        if ($p['portal'] !== 'admin') {
+            // portal teknisi hanya boleh izin tertentu (NMS); '*' tidak berlaku di luar portal admin
+            return in_array($izin, self::izinUntukPortal($p['portal']), true) && in_array($izin, $p['izin'], true);
         }
 
         return in_array('*', $p['izin'], true) || in_array($izin, $p['izin'], true);

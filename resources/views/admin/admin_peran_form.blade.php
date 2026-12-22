@@ -56,7 +56,7 @@
 
     <div class="card mb-4" id="kartu-izin">
         <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0">Hak akses panel admin</h5>
+            <h5 class="mb-0" id="judul-izin">Hak akses panel admin</h5>
             <div class="d-flex gap-2">
                 <button type="button" class="btn btn-sm btn-outline-secondary" data-centang="1">Centang semua</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" data-centang="0">Kosongkan</button>
@@ -65,7 +65,8 @@
         <div class="card-body">
             <div class="row">
                 @foreach (\App\Services\HakAkses::IZIN as $grup => $daftar)
-                    <div class="col-md-6 mb-4">
+                    @php($grupTeknisi = (bool) array_intersect(array_keys($daftar), \App\Services\HakAkses::IZIN_PORTAL_TEKNISI))
+                    <div class="col-md-6 mb-4 grup-izin" data-teknisi="{{ $grupTeknisi ? 1 : 0 }}">
                         <h6 class="text-uppercase small text-muted mb-2">{{ $grup }}</h6>
                         @foreach ($daftar as $kode => $label)
                             <div class="form-check mb-2">
@@ -80,13 +81,17 @@
                     </div>
                 @endforeach
             </div>
-            <div class="alert alert-info small mb-0">
+            <div class="alert alert-info small mb-0 d-none" id="info-izin-teknisi">
+                Role teknisi tetap masuk ke portal teknisi. Yang bisa ditambahkan hanya akses <b>Monitoring jaringan (NMS)</b>:
+                menu <b>Monitoring Jaringan</b> muncul di sidebar teknisi sesuai izin yang dicentang.
+            </div>
+            <div class="alert alert-info small mb-0" id="info-izin-admin">
                 Contoh operator: centang "Lihat laporan" dan "Approval laporan" saja. Operator meng-Accept dan memilih shift,
                 lalu admin merapikan tagihan lewat "Ubah tagihan" setelah di-approve.
             </div>
         </div>
     </div>
-    <div class="alert alert-secondary small d-none" id="info-portal">Role teknisi / mitra tidak memakai hak akses panel admin.</div>
+    <div class="alert alert-secondary small d-none" id="info-portal">Role mitra tidak memakai hak akses panel admin.</div>
 
     <div class="d-flex justify-content-end gap-2 mb-4">
         <a href="{{ route('peran.index') }}" class="btn btn-outline-secondary">Batal</a>
@@ -101,15 +106,20 @@
         const portal = document.getElementById('portal');
         const kartu = document.getElementById('kartu-izin');
         const info = document.getElementById('info-portal');
+        // portal teknisi: hanya grup izin NMS yang ditampilkan (lainnya tidak berlaku dan dibuang saat simpan)
         function atur() {
-            const admin = portal.value === 'admin';
-            kartu.classList.toggle('d-none', !admin);
-            info.classList.toggle('d-none', admin);
+            const admin = portal.value === 'admin', teknisi = portal.value === 'teknisi';
+            kartu.classList.toggle('d-none', !admin && !teknisi);
+            info.classList.toggle('d-none', admin || teknisi);
+            document.querySelectorAll('.grup-izin').forEach(g => g.classList.toggle('d-none', teknisi && g.dataset.teknisi !== '1'));
+            document.getElementById('judul-izin').textContent = teknisi ? 'Akses tambahan untuk teknisi' : 'Hak akses panel admin';
+            document.getElementById('info-izin-teknisi').classList.toggle('d-none', !teknisi);
+            document.getElementById('info-izin-admin').classList.toggle('d-none', !admin);
         }
         portal.addEventListener('change', atur);
         atur();
         document.querySelectorAll('[data-centang]').forEach(btn => btn.addEventListener('click', () => {
-            document.querySelectorAll('input[name="izin[]"]').forEach(cb => cb.checked = btn.dataset.centang === '1');
+            document.querySelectorAll('.grup-izin:not(.d-none) input[name="izin[]"]').forEach(cb => cb.checked = btn.dataset.centang === '1');
         }));
     })();
 </script>

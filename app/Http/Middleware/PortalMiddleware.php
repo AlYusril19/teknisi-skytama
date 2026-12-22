@@ -10,11 +10,11 @@ use Symfony\Component\HttpFoundation\Response;
 /** portal:teknisi / portal:mitra / portal:admin -> sesuai portal role efektif user. */
 class PortalMiddleware
 {
-    public function handle(Request $request, Closure $next, string $portal): Response
+    public function handle(Request $request, Closure $next, string ...$portal): Response
     {
         HakAkses::segarkanSesi();
 
-        if (HakAkses::portal(session('user_role')) === $portal) {
+        if (in_array(HakAkses::portal(session('user_role')), $portal, true)) { // portal:admin,teknisi = salah satu
             return $next($request);
         }
 

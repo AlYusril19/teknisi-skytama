@@ -41,6 +41,9 @@
                                 <span class="badge bg-label-success">Semua akses + kelola role</span>
                             @elseif ($p->portal !== 'admin')
                                 <span class="text-muted small">Halaman {{ $p->portal }}</span>
+                                @foreach (array_intersect($izin, \App\Services\HakAkses::izinUntukPortal($p->portal)) as $i)
+                                    <span class="badge bg-label-primary mb-1" title="{{ $label[$i] ?? $i }}">+ {{ $i }}</span>
+                                @endforeach
                             @elseif (empty($izin))
                                 <span class="badge bg-label-secondary">Belum ada akses</span>
                             @else

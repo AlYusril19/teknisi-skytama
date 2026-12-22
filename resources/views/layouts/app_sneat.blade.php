@@ -266,6 +266,17 @@
             </li>
             @endif
 
+            {{-- ============ MONITORING (izin NMS dari menu Role & Akses) ============ --}}
+            @if (config('nms.aktif') && punyaIzin('nms.lihat', 'nms.kelola', 'nms.pelanggan.lihat', 'nms.pelanggan.kelola'))
+            <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-radar me-1"></i>Monitoring</span></li>
+            <li class="menu-item {{ \Route::is('nms.*') ? 'active' : '' }}">
+              <a href="{{ punyaIzin('nms.lihat', 'nms.kelola') ? route('nms.index') : route('nms.pppoe') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-radar"></i>
+                <div>Monitoring Jaringan</div>
+              </a>
+            </li>
+            @endif
+
             {{-- ============ AKUN ============ --}}
             <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-user-circle me-1"></i>Akun Saya</span></li>
             <li class="menu-item {{ \Route::is('teknisi.create') ? 'active' : '' }}">
