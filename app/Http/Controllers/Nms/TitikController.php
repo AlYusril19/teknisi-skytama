@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Nms;
 
 use App\Http\Controllers\Controller;
+use App\Models\Pengaturan;
 use App\Nms\BillingNms;
 use App\Nms\Models\Pppoe;
 use App\Nms\Models\Titik;
@@ -134,6 +135,7 @@ class TitikController extends Controller
             'jenis' => ['required', Rule::in(array_keys(Titik::JENIS))],
             'nama' => ['required', 'string', 'max:80'],
             'induk_id' => ['nullable', 'integer', Rule::exists('nms_titik', 'id')],
+            'lewat_id' => ['nullable', 'integer', Rule::exists('nms_titik', 'id')],
             'ip' => ['nullable', 'ip'],
             'kapasitas' => ['nullable', 'integer', 'min:1', 'max:256'],
             'lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:lng'],
@@ -156,14 +158,49 @@ class TitikController extends Controller
                 return 'Induk tidak boleh titik ini sendiri atau turunannya.';
             }
         }
+        if (! empty($d['lewat_id']) && (int) $d['lewat_id'] !== (int) ($d['induk_id'] ?? 0) && ($err = $this->periksaLewat($d, $titik))) {
+            return $err;
+        }
         $kembar = Titik::where('jenis', $d['jenis'])->where('nama', $d['nama'])->when($titik, fn ($q) => $q->where('id', '!=', $titik->id))->exists();
 
         return $kembar ? Titik::JENIS[$d['jenis']] . " dengan nama {$d['nama']} sudah ada." : null;
     }
 
+    /** Kabel hanya numpang lewat box lain: box ODC/ODP yang bukan titik ini, bukan turunannya, dan tidak saling melewati. */
+    private function periksaLewat(array $d, ?Titik $titik): ?string
+    {
+        $lewat = Titik::find($d['lewat_id']);
+        if (! in_array($d['jenis'], Titik::LEWAT, true) || ! in_array($lewat->jenis, Titik::LEWAT, true)) {
+            return 'Lewat box hanya untuk ODC / ODP.';
+        }
+        if (empty($d['induk_id'])) {
+            return 'Pilih dulu asal kabelnya (induk) sebelum mengisi lewat box.';
+        }
+        if ($titik && in_array((int) $lewat->id, $titik->idTurunan(), true)) {
+            return 'Kabel tidak bisa lewat titik ini sendiri atau titik di bawahnya.';
+        }
+        $rantai = Titik::pluck('lewat_id', 'id');
+        for ($i = (int) $lewat->id, $n = 0; $titik && $i && $n < 100; $i = (int) ($rantai[$i] ?? 0), $n++) {
+            if ($i === (int) $titik->id) {
+                return "Kabel {$lewat->namaLengkap()} sudah lewat box ini, jadi tidak bisa saling melewati.";
+            }
+        }
+
+        return null;
+    }
+
+    /** Lewat box hanya berlaku bila ada induk dan box itu bukan induknya sendiri. */
+    private static function lewat(string $jenis, $induk, $lewat): ?int
+    {
+        return $lewat && $induk && (int) $lewat !== (int) $induk && in_array($jenis, Titik::LEWAT, true) ? (int) $lewat : null;
+    }
+
     private function isi(array $d, Request $request): array
     {
-        return [
+        // dikirim oleh form yang mengenal isian ini saja, supaya simpan dari form lain tidak menghapusnya
+        $lewat = $request->has('lewat_id') ? ['lewat_id' => self::lewat($d['jenis'], $d['induk_id'] ?? null, $d['lewat_id'] ?? null)] : [];
+
+        return $lewat + [
             'jenis' => $d['jenis'], 'nama' => trim($d['nama']), 'induk_id' => $d['induk_id'] ?? null,
             'ip' => $d['jenis'] === 'olt' ? ($d['ip'] ?? null) : null,
             'kapasitas' => $d['kapasitas'] ?? null, 'lat' => $d['lat'] ?? null, 'lng' => $d['lng'] ?? null,
@@ -210,7 +247,7 @@ class TitikController extends Controller
         if ($d['jenis'] !== 'odp' && $titik->pelanggan()->exists()) {
             return $this->gagal($request, 'Titik ini masih punya pelanggan; hanya ODP yang boleh punya pelanggan.');
         }
-        $sebelum = $titik->only(['jenis', 'nama', 'induk_id', 'ip', 'lat', 'lng']);
+        $sebelum = $titik->only(['jenis', 'nama', 'induk_id', 'lewat_id', 'ip', 'lat', 'lng']);
         $titik->update($this->isi($d, $request));
         Audit::catat('nms.titik.ubah', $titik, null, "Ubah titik {$titik->namaLengkap()}", $sebelum, $titik->only(array_keys($sebelum)));
 
@@ -224,20 +261,83 @@ class TitikController extends Controller
     {
         abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
         // dari = induk yang dilihat user saat menarik line; berbeda = sudah dipindah user lain
-        $d = $request->validate(['induk_id' => ['present', 'nullable', 'integer', Rule::exists('nms_titik', 'id')], 'dari' => ['nullable', 'integer']]);
+        $d = $request->validate(['induk_id' => ['present', 'nullable', 'integer', Rule::exists('nms_titik', 'id')], 'dari' => ['nullable', 'integer'],
+            'lewat_id' => ['nullable', 'integer', Rule::exists('nms_titik', 'id')]]); // tidak dikirim = line langsung
         if ($request->has('dari') && (int) $d['dari'] !== (int) $titik->induk_id) {
             return $this->gagal($request, "Line {$titik->namaLengkap()} baru saja diubah user lain. Peta sudah diperbarui, silakan cek lagi.", 409);
         }
-        if ($err = $this->periksa(['jenis' => $titik->jenis, 'nama' => $titik->nama, 'induk_id' => $d['induk_id']], $titik)) {
+        if ($err = $this->periksa(['jenis' => $titik->jenis, 'nama' => $titik->nama, 'induk_id' => $d['induk_id'], 'lewat_id' => $d['lewat_id'] ?? null], $titik)) {
             return $this->gagal($request, $err);
         }
-        $sebelum = $titik->only(['induk_id']);
-        $titik->update(['induk_id' => $d['induk_id']]);
+        $sebelum = $titik->only(['induk_id', 'lewat_id']);
+        $titik->update(['induk_id' => $d['induk_id'], 'lewat_id' => self::lewat($titik->jenis, $d['induk_id'], $d['lewat_id'] ?? null)]);
         $induk = $titik->induk()->first();
-        $pesan = $induk ? "{$titik->namaLengkap()} terhubung ke {$induk->namaLengkap()}." : "{$titik->namaLengkap()} dilepas dari induknya.";
-        Audit::catat('nms.titik.induk', $titik, null, $pesan, $sebelum, $titik->only(['induk_id']));
+        $lewat = $titik->lewat_id ? Titik::find($titik->lewat_id) : null;
+        $pesan = $induk ? "{$titik->namaLengkap()} terhubung ke {$induk->namaLengkap()}" . ($lewat ? ", kabelnya lewat box {$lewat->namaLengkap()}." : '.') : "{$titik->namaLengkap()} dilepas dari induknya.";
+        Audit::catat('nms.titik.induk', $titik, null, $pesan, $sebelum, $titik->only(['induk_id', 'lewat_id']));
 
         return response()->json(['pesan' => $pesan, 'rev' => $titik->fresh()->rev()]);
+    }
+
+    /** Warna line ke titik ini di peta (null = warna bawaan). */
+    public function warna(Request $request, Titik $titik)
+    {
+        abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
+        // dari = warna yang dilihat user; berbeda = sudah diganti user lain
+        $d = $request->validate(['warna' => ['present', 'nullable', 'regex:/^#[0-9a-f]{6}$/i'], 'dari' => ['nullable', 'string', 'max:7']], ['warna.regex' => 'Warna tidak dikenali.']);
+        $baru = $d['warna'] ? strtolower($d['warna']) : null;
+        if ($request->has('dari') && ($d['dari'] ? strtolower($d['dari']) : null) !== $titik->warna) {
+            return $this->gagal($request, "Warna line {$titik->namaLengkap()} baru saja diubah user lain. Peta sudah diperbarui, silakan cek lagi.", 409);
+        }
+        $sebelum = $titik->only(['warna']);
+        $titik->update(['warna' => $baru]);
+        $pesan = $baru ? "Warna line {$titik->namaLengkap()} disimpan." : "Line {$titik->namaLengkap()} memakai warna bawaan.";
+        Audit::catat('nms.titik.warna', $titik, null, $pesan, $sebelum, $titik->only(['warna']));
+
+        return response()->json(['pesan' => $pesan]);
+    }
+
+    /** Simpan warna sebagai patokan bersama; warna yang sudah ada = ganti namanya. */
+    public function simpanPatokan(Request $request)
+    {
+        abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
+        $d = $request->validate(['warna' => ['required', 'regex:/^#[0-9a-f]{6}$/i'], 'nama' => ['required', 'string', 'max:40']],
+            ['warna.regex' => 'Warna tidak dikenali.', 'nama.required' => 'Isi nama warnanya dulu, mis. Core 1.', 'nama.max' => 'Nama warna maksimal 40 huruf.']);
+        $warna = strtolower($d['warna']);
+        $nama = trim($d['nama']);
+        $daftar = collect(Titik::patokanWarna());
+        if ($daftar->contains(fn ($p) => $p['warna'] !== $warna && mb_strtolower($p['nama']) === mb_strtolower($nama))) {
+            return $this->gagal($request, "Nama {$nama} sudah dipakai warna patokan lain.");
+        }
+        $ada = $daftar->search(fn ($p) => $p['warna'] === $warna);
+        if ($ada === false && $daftar->count() >= Titik::PATOKAN_MAKS) {
+            return $this->gagal($request, 'Warna patokan sudah ' . Titik::PATOKAN_MAKS . '. Hapus dulu yang tidak dipakai.');
+        }
+        $this->tulisPatokan($daftar->put($ada === false ? $daftar->count() : $ada, ['warna' => $warna, 'nama' => $nama]), "Warna patokan {$nama} ({$warna}) disimpan.");
+
+        return response()->json(['pesan' => "Warna patokan {$nama} disimpan."]);
+    }
+
+    /** Hanya menghapus dari daftar patokan; line yang sudah memakai warnanya tidak berubah. */
+    public function hapusPatokan(Request $request)
+    {
+        abort_unless(Pengumpul::aktif() && Titik::aktif(), 404);
+        $d = $request->validate(['warna' => ['required', 'string', 'max:7']]);
+        [$hapus, $sisa] = collect(Titik::patokanWarna())->partition(fn ($p) => $p['warna'] === strtolower($d['warna']));
+        $nama = $hapus->first()['nama'] ?? null;
+        if ($nama !== null) {
+            $this->tulisPatokan($sisa, "Warna patokan {$nama} dihapus.");
+        }
+
+        return response()->json(['pesan' => $nama === null ? 'Warna patokan itu sudah dihapus.' : "Warna patokan {$nama} dihapus. Line yang memakainya tidak berubah."]);
+    }
+
+    private function tulisPatokan($daftar, string $ringkasan): void
+    {
+        $sebelum = Titik::patokanWarna();
+        $baru = $daftar->values()->all();
+        Pengaturan::updateOrCreate(['kunci' => Titik::PATOKAN_WARNA], ['nilai' => json_encode($baru, JSON_UNESCAPED_UNICODE), 'diubah_oleh' => session('user_id')]);
+        Audit::catat('nms.titik.patokan-warna', 'Pengaturan', null, $ringkasan, ['patokan' => $sebelum], ['patokan' => $baru]);
     }
 
     /** rev = sidik isi saat form dibuka. Berbeda dengan sekarang: tolak supaya isian user lain tidak tertimpa diam-diam. */
@@ -278,6 +378,10 @@ class TitikController extends Controller
         }
         $nama = $titik->namaLengkap();
         $titik->delete();
+        // kabel yang tadinya lewat box ini tetap lewat box sebelumnya; tidak ada box sebelumnya = langsung
+        $sebelum = Titik::whereIn('jenis', Titik::LEWAT)->find($titik->lewat_id ?: $titik->induk_id);
+        Titik::where('lewat_id', $titik->id)->get()->each(fn ($t) => $t->update([
+            'lewat_id' => $sebelum && ! in_array($sebelum->id, [$t->id, (int) $t->induk_id], true) ? $sebelum->id : null]));
         Audit::catat('nms.titik.hapus', 'Titik', $titik->id, "Hapus titik {$nama}");
 
         return $request->expectsJson() ? response()->json(['pesan' => "{$nama} dihapus."]) : back()->with('success', "{$nama} dihapus.");

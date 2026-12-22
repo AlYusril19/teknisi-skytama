@@ -6,7 +6,7 @@
 
 - Gangguan pelanggan PPPoE langsung terlihat di peta: pelanggan putus, satu ODP down, atau satu jalur (ODC/PON/OLT) down,
   termasuk ODP estafet (ODP diambil dari ODP lain), supaya teknisi tahu **titik mana yang perlu dicek**.
-- **Tanpa trafik.** Hanya status online/offline sesi PPPoE yang sudah dikumpulkan NMS Tahap 2 (`nms_pppoe`).
+- **Status peta tanpa trafik.** Warna dan gangguan hanya dari status online/offline sesi PPPoE yang sudah dikumpulkan NMS Tahap 2 (`nms_pppoe`).
 - Data OLT/PON/ODC/ODP disimpan di **web teknisi** (bukan Billing). Billing hanya punya isian teks `olt`/`pon`/`port`
   per layanan yang tidak dipakai dan tidak dikirim lewat API; data titik & pasangan pelanggan dikelola teknisi.
 - Pemasangan pelanggan ke ODP: **centang** banyak pelanggan sekaligus lalu pilih ODP (tanpa impor CSV).
@@ -22,6 +22,15 @@
   Pelanggan tunggal offline tidak dikirim.
 - Peta **simulasi** bergaya peta jaringan NMS (SVG, zoom/geser, node digeser & disimpan, grup diciutkan, Detail/Sederhana, popup kursor).
   Mode lihat: arahkan = detail, **klik titik / pelanggan = kunci detail** (pelanggan: tombol ke halaman PPPoE; lepas: ×, Esc, klik area kosong); ciutkan / buka cabang lewat tombol − / + di titik atau klik ganda.
+  Detail ODP: daftar pelanggan (offline dulu) + tombol Lihat ke detail pelanggan di peta. Detail OLT/PON/ODC: jumlah & daftar ODP, jumlah pelanggan.
+  Detail pelanggan (22 Des 2026): unduh/unggah, ping, loss putaran terakhir, paket; saat dikunci juga grafik trafik 1 jam & pemakaian hari ini
+  (`GET /nms/pppoe/{pppoe}/ringkas`, dari data tersimpan, tanpa SNMP).
+- **Warna line**: bawaan menurut jenis induk (OLT ungu, PON biru, ODC toska, ODP kuning), bisa diganti per line (`warna`). Gangguan selalu merah / oranye.
+  **Warna patokan** bersama (nama + warna, maks 40) di `pengaturan.nms_warna_kabel`: `POST` / `DELETE /nms/titik/warna-patokan` (`nms.pelanggan.kelola`, audit `nms.titik.patokan-warna`); menghapus patokan tidak mengubah line yang memakainya.
+  Line yang bersilangan digambar melompati (busur).
+- **Kabel numpang lewat box** (`lewat_id` = box **terakhir**; box sebelumnya dirunut otomatis oleh `Titik::rantaiLewat`, jumlah box tidak dibatasi, mis. kabel multi core ODC → ODP-1 → ODP-2 → ODP-3; di peta digambar sebagai **satu kabel berpita warna**, satu warna per ODP, berhenti di ODP-nya; warna bawaan pelangi, bisa diganti per jalur = `warna` titik itu): ODC → box ODP-1 → ODP-2, dengan induk ODP-2 tetap ODC. Hanya rute di peta & teks "lewat box …" di notifikasi;
+  ODP-1 down **tidak** membuat ODP-2 terdampak. Berbeda dengan estafet (`induk_id` = ODP-1).
+- Port ODP terisi sesuai `kapasitas` = label PENUH di peta, melebihi = LEBIH.
   Tiap titik punya koordinat (lat, long) + alamat/patokan, tombol buka Google Maps.
 
 ## 2. Pendekatan yang dipertimbangkan
@@ -35,7 +44,7 @@
 ## 3. Data (migrasi `2027_01_12_100009`, aditif)
 
 - `nms_titik`: `jenis` (olt/pon/odc/odp), `nama`, `induk_id` (titik hulu: kabel dari induk; ODP boleh berinduk ODP = estafet),
-  `ip` (OLT), `kapasitas` (port ODP), `lat`, `lng`, `alamat`, `keterangan`, `x`, `y` (posisi peta), `aktif`,
+  `lewat_id`, `warna` (migrasi `2027_01_12_100012`), `ip` (OLT), `kapasitas` (port ODP), `lat`, `lng`, `alamat`, `keterangan`, `x`, `y` (posisi peta), `aktif`,
   hasil terakhir: `status`, `status_sejak`, `padam_putaran`, `jml_pantau`, `jml_offline`, `jml_tak_tahu`, `ping_ok`, `ping_ms`, `ping_at`.
 - `nms_titik_pelanggan`: `username` (unik), `titik_id` (ODP), `port` (opsional), `billing_state` (state terakhir dari Billing).
 - `nms_kejadian.titik_id` (nullable).
@@ -61,7 +70,7 @@
 |---|---|---|
 | Peta pelanggan + data JSON | `GET /nms/peta-pelanggan`, `/nms/peta-pelanggan/data` | `nms.pelanggan.lihat` atau `nms.pelanggan.kelola` |
 | Kelola titik (tambah/ubah/hapus, pasang/lepas pelanggan centang, simpan posisi) | `/nms/titik*` | `nms.pelanggan.kelola` (audit `nms.titik.*`) |
-| **Mode edit** di peta (mati saat halaman dibuka; titik terkunci di luar mode ini): klik titik = form di panel (ODP: cari pelanggan lalu pasang / pindah / lepas), geser titik / judul kotak = pindah satu blok (OLT, PON, ODC, ODP bercabang), Pasang line = seret induk → cabang, klik line = lepas, Tambah titik = klik titik (cabang) atau tempat kosong (di dalam kotak: induk = kotak terdalam) dengan usul nama bernomor lanjut, Urungkan / Ctrl+Z (30 langkah, hilang saat halaman ditutup) | `GET /nms/titik/pelanggan?cari=` (maks 30), `POST /nms/titik/pelanggan` + `/lepas` (JSON), `POST /nms/titik` (JSON, `x`/`y`), `DELETE /nms/titik/{titik}` (urungkan tambah), `PUT /nms/titik/{titik}/induk` (line), `PUT /nms/titik/{titik}` (JSON), `POST /nms/titik/posisi` | `nms.pelanggan.kelola` (audit `nms.titik.induk`, `nms.titik.ubah`). Line = `induk_id`, jadi ikut menentukan akar gangguan mulai putaran berikutnya |
+| **Mode edit** di peta (mati saat halaman dibuka; titik terkunci di luar mode ini): klik titik = form di panel (ODP: cari pelanggan lalu pasang / pindah / lepas), geser titik / judul kotak = pindah satu blok (OLT, PON, ODC, ODP bercabang), Pasang line = seret induk → cabang, klik line = lepas, Tambah titik = klik titik (cabang) atau tempat kosong (di dalam kotak: induk = kotak terdalam) dengan usul nama bernomor lanjut, Urungkan / Ctrl+Z (30 langkah, hilang saat halaman ditutup) | `GET /nms/titik/pelanggan?cari=` (maks 30), `POST /nms/titik/pelanggan` + `/lepas` (JSON), `POST /nms/titik` (JSON, `x`/`y`), `DELETE /nms/titik/{titik}` (urungkan tambah), `PUT /nms/titik/{titik}/induk` (line, `lewat_id` opsional), `PUT /nms/titik/{titik}/warna`, `PUT /nms/titik/{titik}` (JSON), `POST /nms/titik/posisi` | `nms.pelanggan.kelola` (audit `nms.titik.induk`, `nms.titik.warna`, `nms.titik.ubah`). Line = `induk_id`, jadi ikut menentukan akar gangguan mulai putaran berikutnya |
 | **Edit bersama** (tanpa WebSocket): browser bertanya tiap 2,5 dtk (edit) / 5 dtk (lihat); data peta diambil ulang hanya bila `versi` berganti; nama & titik yang dibuka editor lain tampil di peta. Simpan antre lewat `KunciTitikNms`; `rev` (isi titik) / `dari` (induk, ODP, posisi asal) tidak cocok = 409, tidak menimpa. Buka/tutup blok, zoom, tampilan = milik tiap user | `POST /nms/peta-pelanggan/live` (`App\Nms\EditorPeta`, cache) | semua yang bisa melihat peta; tercatat sebagai editor hanya bila `nms.pelanggan.kelola` |
 | **Cari di peta** (pelanggan, titik, alamat; di browser dari data peta) dan **Rapikan** (mode edit: semua = posisi dikosongkan sehingga tata letak otomatis dipakai lagi; per blok = induk tetap di tempat, cabang disusun ulang; bisa diurungkan) | `POST /nms/titik/posisi` dengan `x`/`y` null | cari: semua yang bisa melihat peta; rapikan: `nms.pelanggan.kelola` |
 | Keterangan titik berformat (Markdown sederhana: `**tebal**`, `*miring*`, `++garis bawah++`, daftar `1.` / `-`, Enter = baris baru; toolbar + Ctrl+B/I/U) | form Kelola, tampil di tabel & panel peta | kolom TEXT (migrasi `2027_01_12_100011`), maks 5000; HTML aman lewat `Titik::formatKeterangan` (HTML mentah di-escape, link tak aman ditolak, tag di luar daftar putih dibuang) |
@@ -77,7 +86,7 @@
 
 | Bagian | File |
 |---|---|
-| Migrasi | `database/migrations/2027_01_12_100009_create_nms_titik.php` |
+| Migrasi | `database/migrations/2027_01_12_100009_create_nms_titik.php`, `…100012_add_warna_dan_lewat_nms_titik.php` |
 | Model | `app/Nms/Models/Titik.php`, `TitikPelanggan.php` |
 | Analisis (dipanggil `Pengumpul` setelah `Analisis`) | `app/Nms/AnalisisTitik.php`; `PencatatKejadian` melewati kejadian ber-`titik_id` |
 | State Billing | `BillingNms::petaPppoe()` menambah `state` (endpoint lama `network/monitoring/clients`, tanpa ubah Billing) |

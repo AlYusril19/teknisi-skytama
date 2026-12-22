@@ -276,6 +276,183 @@ class NmsPelangganPetaTest extends TestCase
         $this->assertSame([null, $odc->id], [$t['induk_id'], $t['induk_asli']]);
     }
 
+    public function test_warna_line_di_peta(): void
+    {
+        $odc = $this->titik('odc', 'ODC-1');
+        $odp = $this->titik('odp', 'ODP-1', $odc);
+        $url = route('nms.titik.warna', $odp);
+        Peran::create(['kode' => 'cs', 'nama' => 'CS', 'portal' => 'admin', 'izin' => ['nms.pelanggan.lihat']]);
+        $this->masuk(2, 'cs')->putJson($url, ['warna' => '#3b82f6'])->assertForbidden();
+
+        $admin = $this->masuk(1, 'superadmin');
+        $rev = $odp->fresh()->rev();
+        $versi = $admin->getJson(route('nms.peta-pelanggan.data'))->assertJsonPath('titik.1.warna', null)->json('versi');
+        $admin->putJson($url, ['warna' => '#3B82F6', 'dari' => null])->assertOk();
+        $this->assertSame('#3b82f6', $odp->fresh()->warna);
+        $data = $admin->getJson(route('nms.peta-pelanggan.data'))->assertJsonPath('titik.1.warna', '#3b82f6');
+        $this->assertNotSame($versi, $data->json('versi')); // user lain ikut melihat
+        $this->assertSame($rev, $odp->fresh()->rev()); // form titik yang sedang terbuka tidak dianggap konflik
+
+        $admin->putJson($url, ['warna' => '#ffffff', 'dari' => null])->assertStatus(409); // sudah diganti user lain
+        $admin->putJson($url, ['warna' => 'red;x'])->assertStatus(422);
+        $admin->putJson($url, [])->assertStatus(422);
+        $this->assertSame('#3b82f6', $odp->fresh()->warna);
+
+        // simpan form titik tidak menghapus warna; null = kembali ke bawaan
+        $admin->putJson(route('nms.titik.ubah', $odp), ['jenis' => 'odp', 'nama' => 'ODP-1B', 'induk_id' => $odc->id])->assertOk();
+        $this->assertSame('#3b82f6', $odp->fresh()->warna);
+        $admin->putJson($url, ['warna' => null, 'dari' => '#3b82f6'])->assertOk();
+        $this->assertNull($odp->fresh()->warna);
+    }
+
+    public function test_warna_patokan_kabel_dipakai_bersama(): void
+    {
+        $odp = $this->titik('odp', 'ODP-1', $this->titik('odc', 'ODC-1'));
+        $url = route('nms.titik.patokan');
+        Peran::create(['kode' => 'cs', 'nama' => 'CS', 'portal' => 'admin', 'izin' => ['nms.pelanggan.lihat']]);
+        $cs = $this->masuk(2, 'cs');
+        $cs->postJson($url, ['warna' => '#112233', 'nama' => 'Core 1'])->assertForbidden();
+        $cs->deleteJson($url, ['warna' => '#112233'])->assertForbidden();
+
+        $admin = $this->masuk(1, 'superadmin');
+        $isi = fn () => $admin->getJson(route('nms.peta-pelanggan.data'))->assertOk()->json('patokan_warna');
+        $this->assertSame([], $isi());
+        $admin->postJson($url, ['warna' => '#AABBCC', 'nama' => ' Core 1 '])->assertOk();
+        $admin->postJson($url, ['warna' => '#112233', 'nama' => 'Core 2'])->assertOk();
+        $this->assertSame([['warna' => '#aabbcc', 'nama' => 'Core 1'], ['warna' => '#112233', 'nama' => 'Core 2']], $isi());
+
+        $admin->postJson($url, ['warna' => '#445566', 'nama' => 'core 1'])->assertStatus(422); // nama kembar
+        $admin->postJson($url, ['warna' => 'red;x', 'nama' => 'X'])->assertStatus(422);
+        $admin->postJson($url, ['warna' => '#445566', 'nama' => ''])->assertStatus(422);
+        $admin->postJson($url, ['warna' => '#aabbcc', 'nama' => 'Feeder'])->assertOk(); // warna sama = ganti nama
+        $this->assertSame(['Feeder', 'Core 2'], array_column($isi(), 'nama'));
+
+        // dihapus dari patokan: line yang memakainya tetap
+        $admin->putJson(route('nms.titik.warna', $odp), ['warna' => '#aabbcc'])->assertOk();
+        $admin->deleteJson($url, ['warna' => '#AABBCC'])->assertOk();
+        $this->assertSame([['warna' => '#112233', 'nama' => 'Core 2']], $isi());
+        $this->assertSame('#aabbcc', $odp->fresh()->warna);
+        $this->masuk(2, 'cs')->getJson(route('nms.peta-pelanggan.data'))->assertOk()->assertJsonPath('patokan_warna.0.nama', 'Core 2');
+    }
+
+    public function test_kabel_numpang_lewat_box_odp_lain(): void
+    {
+        $odc = $this->titik('odc', 'ODC-1');
+        $odp1 = $this->titik('odp', 'ODP-1', $odc);
+        $odp2 = $this->titik('odp', 'ODP-2', $odp1); // tadinya tercatat sebagai estafet
+        $odp3 = $this->titik('odp', 'ODP-3', $odc);
+        $olt = $this->titik('olt', 'OLT-1');
+        $admin = $this->masuk(1, 'superadmin');
+        $url = route('nms.titik.induk', $odp2);
+
+        $admin->putJson($url, ['induk_id' => $odc->id, 'dari' => $odp1->id, 'lewat_id' => $odp1->id])->assertOk();
+        $this->assertSame([$odc->id, $odp1->id], [(int) $odp2->fresh()->induk_id, (int) $odp2->fresh()->lewat_id]);
+        $this->assertSame($odp1->id, collect($admin->getJson(route('nms.peta-pelanggan.data'))->json('titik'))->firstWhere('id', $odp2->id)['lewat_id']);
+
+        // ditolak: saling melewati, diri sendiri, box bukan ODC/ODP, tanpa induk
+        $isi = fn ($t, $lain) => $lain + ['jenis' => $t->jenis, 'nama' => $t->nama, 'induk_id' => $odc->id];
+        $admin->putJson(route('nms.titik.ubah', $odp1), $isi($odp1, ['lewat_id' => $odp2->id]))->assertStatus(422);
+        $admin->putJson(route('nms.titik.ubah', $odp3), $isi($odp3, ['lewat_id' => $odp3->id]))->assertStatus(422);
+        $admin->putJson(route('nms.titik.ubah', $odp3), $isi($odp3, ['lewat_id' => $olt->id]))->assertStatus(422);
+        $admin->putJson(route('nms.titik.ubah', $odp3), $isi($odp3, ['lewat_id' => $odp1->id, 'induk_id' => null]))->assertStatus(422);
+        // form tanpa isian lewat tidak menghapusnya; induk = box yang dilewati berarti estafet biasa
+        $admin->putJson(route('nms.titik.ubah', $odp2), $isi($odp2, []))->assertOk();
+        $this->assertSame($odp1->id, (int) $odp2->fresh()->lewat_id);
+        $admin->putJson(route('nms.titik.ubah', $odp3), $isi($odp3, ['induk_id' => $odp1->id, 'lewat_id' => $odp1->id]))->assertOk();
+        $this->assertNull($odp3->fresh()->lewat_id);
+
+        // ODP-1 down: ODP-2 yang hanya numpang lewat tidak ikut terdampak, ODP-3 (cabangnya) ikut
+        $this->pelanggan($odp1, ['a1' => false, 'a2' => false]);
+        $this->pelanggan($odp2, ['b1' => true, 'b2' => true]);
+        $this->pelanggan($odp3, ['c1' => false, 'c2' => false]);
+        $this->putaran('2027-01-20 10:00');
+        $this->putaran('2027-01-20 10:05');
+        $this->assertSame(['down', 'up', 'terdampak'], [$this->st($odp1), $this->st($odp2), $this->st($odp3)]);
+        // sebaliknya ODP-2 yang down: keterangan menyebut box yang dilewati
+        $this->online(['a1', 'a2', 'c1', 'c2'], true);
+        $this->online(['b1', 'b2'], false);
+        $this->state = ['b1' => 'down', 'b2' => 'down'] + $this->state;
+        $this->putaran('2027-01-20 10:10');
+        $this->putaran('2027-01-20 10:15');
+        $this->assertSame(['up', 'down'], [$this->st($odp1), $this->st($odp2)]);
+        $this->assertStringContainsString('cek kabel dari ODC ODC-1 ke ODP-2 (lewat box ODP ODP-1)', Kejadian::terbuka()->where('titik_id', $odp2->id)->value('keterangan'));
+
+        // box yang dilewati dihapus: kabel kembali langsung
+        $box = $this->titik('odp', 'ODP-9', $odc);
+        $odp2->update(['lewat_id' => $box->id]);
+        $admin->deleteJson(route('nms.titik.hapus', $box))->assertOk();
+        $this->assertNull($odp2->fresh()->lewat_id);
+        $admin->get(route('nms.titik'))->assertOk()->assertSee('Lewat box');
+    }
+
+    public function test_kabel_multi_core_numpang_lewat_beberapa_odp(): void
+    {
+        // tadinya estafet: ODC-1 → ODP-1 → ODP-2 → ODP-3 → ODP-4
+        $odc = $this->titik('odc', 'ODC-1');
+        $o = [1 => $this->titik('odp', 'ODP-1', $odc)];
+        foreach ([2, 3, 4] as $n) {
+            $o[$n] = $this->titik('odp', "ODP-{$n}", $o[$n - 1]);
+        }
+        $admin = $this->masuk(1, 'superadmin');
+        $rantai = fn ($t) => array_map(fn ($l) => $l->nama, $t->fresh()->rantaiLewat(Titik::all()->keyBy('id')));
+
+        // ODP-4 dulu, induknya langsung ODC: box di tengah yang masih estafet tetap ikut rutenya
+        $admin->putJson(route('nms.titik.induk', $o[4]), ['induk_id' => $odc->id, 'dari' => $o[3]->id, 'lewat_id' => $o[3]->id])->assertOk();
+        $this->assertSame(['ODP-1', 'ODP-2', 'ODP-3'], $rantai($o[4]));
+        foreach ([2, 3] as $n) {
+            $admin->putJson(route('nms.titik.induk', $o[$n]), ['induk_id' => $odc->id, 'dari' => $o[$n - 1]->id, 'lewat_id' => $o[$n - 1]->id])->assertOk();
+        }
+        $this->assertSame([[], ['ODP-1'], ['ODP-1', 'ODP-2'], ['ODP-1', 'ODP-2', 'ODP-3']], array_map($rantai, array_values($o)));
+        // memutar balik ditolak
+        $admin->putJson(route('nms.titik.induk', $o[1]), ['induk_id' => $odc->id, 'dari' => $odc->id, 'lewat_id' => $o[4]->id])->assertStatus(422);
+
+        // ODP-1 & ODP-2 down: ODP-3 & ODP-4 punya core sendiri, tidak terdampak
+        foreach ($o as $n => $t) {
+            $this->pelanggan($t, ["p{$n}a" => $n > 2, "p{$n}b" => $n > 2]);
+        }
+        $this->putaran('2027-01-20 10:00');
+        $this->putaran('2027-01-20 10:05');
+        $this->assertSame(['down', 'down', 'up', 'up'], array_map(fn ($t) => $this->st($t), array_values($o)));
+        // ODP-3 down: notifikasi menyebut semua box yang dilewati
+        $this->online(['p1a', 'p1b', 'p2a', 'p2b'], true);
+        $this->online(['p3a', 'p3b'], false);
+        $this->state = ['p3a' => 'down', 'p3b' => 'down'] + $this->state;
+        $this->putaran('2027-01-20 10:10');
+        $this->putaran('2027-01-20 10:15');
+        $this->assertStringContainsString('(lewat box ODP ODP-1 → ODP ODP-2)', Kejadian::terbuka()->where('titik_id', $o[3]->id)->value('keterangan'));
+
+        // box tengah dihapus: kabel tetap lewat box sebelumnya
+        $o[2]->pelanggan()->delete();
+        $admin->deleteJson(route('nms.titik.hapus', $o[2]))->assertOk();
+        $this->assertSame(['ODP-1', 'ODP-3'], $rantai($o[4]));
+        $this->assertSame($o[1]->id, (int) $o[3]->fresh()->lewat_id);
+    }
+
+    public function test_detail_pelanggan_trafik_ping_dan_ringkas(): void
+    {
+        $this->travelTo(now()->setTime(12, 0)); // lewat tengah malam, sampel 5 menit lalu jatuh di hari kemarin
+        $odp = $this->titik('odp', 'ODP-1');
+        $this->pelanggan($odp, ['ani' => true, 'budi' => false]);
+        $angka = ['paket' => '20 Mbps', 'unduh_bps' => 5e6, 'unggah_bps' => 1e6, 'ping_ms' => 12.5, 'ping_loss' => 20, 'kualitas' => 'buruk'];
+        Pppoe::where('username', 'ani')->update($angka);
+        Pppoe::where('username', 'budi')->update(['paket' => '10 Mbps', 'ping_ms' => 9, 'ping_loss' => 0]); // sisa ping sebelum putus
+        $ani = Pppoe::firstWhere('username', 'ani');
+        foreach ([90, 10, 5] as $menit) {
+            \DB::table('nms_pppoe_sampel')->insert(['pppoe_id' => $ani->id, 'waktu' => now()->subMinutes($menit), 'unduh_bps' => 4e6, 'unggah_bps' => 1e6, 'byte_unduh' => 1000, 'byte_unggah' => 500, 'ping_ms' => 12, 'ping_loss' => 10]);
+        }
+
+        $admin = $this->masuk(1, 'superadmin');
+        $pel = collect($admin->getJson(route('nms.peta-pelanggan.data'))->assertOk()->json('pelanggan'))->keyBy('u');
+        $this->assertEquals(['20 Mbps', 5e6, 1e6, 12.5, 20, 'buruk'], array_values(\Arr::only($pel['ani'], ['paket', 'unduh', 'unggah', 'ping', 'loss', 'kualitas'])));
+        $this->assertSame(['10 Mbps', null, null, null], [$pel['budi']['paket'], $pel['budi']['unduh'], $pel['budi']['ping'], $pel['budi']['loss']]);
+
+        $r = $admin->getJson(route('nms.pppoe.ringkas', $ani))->assertOk();
+        $this->assertCount(2, $r->json('titik')); // hanya 1 jam terakhir
+        $this->assertGreaterThan(0, $r->json('hari'));
+        Peran::create(['kode' => 'noc', 'nama' => 'NOC', 'portal' => 'admin', 'izin' => ['nms.lihat']]);
+        $this->masuk(2, 'noc')->getJson(route('nms.pppoe.ringkas', $ani))->assertForbidden();
+    }
+
     public function test_pasang_pelanggan_dari_panel_odp_di_peta(): void
     {
         Peran::create(['kode' => 'cs', 'nama' => 'CS', 'portal' => 'admin', 'izin' => ['nms.pelanggan.lihat']]);

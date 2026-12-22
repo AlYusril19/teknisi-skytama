@@ -139,6 +139,7 @@ Route::middleware(['auth.api', 'portal:admin,teknisi'])->group(function () {
             Route::get('/pppoe', 'index')->name('pppoe');
             Route::get('/pppoe/{pppoe}', 'detail')->name('pppoe.detail')->whereNumber('pppoe');
             Route::get('/pppoe/{pppoe}/grafik', 'grafik')->name('pppoe.grafik')->whereNumber('pppoe');
+            Route::get('/pppoe/{pppoe}/ringkas', 'ringkas')->name('pppoe.ringkas')->whereNumber('pppoe');
             Route::get('/pppoe/{pppoe}/live', 'live')->name('pppoe.live')->whereNumber('pppoe');
         });
         // mitra dedicated IP statis (saklar NMS_MITRA_AKTIF)
@@ -159,11 +160,14 @@ Route::middleware(['auth.api', 'portal:admin,teknisi'])->group(function () {
             Route::post('/titik', 'simpan')->name('titik.simpan');
             Route::put('/titik/{titik}', 'ubah')->name('titik.ubah')->whereNumber('titik');
             Route::put('/titik/{titik}/induk', 'induk')->name('titik.induk')->whereNumber('titik');
+            Route::put('/titik/{titik}/warna', 'warna')->name('titik.warna')->whereNumber('titik');
             Route::delete('/titik/{titik}', 'hapus')->name('titik.hapus')->whereNumber('titik');
             Route::get('/titik/pelanggan', 'cariPelanggan')->name('titik.pelanggan');
             Route::post('/titik/pelanggan', 'pasang')->name('titik.pasang');
             Route::post('/titik/pelanggan/lepas', 'lepas')->name('titik.lepas');
             Route::post('/titik/posisi', 'posisi')->name('titik.posisi');
+            Route::post('/titik/warna-patokan', 'simpanPatokan')->name('titik.patokan');
+            Route::delete('/titik/warna-patokan', 'hapusPatokan')->name('titik.patokan.hapus');
         });
         Route::put('/mitra/{mitra}/vlan', [\App\Http\Controllers\Nms\MitraController::class, 'ubahVlan'])
             ->middleware('izin:nms.kelola')->name('mitra.vlan')->whereNumber('mitra');

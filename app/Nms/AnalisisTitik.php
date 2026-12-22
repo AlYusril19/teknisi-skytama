@@ -155,7 +155,8 @@ class AnalisisTitik
                 $ket .= ' · ' . $odp->count() . ' ODP terdampak (' . $odp->take(5)->pluck('nama')->implode(', ') . ($odp->count() > 5 ? ', …' : '') . ')';
             }
             $induk = $t->induk_id ? $titik->get($t->induk_id) : null;
-            $ket .= $induk ? ' · cek kabel dari ' . $induk->namaLengkap() . ' ke ' . $t->nama : ' · cek di titik ini';
+            $lewat = implode(' → ', array_map(fn ($l) => $l->namaLengkap(), $t->rantaiLewat($titik)));
+            $ket .= $induk ? ' · cek kabel dari ' . $induk->namaLengkap() . ' ke ' . $t->nama . ($lewat ? " (lewat box {$lewat})" : '') : ' · cek di titik ini';
             $aktif[$t->jenis . '_down:' . $id] = ['jenis' => $t->jenis . '_down', 'titik_id' => $id, 'keterangan' => mb_substr($ket, 0, 255)];
         }
         $kejadian = self::sinkron($aktif, $putaran);

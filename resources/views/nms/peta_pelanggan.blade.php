@@ -55,6 +55,38 @@
   #peta.pasang .tombol-ciut, #peta.tambah .tombol-ciut { pointer-events: none; opacity: .4; }
   .pel.dikunci { stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 4px #38bdf8); }
   .simpul.dikunci .kartu-node { stroke-width: 3; filter: drop-shadow(0 0 5px #38bdf8); }
+  .daftar-lihat { display: grid; }
+  .daftar-lihat .brs { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px dashed #1b2638; font-size: 12.5px; }
+  .daftar-lihat .brs > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .daftar-lihat small { display: block; color: var(--redup); font-size: 11.5px; }
+  .bilah-kunci .kembali { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ukur { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 8px; }
+  .ukur div { background: #0b1220; border: 1px solid var(--garis); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+  .ukur small { display: block; color: var(--redup); font-size: 11px; }
+  .ukur b { font-family: var(--mono); font-size: 14px; }
+  .mini-grafik { min-height: 78px; margin-bottom: 6px; }
+  .mini-grafik svg { display: block; width: 100%; height: 54px; background: #0b1220; border: 1px solid var(--garis); border-radius: 6px; }
+  .mini-grafik .ket { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--redup); margin-top: 4px; }
+  .pilih-warna { display: flex; flex-wrap: wrap; gap: 7px; margin: 6px 0 10px; }
+  .pilih-warna button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #0d1524; outline: 1px solid #33445e; cursor: pointer; padding: 0; }
+  .pilih-warna button:hover, .pilih-warna button:focus-visible { outline: 2px solid #38bdf8; }
+  .pilih-warna button[aria-pressed=true] { outline: 3px solid #fff; }
+  .daftar-patokan { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+  .daftar-patokan > span { display: inline-flex; align-items: stretch; border: 1px solid var(--garis); border-radius: 6px; background: #0b1220; overflow: hidden; max-width: 100%; }
+  .daftar-patokan > span.dipakai { border-color: #38bdf8; background: #12233d; }
+  .daftar-patokan button { background: none; border: 0; color: inherit; font-size: 12.5px; padding: 6px 8px; cursor: pointer; display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .daftar-patokan button i { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 1px solid #64748b; }
+  .daftar-patokan button b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .daftar-patokan button:hover, .daftar-patokan button:focus-visible { background: #1b2c47; }
+  .daftar-patokan .buang { color: #94a3b8; padding: 6px 9px; }
+  .simpan-patokan { display: flex; gap: 6px; margin-top: 8px; }
+  .simpan-patokan input { flex: 1; min-width: 0; }
+  .daftar-inti { display: grid; gap: 5px; margin: 6px 0 10px; }
+  .daftar-inti button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: #0b1220; color: inherit; border: 1px solid var(--garis); border-radius: 6px; padding: 6px 9px; font-size: 12.5px; cursor: pointer; }
+  .daftar-inti button:hover, .daftar-inti button:focus-visible, .daftar-inti button[aria-pressed=true] { border-color: #38bdf8; }
+  .daftar-inti button[aria-pressed=true] { background: #12233d; }
+  .daftar-inti i { flex: none; width: 18px; height: 6px; border-radius: 3px; }
+  .daftar-inti span { margin-left: auto; color: #94a3b8; }
   .alat-peta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .legenda { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--redup); margin-top: 8px; }
   .legenda span i { display: inline-block; width: 18px; height: 4px; vertical-align: middle; margin-right: 5px; border-radius: 2px; }
@@ -86,7 +118,7 @@
   #peta.edit { border-color: #0369a1; }
   #peta.edit .simpul, #peta.edit .ruang-judul, #peta.edit .pegangan { cursor: grab; }
   #peta.edit .garis { cursor: pointer; }
-  #peta.edit .garis:hover path:last-child { stroke: #fff; }
+  #peta.edit .garis:not(.pita):hover path:last-child, #peta.edit .pita .inti:hover { stroke: #fff; }
   #peta.pasang .simpul { cursor: crosshair; }
   #peta.tambah, #peta.tambah .simpul { cursor: copy; }
   .calon { fill: rgba(56,189,248,.12); stroke: #38bdf8; stroke-width: 2; stroke-dasharray: 5 4; pointer-events: none; }
@@ -160,6 +192,7 @@
     <div data-khusus="jenis"><label for="fp-jenis">Jenis</label><select id="fp-jenis" name="jenis">@foreach (\App\Nms\Models\Titik::JENIS as $k => $l)<option value="{{ $k }}">{{ $l }}</option>@endforeach</select></div>
     <div><label for="fp-nama">Nama</label><input id="fp-nama" name="nama" required maxlength="80"></div>
     <div data-khusus="induk"><label for="fp-induk">Line dari (induk)</label><select id="fp-induk" name="induk_id"></select></div>
+    <div data-khusus="lewat"><label for="fp-lewat">Lewat box terakhir (hanya numpang lewat, bukan induk)</label><select id="fp-lewat" name="lewat_id"></select><div class="petunjuk">Lewat beberapa box? Pilih box terakhir sebelum titik ini, box sebelumnya ikut otomatis.</div></div>
     <div data-khusus="olt"><label for="fp-ip">IP manajemen OLT (di-ping)</label><input id="fp-ip" name="ip" placeholder="opsional"></div>
     <div data-khusus="odp"><label for="fp-kapasitas">Kapasitas port</label><input id="fp-kapasitas" name="kapasitas" type="number" min="1" max="256" placeholder="mis. 8 / 16"></div>
     <div class="dua">
@@ -196,6 +229,10 @@
   <span><b style="background:var(--dampak)"></b>Terdampak (ikut padam karena titik hulu)</span>
   <span><b style="background:#475569"></b>Tidak diketahui (router PPPoE tidak terbaca)</span>
   <span><b style="background:#1f2937;border:1px solid #475569"></b>Tidak dipantau (isolir / nonaktif / belum online)</span>
+  <span>Warna line menurut asalnya: <i style="background:#c084fc;margin-left:6px"></i>dari OLT <i style="background:#60a5fa;margin-left:8px"></i>dari PON <i style="background:#2dd4bf;margin-left:8px"></i>dari ODC <i style="background:#facc15;margin-left:8px"></i>dari ODP (estafet)@if ($bolehKelola), bisa diganti per line lewat Mode edit → klik line @endif</span>
+  <span><svg width="26" height="12" viewBox="0 0 26 12" style="vertical-align:middle;margin-right:5px" aria-hidden="true"><path d="M0,10H6A7,7 0 0 1 20,10H26" fill="none" stroke="#2dd4bf" stroke-width="2.4"/></svg>Line melengkung = melompati line lain, tidak tersambung</span>
+  <span><svg width="30" height="12" viewBox="0 0 30 12" style="vertical-align:middle;margin-right:5px" aria-hidden="true"><path d="M0,3H30" stroke="#a855f7" stroke-width="3"/><path d="M0,6H30" stroke="#3b82f6" stroke-width="3"/><path d="M0,9H30" stroke="#22d3ee" stroke-width="3"/></svg>Kabel multi core: satu warna untuk satu ODP, berhenti di ODP itu (sisanya hanya numpang lewat)</span>
+  <span><b style="background:#b45309;border-radius:6px;width:auto;height:auto;padding:0 6px;color:#fff;font-size:10px">PENUH</b>Port ODP terisi semua (kapasitas diisi di data ODP)</span>
   <span><i style="background:repeating-linear-gradient(90deg,#ef4444 0 5px,transparent 5px 9px)"></i>Kabel menuju titik down: cek kabel / splitter di sini</span>
   @if ($bolehKelola)<span>Mode edit: geser titik atau judul kotak (satu blok ikut pindah), klik titik untuk mengubah data (ODP: sekaligus pasang / lepas pelanggan), Pasang line untuk menghubungkan, Tambah titik untuk membuat OLT/PON/ODC/ODP baru</span>@endif
   <span>Klik titik / pelanggan / judul kotak = kunci detailnya (Esc atau klik area kosong = lepas) · tombol − / + atau klik ganda = ciutkan / buka cabang · scroll = zoom, geser area kosong = pindah</span>
@@ -210,6 +247,7 @@
   const URL_POSISI = @json($bolehKelola ? route('nms.titik.posisi') : null);
   const URL_PPPOE = @json(url('/nms/pppoe')) + '/';
   const URL_TITIK = @json($bolehKelola ? route('nms.titik') : null);
+  const LEWAT = @json(\App\Nms\Models\Titik::LEWAT);
   const INDUK_BOLEH = @json(\App\Nms\Models\Titik::INDUK_BOLEH);
   const CSRF = document.querySelector('meta[name=csrf-token]').content;
   const svg = document.getElementById('peta');
@@ -241,7 +279,7 @@
   const simpanCiut = () => localStorage.setItem('nms-peta-pel-ciut', JSON.stringify([...ciut]));
 
   // ---------- struktur pohon ----------
-  let byId = {}, anak = {}, pelPer = {}, akar = [];
+  let byId = {}, anak = {}, pelPer = {}, lewatPer = {}, akar = [];
   const susun = () => {
     byId = {}; anak = {}; pelPer = {};
     data.titik.forEach(t => { byId[t.id] = t; });
@@ -249,10 +287,14 @@
     Object.values(anak).forEach(a => a.sort((p, q) => (URUT_JENIS[p.jenis] - URUT_JENIS[q.jenis]) || p.nama.localeCompare(q.nama, 'id', { numeric: true })));
     data.pelanggan.forEach(p => (pelPer[p.titik_id] = pelPer[p.titik_id] || []).push(p));
     akar = anak[0] || [];
+    // kabel yang numpang lewat box saudaranya: di tata letak otomatis ditaruh di kanan box itu (induknya tetap)
+    lewatPer = {};
+    data.titik.forEach(t => { const l = byId[t.lewat_id]; if (l && t.induk_id && l.induk_id === t.induk_id && l.id !== t.id) (lewatPer[l.id] = lewatPer[l.id] || []).push(t); });
   };
   const turunan = (id, hasil = []) => { (anak[id] || []).forEach(c => { if (!hasil.includes(c.id)) { hasil.push(c.id); turunan(c.id, hasil); } }); return hasil; };
   const tersembunyi = id => { const seen = new Set(); for (let t = byId[byId[id]?.induk_id]; t && !seen.has(t.id); t = byId[t.induk_id]) { seen.add(t.id); if (ciut.has(t.id)) return true; } return false; };
   const namaT = t => `${t.label_jenis} ${t.nama}`;
+  const ditaruhLewat = t => (lewatPer[t.lewat_id] || []).includes(t);
   const punyaAnak = id => (anak[id] || []).length > 0;
 
   // ---------- tata letak otomatis (kiri → kanan), posisi tersimpan dipakai bila ada ----------
@@ -271,7 +313,7 @@
   const susunOtomatis = (daftarAkar, penuh = false) => {
     const auto = {}; let yy = 40;
     const tempat = (t, x, jejak) => {
-      const c = ciut.has(t.id) && !penuh ? [] : (anak[t.id] || []).filter(x => !jejak.has(x.id));
+      const c = [...(ciut.has(t.id) && !penuh ? [] : (anak[t.id] || []).filter(x => !ditaruhLewat(x))), ...(lewatPer[t.id] || [])].filter(x => !jejak.has(x.id));
       if (!c.length) { const h = tinggiBaris(t, penuh); auto[t.id] = { x, y: yy + h / 2 }; yy += h; return; }
       yy += PAD + JUDUL; // ruang untuk judul & tepi kotak grup
       c.forEach(a => tempat(a, x + lebarKolom(t, penuh), new Set([...jejak, a.id])));
@@ -291,9 +333,101 @@
   };
 
   // ---------- gambar ----------
-  const warnaKabel = s => ({ down: WARNA.down, terdampak: WARNA.terdampak, unknown: '#475569', kosong: '#334155' }[s] || '#2f9e5b');
+  // warna line: gangguan selalu menang (merah / oranye), lalu pilihan user, lalu bawaan: urutan pelangi untuk inti kabel multi core, selain itu menurut jenis induk
+  const PELANGI = ['#a855f7', '#3b82f6', '#22d3ee', '#22c55e', '#facc15', '#f472b6', '#f8fafc', '#b45309']; // tanpa merah & oranye: itu tanda gangguan
+  let ruasKabel = [], warnaInti = {}; // potongan kabel yang tampil: { a, b, inti: [titik yang dilayani] }
+  const warnaBawaan = t => warnaInti[t.id] || WARNA_JENIS[byId[t.induk_id]?.jenis] || '#94a3b8';
+  /** Nama warna patokan yang dipakai line ini, kosong bila bukan warna patokan. */
+  const namaWarna = t => (t.warna && (data.patokan_warna || []).find(p => p.warna === t.warna)?.nama) || '';
+  const warnaKabel = t => ({ down: WARNA.down, terdampak: WARNA.terdampak }[t.status] || t.warna || warnaBawaan(t));
+  const gelap = w => { const n = parseInt(w.slice(1), 16); return ((n >> 16) * 299 + (n >> 8 & 255) * 587 + (n & 255) * 114) / 1000 < 80; };
+  const lengkung = ruas => ruas.map(([x1, y1, x2, y2], n) => { const m = (x1 + x2) / 2; return `${n ? '' : `M${x1},${y1} `}C${m},${y1} ${m},${y2} ${x2},${y2}`; }).join(' ');
+  /** Semua box yang dilewati kabel ke t, urut dari induk (ODC → ODP-1 → ODP-2 → t): lewat_id = box terakhir, sisanya mengikuti asal kabel box itu. Sama dengan Titik::rantaiLewat. */
+  const rantaiLewat = t => {
+    const hasil = [], ada = new Set([t.id, t.induk_id]);
+    for (let l = byId[t.lewat_id]; l && LEWAT.includes(l.jenis) && !ada.has(l.id); l = byId[l.lewat_id || l.induk_id]) { ada.add(l.id); hasil.unshift(l); }
+    return hasil;
+  };
+  const boxLewat = t => rantaiLewat(t).filter(l => !tersembunyi(l.id)); // yang sedang tampil saja
+  /** Kabel per potongan antar box. Line yang melewati potongan yang sama = inti dari satu kabel multi core; yang berhenti lebih dulu di tepi atas. */
+  const susunKabel = line => {
+    const per = new Map(), rute = new Map(line.map(t => [t, [byId[t.induk_id], ...boxLewat(t), t]])); warnaInti = {};
+    const urut = [...line].sort((p, q) => rute.get(p).length - rute.get(q).length || p.nama.localeCompare(q.nama, 'id', { numeric: true }));
+    urut.forEach(t => {
+      const r = rute.get(t);
+      for (let n = 1; n < r.length; n++) { const k = r[n - 1].id + '-' + r[n].id; if (!per.has(k)) per.set(k, { a: r[n - 1], b: r[n], inti: [] }); per.get(k).inti.push(t); }
+    });
+    ruasKabel = [...per.values()];
+    // warna bawaan inti: berbeda dari semua inti lain yang pernah satu kabel dengannya
+    const teman = new Map();
+    ruasKabel.filter(k => k.inti.length > 1).forEach(k => k.inti.forEach(t => { if (!teman.has(t)) teman.set(t, new Set()); k.inti.forEach(x => teman.get(t).add(x)); }));
+    urut.filter(t => teman.has(t)).forEach((t, n) => { const pakai = new Set([...teman.get(t)].map(x => warnaInti[x.id])); warnaInti[t.id] = PELANGI.find(w => !pakai.has(w)) || PELANGI[n % PELANGI.length]; });
+    return ruasKabel;
+  };
+  const LOMPAT = 7, RUAS = 28, TEBAL_INTI = 3; // jari-jari lompatan; jumlah ruas lurus untuk mencari persilangan; lebar satu inti
+  const uraikan = ruas => {
+    const p = []; let s = 0;
+    ruas.forEach(([x1, y1, x2, y2], k) => {
+      const m = (x1 + x2) / 2;
+      for (let n = k ? 1 : 0; n <= RUAS; n++) {
+        const t = n / RUAS, u = 1 - t, x = u ** 3 * x1 + 3 * u * t * m + t ** 3 * x2, y = (u ** 3 + 3 * u * u * t) * y1 + (3 * u * t * t + t ** 3) * y2, a = p[p.length - 1];
+        if (a) s += Math.hypot(x - a.x, y - a.y);
+        p.push({ x, y, s });
+      }
+    });
+    p.potong = [];
+    for (let n = 0; n < p.length - 1; n += 7) {
+      const ke = Math.min(n + 7, p.length - 1), b = { dari: n, ke, x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity };
+      for (let k = n; k <= ke; k++) { b.x1 = Math.min(b.x1, p[k].x); b.x2 = Math.max(b.x2, p[k].x); b.y1 = Math.min(b.y1, p[k].y); b.y2 = Math.max(b.y2, p[k].y); }
+      p.potong.push(b);
+    }
+    return p;
+  };
+  /** Jarak (sepanjang line p) tempat p menyilang q. Ujung line dan yang hampir sejajar tidak dihitung. */
+  const persilangan = (p, q, R) => {
+    const hasil = [], akhir = p[p.length - 1].s, qAkhir = q[q.length - 1].s, tepi = R + 5;
+    // potongan 7 ruas yang kotaknya tidak bertemu dilewati sekaligus, supaya peta besar tetap ringan
+    for (const kp of p.potong) for (const kq of q.potong) {
+      if (kp.x1 > kq.x2 || kp.x2 < kq.x1 || kp.y1 > kq.y2 || kp.y2 < kq.y1) continue;
+      for (let i = kp.dari; i < kp.ke; i++) {
+        const a = p[i], b = p[i + 1], ax = b.x - a.x, ay = b.y - a.y, x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y);
+        for (let j = kq.dari; j < kq.ke; j++) {
+          const c = q[j], d = q[j + 1];
+          if ((c.x < x1 && d.x < x1) || (c.x > x2 && d.x > x2) || (c.y < y1 && d.y < y1) || (c.y > y2 && d.y > y2)) continue;
+          const bx = d.x - c.x, by = d.y - c.y, silang = ax * by - ay * bx;
+          if (Math.abs(silang) < .2 * Math.hypot(ax, ay) * Math.hypot(bx, by)) continue;
+          const f = ((c.x - a.x) * by - (c.y - a.y) * bx) / silang, h = ((c.x - a.x) * ay - (c.y - a.y) * ax) / silang;
+          if (f < 0 || f >= 1 || h < 0 || h >= 1) continue;
+          const s = a.s + f * (b.s - a.s), r = c.s + h * (d.s - c.s);
+          if (s > tepi && s < akhir - tepi && r > 6 && r < qAkhir - 6) hasil.push(s);
+        }
+      }
+    }
+    return hasil;
+  };
+  /** Line yang melompati line lain: di tiap persilangan diganti busur (selalu ke atas) berjari-jari R. @return [titik-titik line, titik-titik per busur] */
+  const lintasan = (p, silang, R) => {
+    const lompat = [], N = p.length - 1, akhir = p[N].s;
+    silang.sort((a, b) => a - b).forEach(s => { const l = lompat[lompat.length - 1]; if (l && s - R < l[1] + 3) l[1] = Math.min(akhir, s + R); else lompat.push([Math.max(0, s - R), Math.min(akhir, s + R)]); });
+    const di = s => { let n = 1; while (n < N && p[n].s < s) n++; const a = p[n - 1], b = p[n], f = Math.min(1, (s - a.s) / (b.s - a.s || 1)); return [a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f]; };
+    const q = [p[0]], busur = []; let n = 1;
+    lompat.forEach(([s1, s2]) => {
+      while (n < N && p[n].s < s1) q.push(p[n++]);
+      while (n < N && p[n].s <= s2) n++;
+      const [ax, ay] = di(s1), [bx, by] = di(s2), l = Math.hypot(bx - ax, by - ay) || 1, arah = bx >= ax ? 1 : -1, nx = arah * (by - ay) / l, ny = -arah * (bx - ax) / l, b = [];
+      for (let k = 0; k <= 12; k++) { const u = Math.PI * k / 12, f = (1 - Math.cos(u)) / 2, h = Math.sin(u) * R; b.push({ x: ax + (bx - ax) * f + nx * h, y: ay + (by - ay) * f + ny * h }); }
+      q.push(...b); busur.push(b);
+    });
+    for (; n <= N; n++) q.push(p[n]);
+    return [q, busur];
+  };
+  const jalur = q => 'M' + q.map(t => `${t.x.toFixed(1)},${t.y.toFixed(1)}`).join(' L');
+  /** Garis sejajar sejauh o dari q (inti-inti kabel multi core menempel berdampingan). */
+  const sejajar = (q, o) => q.map((t, n) => { const a = q[Math.max(0, n - 1)], b = q[Math.min(q.length - 1, n + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: t.x - (b.y - a.y) / l * o, y: t.y + (b.x - a.x) / l * o }; });
   const kanan = t => pos[t.id].x + (sederhana ? 16 : KARTU_W / 2);
   const kiri = t => pos[t.id].x - (sederhana ? 16 : KARTU_W / 2);
+  /** Isi port ODP dibanding kapasitasnya (hanya bila kapasitas diisi). */
+  const penuh = t => { const n = (pelPer[t.id] || []).length; return t.jenis !== 'odp' || !t.kapasitas || n < t.kapasitas ? '' : n > t.kapasitas ? 'LEBIH' : 'PENUH'; };
   const ringkasCiut = id => {
     const ids = [id, ...turunan(id)]; let on = 0, tot = 0, odp = 0, down = 0;
     ids.forEach(i => { const t = byId[i]; if (t.jenis === 'odp') { odp++; if (t.status === 'down' || t.status === 'terdampak') down++; } });
@@ -333,17 +467,29 @@
       jdl.addEventListener('mousedown', geserBlok);
     });
 
-    // kabel induk → anak
-    tampak.forEach(t => {
-      const i = byId[t.induk_id]; if (!i || !tampakSet.has(i.id)) return;
-      const x1 = kanan(i), y1 = pos[i.id].y, x2 = kiri(t), y2 = pos[t.id].y, mx = (x1 + x2) / 2;
-      const w = warnaKabel(t.status), putus = t.status === 'down';
-      const g = el('g', { class: 'garis' }, kabel);
-      el('path', { d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, fill: 'none', stroke: 'transparent', 'stroke-width': 12 }, g);
-      el('path', { d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, fill: 'none', stroke: w, 'stroke-width': putus ? 3 : (t.jenis === 'odp' ? 1.6 : 2.4),
-        'stroke-dasharray': putus ? '7 5' : (t.status === 'terdampak' ? '3 4' : ''), class: putus ? 'kedip' : '', opacity: t.status === 'kosong' ? .6 : 1 }, g);
-      g.addEventListener('mouseenter', () => tampilkan({ kabel: [i, t] }));
-      g.addEventListener('click', () => { if (edit && !tambah && !habisGeser) pilihKabel(t.id); });
+    // kabel antar box; yang digambar belakangan (ODP, kabel multi core, lalu yang down) melompati yang sudah ada
+    const urutLine = k => (k.inti.some(t => t.status === 'down') ? 10 : 0) + (k.inti.length > 1 ? 5 : 0) + URUT_JENIS[k.b.jenis], sudah = [];
+    const lompati = tampak.length < 80 || !(gerak || geser?.pindah); // peta besar: lompatan dihitung setelah titik selesai digeser
+    susunKabel(tampak.filter(t => byId[t.induk_id] && tampakSet.has(t.induk_id))).slice().sort((a, b) => urutLine(a) - urutLine(b)).forEach(({ a, b, inti }) => {
+      const u = [[kanan(a), pos[a.id].y, kiri(b), pos[b.id].y]], p = uraikan(u), xs = p.map(q => q.x), ys = p.map(q => q.y), multi = inti.length > 1, lebar = multi ? inti.length * TEBAL_INTI : 0;
+      const k = { p, lebar, x1: Math.min(...xs), x2: Math.max(...xs), y1: Math.min(...ys), y2: Math.max(...ys) };
+      const temu = !lompati ? [] : sudah.filter(o => o.x1 < k.x2 && o.x2 > k.x1 && o.y1 < k.y2 && o.y2 > k.y1).map(o => { const R = LOMPAT + (lebar + o.lebar) / 2; return [persilangan(p, o.p, R), R]; }).filter(([s]) => s.length);
+      sudah.push(k);
+      const [q, busur] = temu.length ? lintasan(p, temu.flatMap(([s]) => s), Math.max(...temu.map(([, R]) => R))) : [p, []];
+      const g = el('g', { class: 'garis' + (multi ? ' pita' : ''), 'data-line': inti.map(t => t.id).join(' ') }, kabel);
+      const d = temu.length ? jalur(q) : lengkung(u), t0 = inti[0], tebal = multi ? lebar : t0.status === 'down' ? 3.6 : (t0.jenis === 'odp' ? 2.4 : 3.4);
+      el('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': tebal + 10 }, g);
+      busur.forEach(b => el('path', { d: jalur(b), fill: 'none', stroke: '#0a0f1a', 'stroke-width': tebal + 5 }, g)); // celah di line yang dilompati
+      if (multi) el('path', { d, fill: 'none', stroke: '#475569', 'stroke-width': lebar + 2.4 }, g); // selubung kabel
+      else if (gelap(warnaKabel(t0))) el('path', { d, fill: 'none', stroke: '#94a3b8', 'stroke-width': tebal + 2 }, g); // warna gelap diberi tepi terang
+      inti.forEach((t, n) => {
+        const putus = t.status === 'down';
+        const e = el('path', { d: multi ? jalur(sejajar(q, (n - (inti.length - 1) / 2) * TEBAL_INTI)) : d, fill: 'none', stroke: warnaKabel(t), 'stroke-width': multi ? TEBAL_INTI : tebal,
+          'stroke-dasharray': putus ? '7 5' : (t.status === 'terdampak' ? '3 4' : ''), class: 'inti' + (putus ? ' kedip' : ''), opacity: !multi && ['kosong', 'unknown'].includes(t.status) ? .8 : 1 }, g);
+        e.addEventListener('click', () => { g.dataset.klik = t.id; });
+      });
+      g.addEventListener('mouseenter', () => tampilkan({ kabel: multi ? [a, b, inti] : [byId[t0.induk_id], t0] }));
+      g.addEventListener('click', () => { const id = +(g.dataset.klik || t0.id); delete g.dataset.klik; if (edit && !tambah && !habisGeser) pilihKabel(id); });
     });
 
     // titik
@@ -376,6 +522,12 @@
           d.addEventListener('mousedown', e => e.stopPropagation());
           d.addEventListener('click', e => { e.stopPropagation(); if (edit) klikTitik(t.id); else aturKunci(t.id, c.u); });
         });
+      }
+      const isiPort = penuh(t);
+      if (isiPort) {
+        const [bx, by] = sederhana ? [0, 44] : [KARTU_W / 2 - 27, -KARTU_H / 2];
+        el('rect', { x: bx - 23, y: by - 7, width: 46, height: 14, rx: 7, fill: isiPort === 'LEBIH' ? '#b91c1c' : '#b45309' }, g);
+        el('text', { x: bx, y: by + 3.5, 'text-anchor': 'middle', style: 'font-size:9px;font-weight:700;fill:#fff' }, g).textContent = isiPort;
       }
       g.addEventListener('mouseenter', () => tampilkan({ titik: t }));
       g.addEventListener('mousedown', e => mulaiGeser(e, t.id, false));
@@ -426,22 +578,70 @@
 
   // ---------- panel / popup ----------
   const baris = (a, b) => `<div class="baris"><span>${a}</span><span>${b}</span></div>`;
+  const bulat = w => `<span class="bulat" style="background:${w}"></span>`;
+  const URUT_PEL = { offline: 0, tak_tahu: 1, online: 2, abaikan: 3 };
+  const angka = (v, n) => v.toLocaleString('id-ID', { maximumFractionDigits: n });
+  const satuan = (v, daftar, dasar) => { if (v == null) return '–'; for (const [b, s] of daftar) if (v >= b) return angka(v / b, v / b >= 100 ? 0 : 1) + ' ' + s; return Math.round(v) + ' ' + dasar; };
+  const bps = v => satuan(v, [[1e9, 'Gbps'], [1e6, 'Mbps'], [1e3, 'kbps']], 'bps');
+  const byte = v => satuan(v, [[1e12, 'TB'], [1e9, 'GB'], [1e6, 'MB'], [1e3, 'KB']], 'B');
+  const WARNA_KUALITAS = { baik: '#86efac', buruk: '#fbbf24', tak_balas: '#94a3b8' };
+  /** Satu baris di daftar ODP: trafik bila online, lama putus bila offline. */
+  const ringkasPel = c => c.status === 'offline' ? `offline ${sejak(c.sejak)}` : c.status === 'online' ? `↓ ${bps(c.unduh)} · ↑ ${bps(c.unggah)}${c.kualitas === 'buruk' ? ' · <b style="color:#fbbf24">ping buruk</b>' : ''}`
+    : c.status === 'abaikan' ? 'tidak dipantau' : 'tidak diketahui';
+  // trafik 1 jam & pemakaian hari ini: diambil hanya untuk pelanggan yang detailnya dikunci
+  const ringkas = {};
+  const muatRingkas = c => {
+    const s = ringkas[c.pppoe_id]; if (s && (s.jalan || Date.now() - s.t < 55000)) return;
+    const n = ringkas[c.pppoe_id] = { ...s, jalan: true };
+    fetch(`${URL_PPPOE}${c.pppoe_id}/ringkas`, { headers: { Accept: 'application/json', 'X-Idle-Ignore': '1' } }).then(r => { if (!r.ok || r.redirected) throw 0; return r.json(); })
+      .then(d => { n.d = d; n.galat = false; }).catch(() => { n.galat = true; })
+      .finally(() => { n.jalan = false; n.t = Date.now(); if (kunci?.u === c.u && !edit) segarKunci(); });
+  };
+  const miniGrafik = c => {
+    const s = ringkas[c.pppoe_id], d = s?.d?.titik; if (!d) return `<div class="mini-grafik"><div class="petunjuk" style="margin:0">${s?.galat ? 'Trafik 1 jam gagal dimuat.' : 'Memuat trafik 1 jam…'}</div></div>`;
+    const ada = d.filter(p => p[1] != null || p[2] != null); if (ada.length < 2) return '<div class="mini-grafik"><div class="petunjuk" style="margin:0">Belum ada trafik dalam 1 jam terakhir.</div></div>';
+    const t1 = d[0][0], t2 = d[d.length - 1][0], maks = Math.max(1, ...ada.flatMap(p => [p[1] || 0, p[2] || 0])), x = t => ((t - t1) / (t2 - t1) * 280).toFixed(1), y = v => (50 - v / maks * 44).toFixed(1);
+    const garis = (i, w) => { let q = '', putus = true; d.forEach(p => { if (p[i] == null) { putus = true; return; } q += `${putus ? 'M' : 'L'}${x(p[0])},${y(p[i])} `; putus = false; }); return `<path d="${q}" fill="none" stroke="${w}" stroke-width="1.8" vector-effect="non-scaling-stroke"/>`; };
+    const loss = d.filter(p => p[4] != null).map(p => p[4]);
+    return `<div class="mini-grafik"><svg viewBox="0 0 280 54" preserveAspectRatio="none" role="img" aria-label="Trafik 1 jam terakhir, puncak ${bps(maks)}">${garis(1, '#22c55e')}${garis(2, '#3b82f6')}</svg>` +
+      `<div class="ket"><span><span style="color:#22c55e">unduh</span> / <span style="color:#60a5fa">unggah</span> 1 jam</span><span>puncak ${bps(maks)}</span></div>${loss.length ? `<div class="ket"><span>Loss rata-rata 1 jam</span><span>${angka(loss.reduce((a, b) => a + b, 0) / loss.length, 1)}%</span></div>` : ''}</div>`;
+  };
+  const ukurPel = c => {
+    const w = WARNA_KUALITAS[c.kualitas] || '';
+    let h = c.status !== 'online' && c.unduh == null ? '' : `<div class="ukur"><div><small>Unduh</small><b>↓ ${bps(c.unduh)}</b></div><div><small>Unggah</small><b>↑ ${bps(c.unggah)}</b></div>` +
+      `<div><small>Ping</small><b style="color:${w}">${c.kualitas === 'tak_balas' ? 'tidak membalas' : c.ping != null ? angka(c.ping, 1) + ' ms' : '–'}</b></div><div><small>Loss ping</small><b style="color:${w}">${c.kualitas !== 'tak_balas' && c.loss != null ? angka(c.loss, 1) + '%' : '–'}</b></div></div>`;
+    if (kunci && c.pppoe_id) { muatRingkas(c); h += miniGrafik(c); }
+    return h + baris('Paket', esc(c.paket || '–')) + (kunci && ringkas[c.pppoe_id]?.d ? baris('Pemakaian hari ini', byte(ringkas[c.pppoe_id].d.hari)) : '');
+  };
   const isiTitik = t => {
     let h = `<h3><span class="bulat" style="background:${WARNA[t.status]}"></span>${esc(t.label_jenis)} ${esc(t.nama)}</h3><div class="sub">${esc(t.status_label)} · sejak ${sejak(t.sejak)}</div>`;
     if (t.gangguan) h += `<div class="gangguan"><b>Cek di sini.</b> ${esc(t.gangguan.keterangan)}</div>`;
     if (t.akar_id && byId[t.akar_id]) h += `<div class="gangguan" style="border-color:#7c2d12;background:#24140a;color:#fed7aa">Ikut padam karena <b>${esc(byId[t.akar_id].label_jenis + ' ' + byId[t.akar_id].nama)}</b> down.</div>`;
     h += baris('Pelanggan dipantau', t.pantau) + baris('Online', t.pantau - t.offline) + baris('Offline', t.offline);
     if (t.tak_tahu) h += baris('Tidak diketahui', t.tak_tahu);
-    if (t.jenis === 'odp') { const n = (pelPer[t.id] || []).length; h += baris('Terpasang / kapasitas', n + (t.kapasitas ? ' / ' + t.kapasitas : '')); }
+    if (t.jenis === 'odp') { const n = (pelPer[t.id] || []).length; h += baris('Terpasang / kapasitas', n + (t.kapasitas ? ' / ' + t.kapasitas : '') + (penuh(t) ? ` <b style="color:#fbbf24">${penuh(t)}</b>` : '')); }
     if (t.ip) h += baris('IP OLT', esc(t.ip)) + baris('Ping', t.ping_ok === false ? '<span style="color:#ef4444">gagal</span>' : t.ping_ms != null ? (+t.ping_ms).toFixed(1) + ' ms' : '–');
     if (byId[t.induk_id]) h += baris('Kabel dari', esc(byId[t.induk_id].label_jenis + ' ' + byId[t.induk_id].nama));
-    if (punyaAnak(t.id)) h += baris('Cabang', (anak[t.id] || []).length + ' titik');
+    if (byId[t.lewat_id]) h += baris('Kabel lewat box', esc(rantaiLewat(t).map(namaT).join(' → ') || namaT(byId[t.lewat_id])));
+    const numpang = data.titik.filter(x => x.lewat_id && rantaiLewat(x).includes(t));
+    if (numpang.length) h += baris('Dilewati kabel ke', esc(numpang.map(namaT).join(', ')));
+    const bawah = turunan(t.id).map(i => byId[i]), odpBawah = bawah.filter(x => x.jenis === 'odp');
+    if (t.jenis !== 'odp' || odpBawah.length) h += baris(t.jenis === 'odp' ? 'ODP estafet di bawahnya' : 'Jumlah ODP', odpBawah.length) +
+      baris(t.jenis === 'odp' ? 'Pelanggan termasuk estafet' : 'Jumlah pelanggan', [t, ...odpBawah].reduce((n, x) => n + (pelPer[x.id] || []).length, 0));
     if (t.lat != null) h += baris('Koordinat', `${(+t.lat).toFixed(6)}, ${(+t.lng).toFixed(6)}`);
     if (t.alamat) h += baris('Alamat', esc(t.alamat));
     if (t.keterangan_html) h += `<div class="judul-kecil">Keterangan</div><div class="petunjuk ket">${t.keterangan_html}</div>`; // sudah di-escape & disaring server
-    const off = [t.id, ...turunan(t.id)].flatMap(i => (pelPer[i] || []).filter(c => c.status === 'offline'));
+    if (t.jenis === 'odp') {
+      const isi = [...(pelPer[t.id] || [])].sort((a, b) => (URUT_PEL[a.status] - URUT_PEL[b.status]) || (a.nama || a.u).localeCompare(b.nama || b.u, 'id', { numeric: true }));
+      h += `<div class="judul-kecil">Pelanggan di ODP ini (${isi.length})</div>` + (isi.length ? '<div class="daftar-lihat">' + isi.map(c =>
+        `<div class="brs">${bulat(WARNA[c.status] || '#475569')}<span>${esc(c.nama || c.u)}<small>${ringkasPel(c)}</small></span><button type="button" class="tombol kecil" data-lihat="${t.id}" data-u="${esc(c.u)}" aria-label="Lihat ${esc(c.nama || c.u)}">Lihat</button></div>`).join('') + '</div>'
+        : '<div class="petunjuk" style="margin-top:4px">Belum ada pelanggan dipasang.</div>');
+    }
+    if (odpBawah.length) h += `<div class="judul-kecil">${t.jenis === 'odp' ? 'ODP estafet' : 'Daftar ODP'} (${odpBawah.length})</div><div class="daftar-lihat">` + odpBawah.map(o =>
+      `<div class="brs">${bulat(WARNA[o.status] || '#64748b')}<span>${esc(o.nama)}<small>${(pelPer[o.id] || []).length} pelanggan${o.offline ? ` · ${o.offline} offline` : ''}</small></span><button type="button" class="tombol kecil" data-lihat="${o.id}" aria-label="Lihat ${esc(namaT(o))}">Lihat</button></div>`).join('') + '</div>';
+    const off = (t.jenis === 'odp' ? turunan(t.id) : [t.id, ...turunan(t.id)]).flatMap(i => (pelPer[i] || []).filter(c => c.status === 'offline'));
     if (off.length) {
-      h += `<div class="judul-kecil">Pelanggan offline (${off.length})</div><div class="daftar-kecil">` +
+      h += `<div class="judul-kecil">Pelanggan offline${t.jenis === 'odp' ? ' di ODP estafet' : ''} (${off.length})</div><div class="daftar-kecil">` +
         off.slice(0, 15).map(c => `<div><span>${esc(c.nama || c.u)}</span><span class="redup">${sejak(c.sejak)}</span></div>`).join('') +
         (off.length > 15 ? `<div class="redup">… ${off.length - 15} lainnya</div>` : '') + '</div>';
     }
@@ -452,19 +652,20 @@
     const odp = byId[c.titik_id];
     return `<h3><span class="bulat" style="background:${WARNA[c.status]};${c.status === 'abaikan' ? 'border:1px solid #475569' : ''}"></span>${esc(c.nama || c.u)}</h3>` +
       `<div class="sub">${esc(LABEL_PEL[c.status] || c.status)}${c.sejak ? ' · sejak ' + sejak(c.sejak) : ''}</div>` +
-      baris('Kode', esc(c.kode || '–')) + baris('Username', esc(c.u)) + baris('ODP', esc(odp ? odp.nama : '–')) +
+      ukurPel(c) + baris('Kode', esc(c.kode || '–')) + baris('Username', esc(c.u)) + baris('ODP', esc(odp ? odp.nama : '–')) +
       baris('Router', esc(c.router || '–')) + baris('IP', esc(c.ip || '–')) + baris('Terakhir terlihat', sejak(c.terlihat)) +
       (c.isolir ? '<div class="petunjuk">Isolir / nonaktif / belum pernah online di Billing: tidak dihitung saat menentukan ODP down.</div>' : '') +
       (!kunci ? '<div class="petunjuk">Klik supaya detailnya tetap terbuka.</div>'
         : c.pppoe_id ? `<div style="margin-top:12px"><a class="tombol utama" href="${URL_PPPOE + c.pppoe_id}"><i class="bx bx-user"></i> Buka halaman pelanggan</a></div>`
         : '<div class="petunjuk">Halaman pelanggan belum ada: username ini belum pernah terlihat di router.</div>');
   };
-  const isiKabel = ([a, b]) => `<h3>Kabel</h3><div class="sub">${esc(a.label_jenis + ' ' + a.nama)} → ${esc(b.label_jenis + ' ' + b.nama)}</div>` +
-    baris('Status hilir', esc(b.status_label)) + baris('Pelanggan di hilir', `${b.pantau - b.offline}/${b.pantau} online`) +
+  const isiKabel = ([a, b, inti]) => inti ? `<h3>Kabel multi core</h3><div class="sub">${esc(namaT(a))} → ${esc(namaT(b))} · ${inti.length} jalur</div>` +
+    inti.map(t => baris(bulat(warnaKabel(t)) + ' ' + esc(namaT(t)) + (namaWarna(t) ? ` (${esc(namaWarna(t))})` : ''), `${t.pantau - t.offline}/${t.pantau} online${['down', 'terdampak'].includes(t.status) ? ` · <b style="color:${WARNA[t.status]}">${esc(t.status_label)}</b>` : ''}`)).join('') : `<h3>Kabel</h3><div class="sub">${esc(a.label_jenis + ' ' + a.nama)} → ${esc(b.label_jenis + ' ' + b.nama)}</div>` +
+    (byId[b.lewat_id] ? baris('Lewat box', esc(rantaiLewat(b).map(namaT).join(' → ') || namaT(byId[b.lewat_id]))) : '') + (namaWarna(b) ? baris('Warna', esc(namaWarna(b))) : '') + baris('Status hilir', esc(b.status_label)) + baris('Pelanggan di hilir', `${b.pantau - b.offline}/${b.pantau} online`) +
     (b.status === 'down' ? `<div class="gangguan"><b>Cek kabel ini</b> atau splitter di ${esc(b.nama)}: semua pelanggan di hilirnya padam sementara ${esc(a.nama)} masih ada yang hidup.</div>` : '');
   const kosong = () => `<h3>Info</h3><div class="petunjuk">Arahkan kursor ke titik, kabel, atau pelanggan untuk melihat detail di sini. Klik titik supaya detailnya tetap terbuka.</div>`;
   /** Kunci (klik / hasil cari) atau lepas detail di mode lihat. */
-  const aturKunci = (id, u = null) => { kunci = id ? { id, u } : null; if (kunci) segarKunci(); else tampilkan(null); gambar(); };
+  const aturKunci = (id, u = null) => { kunci = id ? { id, u } : null; panel.scrollTop = popup.scrollTop = 0; if (kunci) segarKunci(); else tampilkan(null); gambar(); };
   const segarKunci = () => {
     const t = byId[kunci.id], c = kunci.u && (pelPer[kunci.id] || []).find(c => c.u === kunci.u);
     if (!t) { kunci = null; return tampilkan(null); } // titiknya sudah dihapus
@@ -473,17 +674,28 @@
   const tampilkan = (x, paksa = false) => {
     if (edit || (kunci && !paksa)) return; // mode edit / detail dikunci: tidak mengikuti kursor
     tunjuk = x;
-    const html = (kunci ? `<div class="bilah-kunci">${!kunci.u && punyaAnak(kunci.id) ? `<button type="button" class="tombol kecil ciut-kunci">${ciut.has(kunci.id) ? 'Buka cabang' : 'Ciutkan cabang'}</button>` : ''}<button type="button" class="tombol kecil tutup-kunci" title="Tutup detail (Esc)" aria-label="Tutup detail">&times;</button></div>` : '') + (!x ? kosong() : x.titik ? isiTitik(x.titik) : x.pel ? isiPel(x.pel) : isiKabel(x.kabel));
+    const html = (kunci ? `<div class="bilah-kunci">${kunci.u && byId[kunci.id] ? `<button type="button" class="tombol kecil kembali" data-lihat="${kunci.id}"><i class="bx bx-arrow-back"></i> ${esc(namaT(byId[kunci.id]))}</button>` : ''}${!kunci.u && punyaAnak(kunci.id) ? `<button type="button" class="tombol kecil ciut-kunci">${ciut.has(kunci.id) ? 'Buka cabang' : 'Ciutkan cabang'}</button>` : ''}<button type="button" class="tombol kecil tutup-kunci" title="Tutup detail (Esc)" aria-label="Tutup detail">&times;</button></div>` : '') + (!x ? kosong() : x.titik ? isiTitik(x.titik) : x.pel ? isiPel(x.pel) : isiKabel(x.kabel));
     const wadah = sederhana ? popup : panel, geserTurun = wadah.scrollTop, baru = kunci && !popup.classList.contains('terkunci');
     popup.classList.toggle('terkunci', !!kunci && sederhana);
     wadah.innerHTML = html;
     if (sederhana) { popup.style.display = x ? 'block' : 'none'; posisiPopup(baru); }
     if (kunci) {
       wadah.scrollTop = geserTurun;
+      if (sederhana) popup.style.top = Math.max(8, Math.min(popup.offsetTop, innerHeight - popup.offsetHeight - 8)) + 'px'; // isinya bertambah: tetap di dalam layar
       wadah.querySelector('.tutup-kunci').addEventListener('click', () => aturKunci(null));
       wadah.querySelector('.ciut-kunci')?.addEventListener('click', () => toggleCiut(kunci.id));
     }
   };
+  /** Tombol Lihat di daftar: buka detail titik / pelanggan itu, dan geser peta hanya bila tempatnya di luar layar. */
+  const lihat = (id, u = null) => {
+    if (!byId[id]) return;
+    let ubah = u ? ciut.delete(id) : false; for (let t = byId[byId[id].induk_id]; t; t = byId[t.induk_id]) if (ciut.delete(t.id)) ubah = true;
+    if (ubah) { simpanCiut(); tataLetak(); }
+    const p = pos[id], tx = KARTU_W / 2 + (sederhana ? 0 : 60);
+    if (p.x - tx < vb.x || p.x + tx > vb.x + vb.w || p.y - 40 < vb.y || p.y + 40 > vb.y + vb.h) { vbManual = true; vb = { ...vb, x: p.x - vb.w / 2, y: p.y - vb.h / 2 }; }
+    aturKunci(id, u); sorot(id, u);
+  };
+  [panel, popup].forEach(w => w.addEventListener('click', e => { const b = !edit && e.target.closest('[data-lihat]'); if (b) lihat(+b.dataset.lihat, b.dataset.u || null); }));
   let mx = 0, my = 0;
   const posisiPopup = (paksa = false) => {
     if (popup.style.display !== 'block' || (kunci && !paksa)) return; // dikunci: popup diam di tempatnya
@@ -660,19 +872,20 @@
     if (turunan(b.id).includes(a.id)) return { alasan: `${namaT(a)} ada di bawah ${namaT(b)}, jadi tidak bisa menjadi induknya.` };
     return { induk: a, cabang: b };
   };
-  const simpanInduk = async (id, induk, dari) => {
+  const simpanInduk = async (id, induk, dari, lewat = null) => {
     try {
-      const j = await kirim(`${URL_TITIK}/${id}/induk`, 'PUT', { induk_id: induk, dari }); kabar(j.pesan);
-      if (pilihan === id) { revForm = j.rev; const s = kotor && panel.querySelector('[name=induk_id]'); if (s) s.value = induk ?? ''; } // isian lain yang belum disimpan tetap ada
+      const j = await kirim(`${URL_TITIK}/${id}/induk`, 'PUT', { induk_id: induk, dari, lewat_id: lewat }); kabar(j.pesan);
+      if (pilihan === id) { revForm = j.rev; const s = kotor && panel.querySelector('[name=induk_id]'); if (s) { s.value = induk ?? ''; panel.querySelector('[name=lewat_id]').value = lewat ?? ''; } } // isian lain yang belum disimpan tetap ada
     } catch (err) { kabar(err.message, 'gagal'); return false; }
     await muat();
     if (pilihan === id && !kotor) formTitik(id);
     return true;
   };
-  const gantiInduk = async (t, induk, label) => {
-    const lama = t.induk_asli; sibuk = true; segarUrung();
-    const ok = await simpanInduk(t.id, induk, lama); sibuk = false; segarUrung();
-    if (ok) catat(label, () => simpanInduk(t.id, lama, induk));
+  const gantiInduk = async (t, induk, label, lewat = null) => {
+    const lama = t.induk_asli, lamaLewat = t.lewat_id ?? null; sibuk = true; segarUrung();
+    const ok = await simpanInduk(t.id, induk, lama, lewat); sibuk = false; segarUrung();
+    if (ok) catat(label, () => simpanInduk(t.id, lama, induk, lamaLewat));
+    return ok;
   };
   const mulaiLine = (id, p) => {
     const a = byId[id];
@@ -710,17 +923,58 @@
   };
   const keFormBilaSempit = () => { if (innerWidth <= 1100) panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
   const pilihTitik = id => { if (pilihan === id || !bolehTinggalkan()) return; formTitik(id); gambar(); keFormBilaSempit(); };
+  // merah tidak ada di pilihan: dipakai untuk line yang down
+  const PALET = [['#3b82f6', 'Biru'], ['#22d3ee', 'Toska'], ['#22c55e', 'Hijau'], ['#a3e635', 'Hijau muda'], ['#facc15', 'Kuning'], ['#b45309', 'Cokelat'], ['#f472b6', 'Pink'], ['#a855f7', 'Ungu'], ['#f8fafc', 'Putih'], ['#94a3b8', 'Abu-abu']];
+  const simpanWarna = async (id, warna, dari) => {
+    try { const j = await kirim(`${URL_TITIK}/${id}/warna`, 'PUT', { warna, dari }); kabar(j.pesan); } catch (err) { kabar(err.message, 'gagal'); return false; }
+    await muat();
+    if (panel.querySelector(`.pilih-warna[data-id="${id}"]`)) setTimeout(() => pilihKabel(id), 0); // panel line yang masih terbuka: tandai warna barunya
+    return true;
+  };
+  const gantiWarna = async (id, warna) => {
+    const t = byId[id], lama = t?.warna ?? null; if (!t || sibuk || warna === lama) return;
+    sibuk = true; segarUrung();
+    const ok = await simpanWarna(id, warna, lama); sibuk = false; segarUrung();
+    if (ok) catat(`warna line ${namaT(t)}`, () => simpanWarna(id, lama, warna));
+  };
+  const kirimPatokan = async (id, method, isi) => {
+    if (sibuk) return; sibuk = true; let ok = false;
+    try { const j = await kirim(`${URL_TITIK}/warna-patokan`, method, isi); kabar(j.pesan); ok = true; } catch (err) { kabar(err.message, 'gagal'); }
+    if (ok) await muat();
+    sibuk = false;
+    if (ok && byId[id] && panel.querySelector(`.pilih-warna[data-id="${id}"]`)) pilihKabel(id);
+  };
   const pilihKabel = id => {
     if (sibuk || !bolehTinggalkan()) return;
     const t = byId[id], i = byId[t.induk_id]; if (!i) return;
     pilihan = null; calon = null; kotor = false; gambar();
+    const patokan = data.patokan_warna || [];
+    // induknya sesama box (estafet) dan box itu punya hulu: bisa jadi sebenarnya hanya numpang lewat
+    const inti = ruasKabel.filter(k => k.inti.includes(t)).sort((p, q) => q.inti.length - p.inti.length)[0]?.inti || [t];
+    const kakek = t.jenis === 'odp' && i.jenis === 'odp' && byId[i.induk_id] && INDUK_BOLEH[t.jenis].includes(byId[i.induk_id].jenis) ? byId[i.induk_id] : null;
     panel.innerHTML = `<h3>Line</h3><div class="sub">${esc(namaT(i))} → ${esc(namaT(t))}</div>` + baris('Pelanggan di hilir', `${t.pantau - t.offline}/${t.pantau} online`) +
+      (inti.length > 1 ? `<div class="judul-kecil">Kabel multi core, ${inti.length} jalur</div><div class="daftar-inti">${inti.map(x => `<button type="button" data-inti="${x.id}" aria-pressed="${x === t}"><i style="background:${x.warna || warnaBawaan(x)}"></i>${esc(namaT(x))}<span>${x.pantau - x.offline}/${x.pantau} online</span></button>`).join('')}</div>` : '') +
+      `<div class="judul-kecil">Warna ${inti.length > 1 ? `jalur ${esc(t.nama)}` : 'line'}</div><div class="pilih-warna" data-id="${id}">${PALET.map(([w, n]) => `<button type="button" data-warna="${w}" style="background:${w}" title="${n}" aria-label="${n}" aria-pressed="${t.warna === w}"></button>`).join('')}</div>` +
+      `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="display:flex;gap:6px;align-items:center;margin:0">Warna lain <input type="color" value="${t.warna || warnaBawaan(t)}" style="width:44px;height:28px;padding:2px"></label>` +
+      `<button type="button" class="tombol kecil" data-warna="" ${t.warna ? '' : 'disabled'}>Pakai warna bawaan</button></div>` +
+      `<div class="judul-kecil">Warna patokan</div>` + (patokan.length ? `<div class="daftar-patokan">${patokan.map(p => `<span class="${t.warna === p.warna ? 'dipakai' : ''}"><button type="button" data-warna="${esc(p.warna)}" title="Pakai warna ini" aria-pressed="${t.warna === p.warna}"><i style="background:${esc(p.warna)}"></i><b>${esc(p.nama)}</b></button><button type="button" class="buang" data-buang="${esc(p.warna)}" title="Hapus dari patokan" aria-label="Hapus ${esc(p.nama)} dari patokan">&times;</button></span>`).join('')}</div>` : '<div class="petunjuk" style="margin-top:0">Belum ada. Simpan warna yang sering dipakai supaya bisa dipilih lagi di line lain oleh semua user.</div>') +
+      `<form class="simpan-patokan"><input type="text" maxlength="40" required placeholder="Nama, mis. Core 1" aria-label="Nama warna patokan" value="${esc(namaWarna(t))}"><button type="submit" class="tombol kecil">${namaWarna(t) ? 'Ganti nama' : 'Simpan warna ini'}</button></form>` +
+      (['down', 'terdampak'].includes(t.status) ? '<div class="petunjuk">Line ini sedang gangguan, jadi tampil merah / oranye. Warna pilihanmu terlihat lagi setelah pulih.</div>' : '') +
+      (kakek ? `<div class="judul-kecil">Jalur kabel</div><div class="petunjuk" style="margin-top:0">Kalau kabel ${esc(t.nama)} sebenarnya dari ${esc(namaT(kakek))} dan hanya numpang lewat box ${esc(i.nama)}:</div><button type="button" class="tombol kecil" data-jalur="lewat" style="margin-top:6px">Jadikan numpang lewat</button>` : '') +
+      (byId[t.lewat_id] ? `<div class="judul-kecil">Jalur kabel</div><div class="petunjuk" style="margin-top:0">Numpang lewat box ${esc(rantaiLewat(t).map(namaT).join(' → ') || namaT(byId[t.lewat_id]))}, bukan cabangnya.</div><button type="button" class="tombol kecil" data-jalur="langsung" style="margin-top:6px">Jadikan langsung</button>` : '') +
       '<div class="petunjuk">Untuk memindah, nyalakan Pasang line lalu seret dari induk yang baru.</div><div style="margin-top:12px"><button type="button" class="tombol bahaya"><i class="bx bx-unlink"></i> Lepas line</button></div>';
-    panel.querySelector('button').addEventListener('click', async ev => { ev.currentTarget.disabled = true; await gantiInduk(t, null, `lepas line ${namaT(i)} → ${namaT(t)}`); panelAwal(); });
+    panel.querySelector('[data-jalur=lewat]')?.addEventListener('click', async () => { if (await gantiInduk(t, kakek.id, `${namaT(t)} numpang lewat ${namaT(i)}`, byId[t.lewat_id] ? t.lewat_id : i.id)) pilihKabel(id); });
+    panel.querySelector('[data-jalur=langsung]')?.addEventListener('click', async () => { if (await gantiInduk(t, t.induk_id, `${namaT(t)} langsung`)) pilihKabel(id); });
+    panel.querySelectorAll('[data-inti]').forEach(b => b.addEventListener('click', () => pilihKabel(+b.dataset.inti)));
+    panel.querySelectorAll('[data-warna]').forEach(b => b.addEventListener('click', () => gantiWarna(id, b.dataset.warna || null)));
+    panel.querySelectorAll('[data-buang]').forEach(b => b.addEventListener('click', () => { const p = patokan.find(p => p.warna === b.dataset.buang); if (confirm(`Hapus "${p.nama}" dari warna patokan? Line yang memakainya tidak berubah.`)) kirimPatokan(id, 'DELETE', { warna: p.warna }); }));
+    panel.querySelector('.simpan-patokan').addEventListener('submit', e => { e.preventDefault(); kirimPatokan(id, 'POST', { warna: panel.querySelector('input[type=color]').value, nama: e.target.querySelector('input').value }); });
+    panel.querySelector('input[type=color]').addEventListener('change', e => gantiWarna(id, e.target.value));
+    panel.querySelector('.bahaya').addEventListener('click', async ev => { ev.currentTarget.disabled = true; await gantiInduk(t, null, `lepas line ${namaT(i)} → ${namaT(t)}`); panelAwal(); });
     keFormBilaSempit();
   };
-  const ISIAN = ['nama', 'induk_id', 'ip', 'kapasitas', 'lat', 'lng', 'alamat', 'keterangan'];
-  const dataTitik = t => ({ jenis: t.jenis, nama: t.nama, induk_id: t.induk_asli, ip: t.ip, kapasitas: t.kapasitas, lat: t.lat, lng: t.lng, alamat: t.alamat, keterangan: t.keterangan, aktif: 1 });
+  const ISIAN = ['nama', 'induk_id', 'lewat_id', 'ip', 'kapasitas', 'lat', 'lng', 'alamat', 'keterangan'];
+  const dataTitik = t => ({ jenis: t.jenis, nama: t.nama, induk_id: t.induk_asli, lewat_id: t.lewat_id, ip: t.ip, kapasitas: t.kapasitas, lat: t.lat, lng: t.lng, alamat: t.alamat, keterangan: t.keterangan, aktif: 1 });
   /** @return rev baru dari server, atau false bila gagal */
   const simpanTitik = async (id, isi, rev) => {
     let j;
@@ -747,12 +1001,17 @@
   };
   /** Form dari template + pilihan induk sesuai jenis. tanpa = id yang tidak boleh jadi induk (titik itu sendiri & turunannya). */
   const formKosong = () => { const f = document.getElementById('tpl-form-titik').content.firstElementChild.cloneNode(true); return [f, n => f.querySelector(`[data-isi="${n}"]`), n => f.querySelector(`[data-aksi="${n}"]`)]; };
-  const aturJenis = (f, jenis, induk, tanpa = new Set()) => {
+  const aturJenis = (f, jenis, induk, tanpa = new Set(), lewat = null) => {
     f.querySelector('[data-khusus=induk]').hidden = jenis === 'olt'; f.querySelector('[data-khusus=olt]').hidden = jenis !== 'olt'; f.querySelector('[data-khusus=odp]').hidden = jenis !== 'odp';
     const pil = f.elements.induk_id; pil.replaceChildren(new Option('— tanpa induk —', ''));
     if (induk && !byId[induk]) pil.add(new Option('(induk nonaktif, tidak tampil di peta)', induk));
     data.titik.filter(i => bolehInduk(i, { jenis }) && !tanpa.has(i.id)).sort((a, b) => (URUT_JENIS[a.jenis] - URUT_JENIS[b.jenis]) || a.nama.localeCompare(b.nama, 'id', { numeric: true })).forEach(i => pil.add(new Option(namaT(i), i.id)));
     pil.value = induk ?? ''; if (pil.selectedIndex < 0) pil.value = '';
+    f.querySelector('[data-khusus=lewat]').hidden = !LEWAT.includes(jenis);
+    const lw = f.elements.lewat_id, isiLw = lw.value; lw.replaceChildren(new Option('— langsung —', ''));
+    if (lewat && !byId[lewat]) lw.add(new Option('(box nonaktif, tidak tampil di peta)', lewat));
+    data.titik.filter(i => LEWAT.includes(i.jenis) && !tanpa.has(i.id)).sort((a, b) => (URUT_JENIS[a.jenis] - URUT_JENIS[b.jenis]) || a.nama.localeCompare(b.nama, 'id', { numeric: true })).forEach(i => lw.add(new Option(namaT(i), i.id)));
+    lw.value = (LEWAT.includes(jenis) && (lewat ?? isiLw)) || ''; if (lw.selectedIndex < 0) lw.value = '';
   };
   const sembunyi = (e, ya) => { e.style.display = ya ? 'none' : ''; };
   const bacaForm = f => Object.fromEntries(ISIAN.map(n => { const v = f.elements[n].value.trim(); return [n, v === '' ? null : ['lat', 'lng'].includes(n) ? v.replace(',', '.') : v]; }));
@@ -775,8 +1034,8 @@
     isi('judul').textContent = namaT(t); isi('status').textContent = t.status_label;
     isi('kelola').href = `${URL_TITIK}?ubah=${id}`;
     f.querySelector('[data-khusus=jenis]').hidden = true; f.elements.jenis.value = t.jenis;
-    aturJenis(f, t.jenis, t.induk_asli, new Set([id, ...turunan(id)]));
-    ISIAN.filter(n => n !== 'induk_id').forEach(n => { f.elements[n].value = lama[n] ?? ''; });
+    aturJenis(f, t.jenis, t.induk_asli, new Set([id, ...turunan(id)]), t.lewat_id);
+    ISIAN.filter(n => !['induk_id', 'lewat_id'].includes(n)).forEach(n => { f.elements[n].value = lama[n] ?? ''; });
     const c = aksi('ciut'); c.textContent = ciut.has(id) ? 'Buka cabang' : 'Ciutkan cabang';
     sembunyi(c, !punyaAnak(id)); c.addEventListener('click', () => toggleCiut(id));
     sembunyi(aksi('rapi'), !punyaAnak(id)); aksi('rapi').addEventListener('click', () => rapikanBlok(id));
@@ -915,7 +1174,7 @@
     document.getElementById('bilah-edit').hidden = !edit;
     document.getElementById('bantuan-edit').textContent = tambah ? 'Klik titik = cabang baru di bawahnya · klik tempat kosong = titik baru di situ. Esc = selesai.'
       : pasang ? 'Seret dari induk ke cabang, mis. ODC → ODP. Titik yang tidak bisa dihubungkan diredupkan. Esc = selesai.'
-      : 'Klik titik = ubah data · geser titik atau judul kotak = pindah · klik line = lepas · − / + atau klik ganda = ciutkan / buka · Ctrl+Z = urungkan';
+      : 'Klik titik = ubah data · geser titik atau judul kotak = pindah · klik line = warna / jalur / lepas · − / + atau klik ganda = ciutkan / buka · Ctrl+Z = urungkan';
     svg.classList.toggle('edit', edit); svg.classList.toggle('pasang', pasang); svg.classList.toggle('tambah', tambah);
     terapkanMode(); if (data) gambar();
   };

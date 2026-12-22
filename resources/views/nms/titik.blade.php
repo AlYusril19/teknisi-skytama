@@ -37,6 +37,10 @@
         @foreach ($pohon as [$t, $d]) @continue($t0 && $t->id === $t0->id)
           <option value="{{ $t->id }}" @selected((int) old('induk_id', $t0->induk_id ?? 0) === $t->id)>{{ str_repeat('· ', $d) }}{{ $t->namaLengkap() }}</option>
         @endforeach</select></div>
+      <div class="khusus-lewat"><label>Lewat box terakhir (numpang lewat, bukan induk)</label><select name="lewat_id"><option value="">— langsung —</option>
+        @foreach ($pohon as [$t, $d]) @continue(! in_array($t->jenis, \App\Nms\Models\Titik::LEWAT, true) || ($t0 && $t->id === $t0->id))
+          <option value="{{ $t->id }}" @selected((int) old('lewat_id', $t0->lewat_id ?? 0) === $t->id)>{{ $t->namaLengkap() }}</option>
+        @endforeach</select></div>
       <div class="khusus-olt"><label>IP manajemen OLT (di-ping)</label><input name="ip" value="{{ old('ip', $t0->ip ?? '') }}" placeholder="opsional"></div>
       <div class="khusus-odp"><label>Kapasitas port</label><input name="kapasitas" type="number" min="1" max="256" value="{{ old('kapasitas', $t0->kapasitas ?? '') }}" placeholder="mis. 8 / 16"></div>
       <div><label>Latitude</label><input name="lat" value="{{ old('lat', $t0->lat ?? '') }}" placeholder="-7.12345"></div>
@@ -65,7 +69,7 @@
       <tr @if (! $t->aktif) style="opacity:.5" @endif>
         <td class="nama">@if ($d)<span class="cabang">{{ str_repeat('│ ', $d - 1) }}└─ </span>@endif<b class="jenis-{{ $t->jenis }}">{{ $t->labelJenis() }}</b> {{ $t->nama }}@if ($t->ip)<span class="redup mono"> · {{ $t->ip }}</span>@endif</td>
         <td><span class="lencana" style="--w: {{ $warna[$t->status] ?? 'var(--unk)' }}">{{ $t->labelStatus() }}</span>@if ($t->jenis === 'olt' && $t->ip && $t->ping_at)<div class="redup mono" style="font-size:11px">{{ $t->ping_ok ? 'ping ' . round($t->ping_ms, 1) . ' ms' : 'ping gagal' }}</div>@endif</td>
-        <td class="mono">@if ($t->jenis === 'odp'){{ $t->pelanggan_count }}{{ $t->kapasitas ? ' / ' . $t->kapasitas : '' }}@if ($t->kapasitas && $t->pelanggan_count > $t->kapasitas) <span style="color:var(--warn)" title="Melebihi kapasitas">⚠</span>@endif @endif
+        <td class="mono">@if ($t->jenis === 'odp'){{ $t->pelanggan_count }}{{ $t->kapasitas ? ' / ' . $t->kapasitas : '' }}@if ($t->kapasitas && $t->pelanggan_count > $t->kapasitas) <span style="color:var(--warn)" title="Melebihi kapasitas">⚠ lebih</span>@elseif ($t->kapasitas && $t->pelanggan_count === $t->kapasitas) <span style="color:var(--warn)">penuh</span>@endif @endif
           @if ($t->jml_pantau)<div class="redup" style="font-size:11px">{{ $t->jml_pantau - $t->jml_offline }}/{{ $t->jml_pantau }} online</div>@endif</td>
         <td>@if ($t->linkMaps())<a href="{{ $t->linkMaps() }}" target="_blank" rel="noopener"><i class="bx bx-map"></i> Maps</a>@endif <span class="redup" style="font-size:12px">{{ $t->alamat }}</span></td>
         <td class="redup ket-ringkas">{!! $t->keteranganHtml() !!}</td>
@@ -134,6 +138,7 @@
   const jenis = document.getElementById('jenis-titik');
   const atur = () => {
     document.querySelectorAll('.khusus-olt').forEach(e => e.style.display = jenis.value === 'olt' ? '' : 'none');
+    document.querySelectorAll('.khusus-lewat').forEach(e => e.style.display = ['odc', 'odp'].includes(jenis.value) ? '' : 'none');
     document.querySelectorAll('.khusus-odp').forEach(e => e.style.display = jenis.value === 'odp' ? '' : 'none');
   };
   jenis.addEventListener('change', atur); atur();

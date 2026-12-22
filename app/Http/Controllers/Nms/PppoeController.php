@@ -121,6 +121,17 @@ class PppoeController extends Controller
         return response()->json($grafik->seriPppoe($pppoe->id, $rentang));
     }
 
+    /** Ringkas untuk detail pelanggan di peta: trafik & ping 1 jam terakhir + pemakaian hari ini (dari data tersimpan, tanpa SNMP). */
+    public function ringkas(Pppoe $pppoe, Grafik $grafik)
+    {
+        abort_unless(Pengumpul::aktif() && ProbePppoe::aktif(), 404);
+
+        return response()->json([
+            'titik' => $grafik->seriPppoe($pppoe->id, '1j')['titik'],
+            'hari' => $this->kuota([$pppoe->id])[$pppoe->id]['hari'] ?? 0,
+        ]);
+    }
+
     /**
      * Grafik live: satu GET SNMP (3 OID) ke router untuk interface sesi ini. Dibatasi 1 permintaan per 2 detik per user
      * per pelanggan, dan halaman berhenti sendiri setelah nms.pppoe.live_detik.

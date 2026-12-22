@@ -64,7 +64,8 @@ class PetaPelangganController extends Controller
         };
 
         $sesi = [];
-        foreach (Pppoe::with('perangkat:id,nama')->get(['id', 'username', 'perangkat_id', 'online', 'pelanggan_nama', 'pelanggan_kode', 'ip', 'terlihat_at']) as $p) {
+        foreach (Pppoe::with('perangkat:id,nama')->get(['id', 'username', 'perangkat_id', 'online', 'pelanggan_nama', 'pelanggan_kode', 'ip', 'terlihat_at',
+            'paket', 'unduh_bps', 'unggah_bps', 'ping_ms', 'ping_loss', 'kualitas']) as $p) {
             $u = mb_strtolower($p->username);
             if (! isset($sesi[$u]) || $p->online) {
                 $sesi[$u] = $p;
@@ -79,6 +80,11 @@ class PetaPelangganController extends Controller
                 'sejak' => $tp->status_sejak?->toIso8601String(), 'nama' => $s?->pelanggan_nama ?? $kenal[$tp->username]['nama'] ?? null, 'kode' => $s?->pelanggan_kode ?? $kenal[$tp->username]['kode'] ?? null,
                 'router' => $s?->perangkat?->nama, 'ip' => $s?->ip, 'terlihat' => $s?->terlihat_at?->toIso8601String(),
                 'isolir' => in_array($tp->billing_state, TitikPelanggan::STATE_ABAIKAN, true), 'pppoe_id' => $s?->id,
+                'paket' => $s?->paket ?? $kenal[$tp->username]['paket'] ?? null,
+                // angka putaran terakhir; saat offline nilai ping lama tidak ikut ditampilkan
+                'unduh' => $s?->online ? $s->unduh_bps : null, 'unggah' => $s?->online ? $s->unggah_bps : null,
+                'ping' => $s?->online && $s->kualitas ? $s->ping_ms : null, 'loss' => $s?->online && $s->kualitas ? $s->ping_loss : null,
+                'kualitas' => $s?->online ? $s->kualitas : null,
             ];
         })->values();
 
@@ -86,6 +92,8 @@ class PetaPelangganController extends Controller
             'id' => $t->id, 'rev' => $t->rev(), 'jenis' => $t->jenis, 'label_jenis' => $t->labelJenis(), 'nama' => $t->nama,
             'induk_id' => $t->induk_id && $titik->has($t->induk_id) ? $t->induk_id : null,
             'induk_asli' => $t->induk_id, // termasuk induk nonaktif (tidak tampil di peta), dipakai form edit supaya tidak hilang
+            'lewat_id' => $t->lewat_id, // box yang hanya dilewati kabelnya
+            'warna' => $t->warna, // warna line dari induknya (null = bawaan)
             'status' => $t->status, 'status_label' => $t->labelStatus(), 'sejak' => $t->status_sejak?->toIso8601String(),
             'pantau' => $t->jml_pantau, 'offline' => $t->jml_offline, 'tak_tahu' => $t->jml_tak_tahu,
             'kapasitas' => $t->kapasitas, 'ip' => $t->ip, 'ping_ok' => $t->ping_ok, 'ping_ms' => $t->ping_ms,
@@ -101,6 +109,7 @@ class PetaPelangganController extends Controller
             'versi' => $versi,
             'waktu' => (Pengumpul::terakhir()['waktu'] ?? null),
             'titik' => $data,
+            'patokan_warna' => Titik::patokanWarna(),
             'pelanggan' => $pelanggan,
             'ringkas' => [
                 'pelanggan' => $dipantau->count(),

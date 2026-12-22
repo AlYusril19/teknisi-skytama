@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Titik jaringan akses pelanggan: OLT, PON, ODC, ODP (docs/RANCANGAN-NMS-PETA-PELANGGAN.md).
  * induk_id = titik hulu (kabel dari induk). ODP boleh berinduk ODP (estafet).
+ * lewat_id = box yang hanya dilewati kabelnya: tidak ikut menentukan gangguan, hanya rute di peta.
  */
 class Titik extends Model
 {
@@ -19,6 +20,14 @@ class Titik extends Model
 
     /** Jenis induk yang diizinkan per jenis titik. */
     public const INDUK_BOLEH = ['olt' => [], 'pon' => ['olt'], 'odc' => ['olt', 'pon', 'odc'], 'odp' => ['olt', 'pon', 'odc', 'odp']];
+
+    /** Titik yang kabelnya boleh lewat box lain, dan jenis box yang bisa dilewati. */
+    public const LEWAT = ['odc', 'odp'];
+
+    /** Kunci tabel pengaturan: warna kabel patokan bersama [{warna, nama}], dan batas jumlahnya. */
+    public const PATOKAN_WARNA = 'nms_warna_kabel';
+
+    public const PATOKAN_MAKS = 40;
 
     public const STATUS_LABEL = [
         'up' => 'Normal', 'sebagian' => 'Sebagian offline', 'down' => 'Down (cek di sini)', 'terdampak' => 'Terdampak',
@@ -114,7 +123,7 @@ class Titik extends Model
     public function rev(): string
     {
         $isi = array_map(fn ($v) => $v === null ? null : (string) $v,
-            $this->only(['jenis', 'nama', 'induk_id', 'ip', 'kapasitas', 'lat', 'lng', 'alamat', 'keterangan']));
+            $this->only(['jenis', 'nama', 'induk_id', 'lewat_id', 'ip', 'kapasitas', 'lat', 'lng', 'alamat', 'keterangan']));
 
         return substr(md5(json_encode($isi)), 0, 12);
     }
@@ -124,6 +133,31 @@ class Titik extends Model
         return $this->lat !== null && $this->lng !== null
             ? 'https://www.google.com/maps?q=' . $this->lat . ',' . $this->lng
             : null;
+    }
+
+    /** @return list<array{warna: string, nama: string}> */
+    public static function patokanWarna(): array
+    {
+        return json_decode((string) \App\Models\Pengaturan::where('kunci', self::PATOKAN_WARNA)->value('nilai'), true) ?: [];
+    }
+
+    /**
+     * Semua box yang dilewati kabel ke titik ini, urut dari induk (ODC → ODP-1 → ODP-2 → titik ini).
+     * lewat_id = box terakhir; box sebelumnya mengikuti asal kabel box itu sampai bertemu induk titik ini.
+     *
+     * @param  \Illuminate\Support\Collection<int, Titik>  $titik  semua titik, kunci = id
+     * @return list<Titik>
+     */
+    public function rantaiLewat($titik): array
+    {
+        $hasil = [];
+        $ada = [$this->id => true, (int) $this->induk_id => true];
+        for ($l = $titik->get($this->lewat_id); $l && in_array($l->jenis, self::LEWAT, true) && ! isset($ada[$l->id]); $l = $titik->get($l->lewat_id ?: $l->induk_id)) {
+            $ada[$l->id] = true;
+            array_unshift($hasil, $l);
+        }
+
+        return $hasil;
     }
 
     /** id titik ini + semua turunannya (untuk mencegah induk melingkar). @return int[] */
