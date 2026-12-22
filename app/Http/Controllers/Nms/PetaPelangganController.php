@@ -66,7 +66,7 @@ class PetaPelangganController extends Controller
             'status' => $t->status, 'status_label' => $t->labelStatus(), 'sejak' => $t->status_sejak?->toIso8601String(),
             'pantau' => $t->jml_pantau, 'offline' => $t->jml_offline, 'tak_tahu' => $t->jml_tak_tahu,
             'kapasitas' => $t->kapasitas, 'ip' => $t->ip, 'ping_ok' => $t->ping_ok, 'ping_ms' => $t->ping_ms,
-            'lat' => $t->lat, 'lng' => $t->lng, 'maps' => $t->linkMaps(), 'alamat' => $t->alamat, 'keterangan' => $t->keterangan,
+            'lat' => $t->lat, 'lng' => $t->lng, 'maps' => $t->linkMaps(), 'alamat' => $t->alamat, 'keterangan' => $t->keterangan, 'keterangan_html' => $t->keteranganHtml(),
             'x' => $t->x, 'y' => $t->y,
             'akar_id' => $t->status === 'terdampak' ? $akarDari($t) : null,
             'gangguan' => ($k = $kejadian->get($t->id)) ? ['keterangan' => $k->keterangan, 'mulai' => $k->mulai->toIso8601String()] : null,

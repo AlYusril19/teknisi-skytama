@@ -114,7 +114,7 @@ class TitikController extends Controller
             'lat' => ['nullable', 'numeric', 'between:-90,90', 'required_with:lng'],
             'lng' => ['nullable', 'numeric', 'between:-180,180', 'required_with:lat'],
             'alamat' => ['nullable', 'string', 'max:160'],
-            'keterangan' => ['nullable', 'string', 'max:255'],
+            'keterangan' => ['nullable', 'string', 'max:' . Titik::KETERANGAN_MAKS],
             'aktif' => ['nullable', 'boolean'],
         ];
     }

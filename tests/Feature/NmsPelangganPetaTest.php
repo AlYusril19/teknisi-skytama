@@ -161,6 +161,30 @@ class NmsPelangganPetaTest extends TestCase
         $this->assertSame(['nms.kelola', 'nms.pelanggan.lihat', 'nms.pelanggan.kelola'], $jar->fresh()->izin);
     }
 
+    public function test_keterangan_titik_berformat_dan_aman(): void
+    {
+        $ket = "Cek jalur:\n1. Tiang **PLN** depan masjid\n2. Box *dikunci*, kunci di ++pos ronda++\n\n- Pemilik: Pak RT\nbaris kedua\n<script>alert(1)</script>\n\n[x](javascript:alert(1)) ![g](http://contoh.test/a.png) [peta](https://maps.google.com/?q=1)\n\n"
+            . str_repeat('panjang ', 100);
+        $this->masuk(1, 'superadmin')->post(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-K', 'keterangan' => $ket])->assertSessionHas('success');
+        $t = Titik::firstWhere('nama', 'ODP-K');
+        $this->assertSame(trim($ket), trim($t->keterangan)); // > 255 karakter tersimpan utuh (kolom TEXT)
+
+        $html = $this->masuk(1, 'superadmin')->getJson(route('nms.peta-pelanggan.data'))->assertOk()->json('titik.0.keterangan_html');
+        foreach (['<ol>', '<li>Tiang <strong>PLN</strong> depan masjid</li>', '<em>dikunci</em>', '<u>pos ronda</u>', '<ul>', "Pemilik: Pak RT<br>"] as $harus) {
+            $this->assertStringContainsString($harus, $html);
+        }
+        $this->assertStringNotContainsString('<script', $html);
+        $this->assertStringContainsString('&lt;script&gt;', $html);
+        $this->assertStringNotContainsString('href="javascript', $html);
+        $this->assertStringContainsString('<a target="_blank" rel="noopener nofollow" href="https://maps.google.com/?q=1">peta</a>', $html);
+        $this->assertStringNotContainsString('<img', $html);
+        $this->masuk(1, 'superadmin')->get(route('nms.titik'))->assertOk()->assertSee('<strong>PLN</strong>', false)->assertSee('id="isi-keterangan"', false);
+
+        $this->assertSame('', Titik::formatKeterangan(null));
+        $this->masuk(1, 'superadmin')->post(route('nms.titik.simpan'), ['jenis' => 'odp', 'nama' => 'ODP-L', 'keterangan' => str_repeat('a', Titik::KETERANGAN_MAKS + 1)])
+            ->assertSessionHasErrors('keterangan');
+    }
+
     public function test_kelola_titik_validasi_pasang_lepas_dan_hapus(): void
     {
         $admin = $this->masuk(1, 'superadmin');

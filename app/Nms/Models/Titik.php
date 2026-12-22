@@ -81,6 +81,35 @@ class Titik extends Model
         return $this->labelJenis() . ' ' . $this->nama;
     }
 
+    /** Batas panjang keterangan (kolom TEXT). */
+    public const KETERANGAN_MAKS = 5000;
+
+    /**
+     * Keterangan berformat Markdown sederhana → HTML aman: **tebal**, *miring*, ++garis bawah++, daftar "1." / "-",
+     * Enter = baris baru. HTML mentah di-escape, link tidak aman ditolak, tag di luar daftar putih dibuang.
+     */
+    public static function formatKeterangan(?string $teks): string
+    {
+        $teks = trim((string) $teks);
+        if ($teks === '') {
+            return '';
+        }
+        $html = (string) \Illuminate\Support\Str::markdown($teks, [
+            'html_input' => 'escape',
+            'allow_unsafe_links' => false,
+            'renderer' => ['soft_break' => "<br>\n"],
+        ]);
+        $html = preg_replace('/\+\+(?=\S)(.+?)(?<=\S)\+\+/s', '<u>$1</u>', $html);
+        $html = strip_tags($html, '<p><br><strong><em><u><ol><ul><li><a><code><blockquote><del>');
+
+        return preg_replace('/<a /', '<a target="_blank" rel="noopener nofollow" ', $html);
+    }
+
+    public function keteranganHtml(): string
+    {
+        return self::formatKeterangan($this->keterangan);
+    }
+
     public function linkMaps(): ?string
     {
         return $this->lat !== null && $this->lng !== null

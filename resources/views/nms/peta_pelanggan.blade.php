@@ -36,6 +36,9 @@
   .info-kotak .daftar-kecil div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
   .info-kotak .bulat { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
   .info-kotak .petunjuk { font-size: 11.5px; color: var(--redup); margin-top: 12px; line-height: 1.5; }
+  .info-kotak .petunjuk.ket { color: #cbd5e1; font-size: 12.5px; margin-top: 4px; background: #0b1220; border: 1px solid var(--garis); border-radius: 6px; padding: 8px 10px; }
+  .info-kotak .petunjuk.ket p, .info-kotak .petunjuk.ket ol, .info-kotak .petunjuk.ket ul { margin: 0 0 6px; } .info-kotak .petunjuk.ket > :last-child { margin-bottom: 0; }
+  .info-kotak .petunjuk.ket ol, .info-kotak .petunjuk.ket ul { padding-left: 20px; }
   .info-kotak .gangguan { border: 1px solid #7f1d1d; background: #2a0b0b; color: #fecaca; border-radius: 6px; padding: 8px 10px; font-size: 12px; margin: 8px 0; }
   .peta-wadah.sederhana { grid-template-columns: 1fr; }
   .peta-wadah.sederhana #panel { display: none; }
@@ -253,7 +256,7 @@
     if (punyaAnak(t.id)) h += baris('Cabang', (anak[t.id] || []).length + ' titik');
     if (t.lat != null) h += baris('Koordinat', `${(+t.lat).toFixed(6)}, ${(+t.lng).toFixed(6)}`);
     if (t.alamat) h += baris('Alamat', esc(t.alamat));
-    if (t.keterangan) h += `<div class="petunjuk">${esc(t.keterangan)}</div>`;
+    if (t.keterangan_html) h += `<div class="judul-kecil">Keterangan</div><div class="petunjuk ket">${t.keterangan_html}</div>`; // sudah di-escape & disaring server
     const off = [t.id, ...turunan(t.id)].flatMap(i => (pelPer[i] || []).filter(c => c.status === 'offline'));
     if (off.length) {
       h += `<div class="judul-kecil">Pelanggan offline (${off.length})</div><div class="daftar-kecil">` +

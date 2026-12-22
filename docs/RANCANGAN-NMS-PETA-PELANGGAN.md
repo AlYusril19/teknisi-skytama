@@ -60,6 +60,7 @@
 |---|---|---|
 | Peta pelanggan + data JSON | `GET /nms/peta-pelanggan`, `/nms/peta-pelanggan/data` | `nms.pelanggan.lihat` atau `nms.pelanggan.kelola` |
 | Kelola titik (tambah/ubah/hapus, pasang/lepas pelanggan centang, simpan posisi) | `/nms/titik*` | `nms.pelanggan.kelola` (audit `nms.titik.*`) |
+| Keterangan titik berformat (Markdown sederhana: `**tebal**`, `*miring*`, `++garis bawah++`, daftar `1.` / `-`, Enter = baris baru; toolbar + Ctrl+B/I/U) | form Kelola, tampil di tabel & panel peta | kolom TEXT (migrasi `2027_01_12_100011`), maks 5000; HTML aman lewat `Titik::formatKeterangan` (HTML mentah di-escape, link tak aman ditolak, tag di luar daftar putih dibuang) |
 
 ## 6. Upgrade mendatang
 
