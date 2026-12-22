@@ -114,9 +114,9 @@ class PembayaranMitraController extends Controller
             . ($metode === 'tunai' ? "\nMetode: Tunai" : '')
             . ($rekening ? "\nTransfer ke: " . e($rekening->label()) : '')
             . ($pembayaran['nama_pengirim'] ? "\nPengirim: " . e($pembayaran['nama_pengirim']) : '');
-        sendMessageAdmin($message);
+        PembayaranTagihan::kabari(fn () => sendMessageAdmin($message));
         $photoUrl = storage_path("app/public/{$path}");
-        sendPhotoAdmin($photoUrl, "bukti bayar");
+        PembayaranTagihan::kabari(fn () => sendPhotoAdmin($photoUrl, "bukti bayar"));
         return redirect()->back()->with('success', 'pembayaran berhasil, menunggu konfirmasi dari admin');
     }
 
@@ -186,7 +186,7 @@ class PembayaranMitraController extends Controller
         // dulu dihapus permanen beserta bukti bayarnya; kini dibatalkan dan tetap tersimpan
         PembayaranTagihan::batalkan($pembayaran, 'Dibatalkan mitra', 'pembayaran.batal_mitra');
         $message = "Mitra " . $userName . " Membatalkan pembayaran";
-        sendMessageAdmin($message);
+        PembayaranTagihan::kabari(fn () => sendMessageAdmin($message));
         return redirect()->back()->with('success', 'pembayaran berhasil dibatalkan');
     }
 }

@@ -111,7 +111,7 @@ class PembayaranController extends Controller
             . ' inv ' . $penagihan->nomorInvoice() . ' (' . $custName . ')');
         
         $message = "Admin <b>" . $userName . "</b> Telah melakukan pembayaran manual pelanggan <b>".$custName."</b>\nDengan nominal: " . formatRupiah($request->jumlah_dibayar);
-        $this->kabari(fn () => sendMessageAdmin($message));
+        PembayaranTagihan::kabari(fn () => sendMessageAdmin($message));
         return redirect()->back()->with('success', 'tagihan sukses dibayar');
     }
 
@@ -163,7 +163,7 @@ class PembayaranController extends Controller
             $data = $request->validate(Pembayaran::aturanPengirim(), Pembayaran::pesanPengirim());
             PembayaranTagihan::konfirmasi($pembayaran, $data);
 
-            $this->kabari(function () use ($pembayaran) {
+            PembayaranTagihan::kabari(function () use ($pembayaran) {
                 $mitraId = getMitraId($pembayaran->customer_id)->first();
                 $chatIdMitra = $mitraId ? (UserApi::getUserById($mitraId)['id_telegram'] ?? null) : null;
                 if ($chatIdMitra) {
@@ -217,15 +217,5 @@ class PembayaranController extends Controller
         }
 
         return $nama ?: 'Pelanggan #' . $penagihan->customer_id;
-    }
-
-    /** Notifikasi setelah data tersimpan: gagal kirim tidak boleh menjadi error, agar admin tidak mencatat dua kali. */
-    private function kabari(callable $kirim): void
-    {
-        try {
-            $kirim();
-        } catch (\Throwable $e) {
-            Log::warning('Notifikasi pembayaran gagal: ' . $e->getMessage());
-        }
     }
 }

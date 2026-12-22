@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Pembayaran;
 use App\Models\Penagihan;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Aturan uang masuk (integrasi finance tahap 2):
@@ -71,6 +72,16 @@ class PembayaranTagihan
             'dikonfirmasi_oleh' => session('user_id'),
             'dikonfirmasi_at' => now(),
         ];
+    }
+
+    /** Notifikasi setelah data tersimpan: gagal kirim tidak boleh menjadi error, agar pembayaran tidak dicatat / dikirim dua kali. */
+    public static function kabari(callable $kirim): void
+    {
+        try {
+            $kirim();
+        } catch (\Throwable $e) {
+            Log::warning('Notifikasi pembayaran gagal: ' . $e->getMessage());
+        }
     }
 
     private static function inv(Pembayaran $pembayaran): string

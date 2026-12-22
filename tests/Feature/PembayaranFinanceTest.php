@@ -283,4 +283,26 @@ class PembayaranFinanceTest extends TestCase
             ->assertRedirect()->assertSessionHas('success');
         $this->assertSame('transfer', Pembayaran::firstOrFail()->status);
     }
+
+    /** Data sudah tersimpan: notifikasi ke admin yang gagal tidak boleh tampil sebagai error ke mitra (memancing kirim ulang). */
+    public function test_mitra_kirim_dan_batal_tetap_berhasil_bila_daftar_admin_gudang_gagal(): void
+    {
+        $kasus = [
+            'jatah habis' => fn () => Http::response('<html>429</html>', 429),
+            'token ditolak' => fn () => Http::response(['message' => 'Unauthenticated.'], 401),
+            'tidak terhubung' => fn () => throw new \Illuminate\Http\Client\ConnectionException('mati'),
+        ];
+        foreach ($kasus as $nama => $respons) {
+            $this->palsukanApi(['/api/get-user-admin' => $respons]);
+            $id = $this->tagihan();
+            $this->kirimMitra($id)->assertRedirect()->assertSessionHas('success');
+            $bayar = Pembayaran::where('penagihan_id', $id)->get();
+            $this->assertCount(1, $bayar, $nama);
+            $this->assertSame('pending', $bayar[0]->status, $nama);
+
+            $this->mitra()->from(route('pembayaran-mitra.show', $id))->delete(route('pembayaran-mitra.destroy', $bayar[0]->id))
+                ->assertRedirect()->assertSessionHas('success');
+            $this->assertSame('cancel', $bayar[0]->fresh()->status, $nama);
+        }
+    }
 }
