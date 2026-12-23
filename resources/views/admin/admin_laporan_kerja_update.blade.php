@@ -10,6 +10,29 @@
   <div class="col-md-12">
     @include('admin.navbar_laporan_admin')
 
+    <ul class="nav nav-tabs mt-3" data-kelompok-antrean>
+      @foreach (['mitra' => ['Laporan mitra', 'bx-buildings'], 'biasa' => ['Laporan biasa', 'bx-notepad']] as $kode => [$namaTab, $ikonTab])
+        <li class="nav-item">
+          <a class="nav-link d-flex align-items-center gap-1 {{ $kelompok === $kode ? 'active' : '' }}" href="{{ route('laporan-admin.create', ['kelompok' => $kode]) }}" @if ($kelompok === $kode) aria-current="page" @endif>
+            <i class="bx {{ $ikonTab }}"></i> {{ $namaTab }}
+            <span class="badge rounded-pill {{ $jumlahKelompok[$kode] > 0 ? 'bg-warning' : 'bg-label-secondary' }}">{{ $jumlahKelompok[$kode] }}</span>
+          </a>
+        </li>
+      @endforeach
+    </ul>
+
+    @if ($laporans->isEmpty())
+      @php $lain = $kelompok === 'mitra' ? 'biasa' : 'mitra'; @endphp
+      <div class="card mt-3">
+        <div class="card-body text-center text-muted">
+          Tidak ada laporan {{ $kelompok }} yang menunggu persetujuan.
+          @if ($jumlahKelompok[$lain] > 0)
+            <div class="mt-2"><a href="{{ route('laporan-admin.create', ['kelompok' => $lain]) }}">Lihat {{ $jumlahKelompok[$lain] }} laporan {{ $lain }}</a></div>
+          @endif
+        </div>
+      </div>
+    @endif
+
     <div class="row g-6 mt-3">
       @foreach($laporans as $laporan)
         <div class="col-xl-4 col-lg-6 col-md-6 mb-3">

@@ -36,7 +36,10 @@ class TagihanHanyaMitraTest extends TestCase
         $mitra = $this->laporan(['jenis_kegiatan' => 'mitra', 'customer_id' => 7]);
         $biasa = $this->laporan();
 
-        $html = $this->masuk(1, 'superadmin', 'Super')->get('/laporan-admin/create')->assertOk()->getContent();
+        // antrean dipisah per kelompok: periksa kedua tab
+        $this->masuk(1, 'superadmin', 'Super');
+        $html = $this->get('/laporan-admin/create?kelompok=mitra')->assertOk()->getContent()
+            . $this->get('/laporan-admin/create?kelompok=biasa')->assertOk()->getContent();
 
         $this->assertStringNotContainsString('data-live-tagihan', $html, 'ringkasan tagihan tidak lagi di card');
         $this->assertStringNotContainsString('name="mobil"', $html);

@@ -121,16 +121,35 @@ class LaporanKerjaAdminController extends Controller
     /**
      * Show the form for creating a new resource.
      */
-    public function create()
+    public function create(Request $request)
     {
+        // antrean dipisah: laporan mitra (ada tagihannya) dan laporan biasa
+        $jumlahKelompok = [
+            'mitra' => LaporanKerja::where('status', 'pending')->kelompokMitra()->count(),
+            'biasa' => LaporanKerja::where('status', 'pending')->kelompokMitra(false)->count(),
+        ];
+        $kelompok = $request->input('kelompok');
+        if (! is_string($kelompok) || ! isset($jumlahKelompok[$kelompok])) {
+            $kelompok = $jumlahKelompok['mitra'] > 0 || $jumlahKelompok['biasa'] === 0 ? 'mitra' : 'biasa';
+        }
+
         // pagination size
         $perPage = 6;
 
         // ambil laporan (SUDAH pagination)
         $laporans = LaporanKerja::with(array_merge(['teknisi', 'galeri', 'kendaraan'], LaporanKerja::adaKolomMitraLuar() ? ['mitraLuar'] : []))
             ->where('status', 'pending')
+            ->kelompokMitra($kelompok === 'mitra')
             ->orderBy('tanggal_kegiatan', 'asc')
-            ->paginate($perPage);
+            ->paginate($perPage)
+            ->appends('kelompok', $kelompok);
+
+        // laporan terakhir di halaman ini baru saja diproses: mundur ke halaman yang masih ada isinya
+        if ($laporans->isEmpty() && $laporans->currentPage() > 1) {
+            $request->session()->reflash();
+
+            return redirect($laporans->url($laporans->lastPage()));
+        }
 
         // jumlah komentar belum dibaca per laporan (per user)
         $unreadChat = NotifikasiService::unreadPerLaporan()->pluck('jumlah', 'laporan_id');
@@ -245,6 +264,8 @@ class LaporanKerjaAdminController extends Controller
             'laporans' => $laporans,
             'shifts' => $shifts,
             'kendaraanPilihan' => $kendaraanPilihan,
+            'kelompok' => $kelompok,
+            'jumlahKelompok' => $jumlahKelompok,
         ]);
     }
 

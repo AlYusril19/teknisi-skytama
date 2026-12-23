@@ -220,6 +220,26 @@ class LaporanKerja extends Model
         return (bool) $this->customer_id || $this->isMitraLuar();
     }
 
+    /** Kelompok antrean approval: laporan mitra (jenis mitra atau punya tagihan mitra) dan laporan biasa (selain itu). */
+    public function scopeKelompokMitra($query, bool $mitra = true)
+    {
+        $kolom = array_merge(['customer_id'], self::adaKolomMitraLuar() ? ['mitra_luar_id'] : []);
+        if ($mitra) {
+            return $query->where(function ($q) use ($kolom) {
+                $q->where('jenis_kegiatan', 'mitra');
+                foreach ($kolom as $k) {
+                    $q->orWhere($k, '>', 0);
+                }
+            });
+        }
+        $query->where(fn ($q) => $q->whereNull('jenis_kegiatan')->orWhere('jenis_kegiatan', '!=', 'mitra'));
+        foreach ($kolom as $k) {
+            $query->where(fn ($q) => $q->whereNull($k)->orWhere($k, 0));
+        }
+
+        return $query;
+    }
+
     /** Laporan lain milik pelanggan yang sama (customer Billing atau mitra tidak terdaftar), dipakai cek transport harian. */
     public function scopeSamaPelanggan($query, self $laporan)
     {

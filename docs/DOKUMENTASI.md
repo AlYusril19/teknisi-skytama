@@ -374,6 +374,7 @@ flowchart TD
     H -- ok --> I[status selesai + audit]
 ```
 
+- **Antrean dipisah dua tab** (`?kelompok=mitra|biasa`, `LaporanKerja::kelompokMitra`): laporan mitra = jenis `mitra` atau punya `customer_id` / `mitra_luar_id`; sisanya laporan biasa. Tanpa parameter = tab mitra bila ada isinya, selain itu tab biasa.
 - Di antrean, kendaraan per orang & nota reimburse laporan ditampilkan agar rumusnya bisa dicek sebelum Accept.
 - **Label tombol (C5, Beta 1.9.7):** di antrean tombol bernama **Setujui** (= Accept, `status=selesai`) dan **Minta revisi** (= Reject, `status=reject`). Nilai yang dikirim sama seperti dulu.
 - **Minta revisi wajib catatan** (K-5): tombol membuka kolom `catatan_revisi` lalu "Kirim permintaan revisi". Kosong → ditolak validasi (status tidak berubah). Catatan disimpan sebagai **komentar laporan** (`chat_laporan`, isi "Minta revisi: …", sudah ditandai dibaca untuk admin), ikut di pesan Telegram ke teknisi, dan di audit `laporan.reject` (`sesudah.catatan`), karena komentar laporan dihapus saat laporan akhirnya di-Accept. KPI "revisi" tetap membaca `sesudah.user_id`.

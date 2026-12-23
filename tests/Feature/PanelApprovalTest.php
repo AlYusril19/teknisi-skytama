@@ -104,4 +104,36 @@ class PanelApprovalTest extends TestCase
             ->assertDontSee('Detail lengkap')->assertDontSee('href="' . route('laporan-admin.show', $l->id) . '"', false)
             ->assertSee('d-flex flex-wrap gap-1', false);
     }
+
+    public function test_antrean_memisahkan_laporan_mitra_dan_biasa(): void
+    {
+        $buat = fn (string $ket, array $isi = []) => tap($this->laporan(), fn ($l) => $l->update($isi + ['keterangan_kegiatan' => $ket]));
+        $buat('biasa-satu');
+        $this->masuk(1, 'admin')->get('/laporan-admin/create')->assertOk()->assertSee('biasa-satu'); // belum ada mitra: langsung tab biasa
+
+        $buat('mitra-jenis', ['jenis_kegiatan' => 'mitra']);
+        $buat('mitra-customer', ['customer_id' => 77]);
+        $luar = DB::table('mitra_luar')->insertGetId(['nama' => 'Toko Luar', 'created_at' => now(), 'updated_at' => now()]);
+        $buat('mitra-tak-terdaftar', ['jenis_kegiatan' => 'mitra', 'mitra_luar_id' => $luar]);
+
+        foreach (['/laporan-admin/create', '/laporan-admin/create?kelompok=mitra', '/laporan-admin/create?kelompok[]=x'] as $url) {
+            $this->get($url)->assertOk()->assertSee('mitra-jenis')->assertSee('mitra-customer')->assertSee('mitra-tak-terdaftar')->assertDontSee('biasa-satu')
+                ->assertViewHas('jumlahKelompok', ['mitra' => 3, 'biasa' => 1]);
+        }
+        $this->get('/laporan-admin/create?kelompok=biasa')->assertOk()->assertSee('biasa-satu')->assertDontSee('mitra-jenis')->assertDontSee('mitra-customer');
+
+        LaporanKerja::where('keterangan_kegiatan', 'biasa-satu')->update(['status' => 'reject']);
+        $this->get('/laporan-admin/create?kelompok=biasa')->assertOk()->assertSee('Tidak ada laporan biasa')->assertSee('Lihat 3 laporan mitra');
+    }
+
+    public function test_halaman_antrean_membawa_kelompok_dan_mundur_bila_kosong(): void
+    {
+        for ($i = 0; $i < 7; $i++) {
+            $this->laporan();
+        }
+        $this->masuk(1, 'admin')->get('/laporan-admin/create?kelompok=biasa')->assertOk()->assertSee('kelompok=biasa&amp;page=2', false);
+        LaporanKerja::latest('id')->first()->update(['status' => 'selesai']);
+        $this->withSession(['success' => 'berhasil', '_flash' => ['old' => [], 'new' => ['success']]])->get('/laporan-admin/create?kelompok=biasa&page=2')
+            ->assertRedirect('/laporan-admin/create?kelompok=biasa&page=1')->assertSessionHas('success');
+    }
 }
