@@ -30,6 +30,7 @@
   Line yang bersilangan digambar melompati (busur).
 - **Kabel numpang lewat box** (`lewat_id` = box **terakhir**; box sebelumnya dirunut otomatis oleh `Titik::rantaiLewat`, jumlah box tidak dibatasi, mis. kabel multi core ODC → ODP-1 → ODP-2 → ODP-3; di peta digambar sebagai **satu kabel berpita warna**, satu warna per ODP, berhenti di ODP-nya; warna bawaan pelangi, bisa diganti per jalur = `warna` titik itu): ODC → box ODP-1 → ODP-2, dengan induk ODP-2 tetap ODC. Hanya rute di peta & teks "lewat box …" di notifikasi;
   ODP-1 down **tidak** membuat ODP-2 terdampak. Berbeda dengan estafet (`induk_id` = ODP-1).
+- Angka **Offline** di atas peta bisa diklik (mode lihat): daftar semua pelanggan offline per ODP di panel / popup, tombol Lihat ke pelanggannya di peta.
 - Port ODP terisi sesuai `kapasitas` = label PENUH di peta, melebihi = LEBIH.
   Tiap titik punya koordinat (lat, long) + alamat/patokan, tombol buka Google Maps.
 

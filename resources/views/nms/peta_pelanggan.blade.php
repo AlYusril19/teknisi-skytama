@@ -11,6 +11,9 @@
   .statbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
   .statbar .kartu { padding: 10px 12px; }
   .statbar .nilai { font-size: 20px; }
+  .statbar .nilai button { font: inherit; color: inherit; background: #2a1215; border: 1px solid #7f1d1d; border-radius: 7px; padding: 1px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .statbar .nilai button:hover, .statbar .nilai button:focus-visible { border-color: #ef4444; background: #3b1519; }
+  .statbar .nilai button i { font-size: 16px; }
   @media (max-width: 900px) { .statbar { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .simpul { cursor: pointer; }
   .simpul text { pointer-events: none; }
@@ -664,9 +667,27 @@
     (byId[b.lewat_id] ? baris('Lewat box', esc(rantaiLewat(b).map(namaT).join(' → ') || namaT(byId[b.lewat_id]))) : '') + (namaWarna(b) ? baris('Warna', esc(namaWarna(b))) : '') + baris('Status hilir', esc(b.status_label)) + baris('Pelanggan di hilir', `${b.pantau - b.offline}/${b.pantau} online`) +
     (b.status === 'down' ? `<div class="gangguan"><b>Cek kabel ini</b> atau splitter di ${esc(b.nama)}: semua pelanggan di hilirnya padam sementara ${esc(a.nama)} masih ada yang hidup.</div>` : '');
   const kosong = () => `<h3>Info</h3><div class="petunjuk">Arahkan kursor ke titik, kabel, atau pelanggan untuk melihat detail di sini. Klik titik supaya detailnya tetap terbuka.</div>`;
+  /** Semua pelanggan offline di peta, dikelompokkan per ODP: ODP down dulu, lalu yang paling banyak offline. */
+  const isiOffline = () => {
+    const odp = data.titik.map(t => [t, (pelPer[t.id] || []).filter(c => c.status === 'offline')]).filter(([, off]) => off.length)
+      .sort(([a, x], [b, y]) => (b.status === 'down') - (a.status === 'down') || y.length - x.length || a.nama.localeCompare(b.nama, 'id', { numeric: true }));
+    const total = odp.reduce((n, [, off]) => n + off.length, 0);
+    return `<h3>${total ? bulat(WARNA.offline) : ''}Pelanggan offline (${total})</h3>` + (total ? `<div class="sub">di ${odp.length} ODP</div>` : '<div class="petunjuk">Semua pelanggan yang dipantau sedang online.</div>') +
+      odp.map(([t, off]) => `<div class="judul-kecil">${esc(namaT(t))} · ${off.length} dari ${t.pantau}${['down', 'terdampak'].includes(t.status) ? ` · <span style="color:${WARNA[t.status]}">${t.status === 'down' ? 'ODP down' : 'terdampak'}</span>` : ''}</div><div class="daftar-lihat">` +
+        off.sort((a, b) => (a.nama || a.u).localeCompare(b.nama || b.u, 'id', { numeric: true })).map(c =>
+          `<div class="brs">${bulat(WARNA.offline)}<span>${esc(c.nama || c.u)}<small>${ringkasPel(c)}</small></span><button type="button" class="tombol kecil" data-lihat="${t.id}" data-u="${esc(c.u)}" aria-label="Lihat ${esc(c.nama || c.u)}">Lihat</button></div>`).join('') + '</div>').join('');
+  };
+  let geserOffline = 0; // posisi gulir daftar offline, dipakai saat kembali dari detail pelanggan
+  const bukaOffline = (gulir = 0) => {
+    if (edit || !data) return;
+    kunci = { offline: true }; segarKunci(); gambar();
+    const wadah = sederhana ? popup : panel; wadah.scrollTop = gulir;
+    if (!sederhana && panel.getBoundingClientRect().top > innerHeight - 150) panel.scrollIntoView({ block: 'start' }); // layar sempit: panel ada di bawah peta
+  };
   /** Kunci (klik / hasil cari) atau lepas detail di mode lihat. */
-  const aturKunci = (id, u = null) => { kunci = id ? { id, u } : null; panel.scrollTop = popup.scrollTop = 0; if (kunci) segarKunci(); else tampilkan(null); gambar(); };
+  const aturKunci = (id, u = null, dariOffline = false) => { kunci = id ? { id, u, dariOffline } : null; panel.scrollTop = popup.scrollTop = 0; if (kunci) segarKunci(); else tampilkan(null); gambar(); };
   const segarKunci = () => {
+    if (kunci.offline) return tampilkan({ offline: true }, true);
     const t = byId[kunci.id], c = kunci.u && (pelPer[kunci.id] || []).find(c => c.u === kunci.u);
     if (!t) { kunci = null; return tampilkan(null); } // titiknya sudah dihapus
     tampilkan(c ? { pel: c } : { titik: t }, true);
@@ -674,7 +695,7 @@
   const tampilkan = (x, paksa = false) => {
     if (edit || (kunci && !paksa)) return; // mode edit / detail dikunci: tidak mengikuti kursor
     tunjuk = x;
-    const html = (kunci ? `<div class="bilah-kunci">${kunci.u && byId[kunci.id] ? `<button type="button" class="tombol kecil kembali" data-lihat="${kunci.id}"><i class="bx bx-arrow-back"></i> ${esc(namaT(byId[kunci.id]))}</button>` : ''}${!kunci.u && punyaAnak(kunci.id) ? `<button type="button" class="tombol kecil ciut-kunci">${ciut.has(kunci.id) ? 'Buka cabang' : 'Ciutkan cabang'}</button>` : ''}<button type="button" class="tombol kecil tutup-kunci" title="Tutup detail (Esc)" aria-label="Tutup detail">&times;</button></div>` : '') + (!x ? kosong() : x.titik ? isiTitik(x.titik) : x.pel ? isiPel(x.pel) : isiKabel(x.kabel));
+    const html = (kunci ? `<div class="bilah-kunci">${kunci.dariOffline ? '<button type="button" class="tombol kecil kembali" data-offline><i class="bx bx-arrow-back"></i> Pelanggan offline</button>' : kunci.u && byId[kunci.id] ? `<button type="button" class="tombol kecil kembali" data-lihat="${kunci.id}"><i class="bx bx-arrow-back"></i> ${esc(namaT(byId[kunci.id]))}</button>` : ''}${!kunci.u && punyaAnak(kunci.id) ? `<button type="button" class="tombol kecil ciut-kunci">${ciut.has(kunci.id) ? 'Buka cabang' : 'Ciutkan cabang'}</button>` : ''}<button type="button" class="tombol kecil tutup-kunci" title="Tutup detail (Esc)" aria-label="Tutup detail">&times;</button></div>` : '') + (!x ? kosong() : x.offline ? isiOffline() : x.titik ? isiTitik(x.titik) : x.pel ? isiPel(x.pel) : isiKabel(x.kabel));
     const wadah = sederhana ? popup : panel, geserTurun = wadah.scrollTop, baru = kunci && !popup.classList.contains('terkunci');
     popup.classList.toggle('terkunci', !!kunci && sederhana);
     wadah.innerHTML = html;
@@ -689,13 +710,15 @@
   /** Tombol Lihat di daftar: buka detail titik / pelanggan itu, dan geser peta hanya bila tempatnya di luar layar. */
   const lihat = (id, u = null) => {
     if (!byId[id]) return;
+    const dariOffline = !!kunci?.offline; if (dariOffline) geserOffline = (sederhana ? popup : panel).scrollTop;
     let ubah = u ? ciut.delete(id) : false; for (let t = byId[byId[id].induk_id]; t; t = byId[t.induk_id]) if (ciut.delete(t.id)) ubah = true;
     if (ubah) { simpanCiut(); tataLetak(); }
     const p = pos[id], tx = KARTU_W / 2 + (sederhana ? 0 : 60);
     if (p.x - tx < vb.x || p.x + tx > vb.x + vb.w || p.y - 40 < vb.y || p.y + 40 > vb.y + vb.h) { vbManual = true; vb = { ...vb, x: p.x - vb.w / 2, y: p.y - vb.h / 2 }; }
-    aturKunci(id, u); sorot(id, u);
+    aturKunci(id, u, dariOffline); sorot(id, u);
   };
-  [panel, popup].forEach(w => w.addEventListener('click', e => { const b = !edit && e.target.closest('[data-lihat]'); if (b) lihat(+b.dataset.lihat, b.dataset.u || null); }));
+  [panel, popup].forEach(w => w.addEventListener('click', e => { const b = !edit && e.target.closest('[data-lihat]'); if (b) lihat(+b.dataset.lihat, b.dataset.u || null); else if (!edit && e.target.closest('[data-offline]')) bukaOffline(geserOffline); }));
+  document.getElementById('statbar').addEventListener('click', e => { if (e.target.closest('[data-offline]')) bukaOffline(); });
   let mx = 0, my = 0;
   const posisiPopup = (paksa = false) => {
     if (popup.style.display !== 'block' || (kunci && !paksa)) return; // dikunci: popup diam di tempatnya
@@ -1189,6 +1212,7 @@
     if (edit && !bolehTinggalkan()) return;
     edit = !edit; pasang = tambah = false; pilihan = null; calon = null; kotor = false; tunjuk = null; kunci = klikAkhir = null; popup.classList.remove('terkunci');
     if (edit) panelAwal(); else tampilkan(null);
+    if (data) ringkasan(); // angka Offline hanya bisa diklik di mode lihat
     terapkanEdit(); live();
   });
   document.getElementById('tombol-line').addEventListener('click', () => aturAlat('pasang', !pasang));
@@ -1224,7 +1248,7 @@
   const ringkasan = () => {
     const r = data.ringkas;
     document.getElementById('statbar').innerHTML = kartu('Pelanggan dipantau', r.pelanggan) + kartu('Online', r.online, '#22c55e') +
-      kartu('Offline', r.offline, r.offline ? '#ef4444' : '') + kartu('ODP down', r.odp_down, r.odp_down ? '#ef4444' : '') +
+      kartu('Offline', r.offline && !edit ? `<button type="button" data-offline title="Lihat pelanggan yang offline" aria-label="${r.offline} offline, lihat daftarnya">${r.offline}<i class="bx bx-list-ul"></i></button>` : r.offline, r.offline ? '#ef4444' : '') + kartu('ODP down', r.odp_down, r.odp_down ? '#ef4444' : '') +
       kartu('Jalur down (ODC/PON/OLT)', r.jalur_down, r.jalur_down ? '#ef4444' : '') + kartu('Tidak dipantau / ?', `${r.abaikan} <small>/ ${r.tak_tahu}</small>`);
     const down = data.titik.filter(t => t.status === 'down');
     document.getElementById('banner').innerHTML = down.map(t =>
