@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\PengaturanTagihan;
+use App\Services\PersetujuanGaji;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -75,6 +76,10 @@ class PengaturanTagihanController extends Controller
         // persetujuan pembayaran: hanya superadmin, agar admin tidak bisa mematikan pemeriksaan atas dirinya
         if ($request->has('pembayaran_perlu_persetujuan') && session('user_role') === 'superadmin') {
             $data['pembayaran_perlu_persetujuan'] = $request->boolean('pembayaran_perlu_persetujuan') ? '1' : '0';
+        }
+        // persetujuan gaji: hanya yang memutuskan (superadmin / owner)
+        if ($request->has('gaji_perlu_persetujuan') && PersetujuanGaji::pemutus()) {
+            $data['gaji_perlu_persetujuan'] = $request->boolean('gaji_perlu_persetujuan') ? '1' : '0';
         }
         // mitra tidak terdaftar; form lama tanpa kotak ini tidak mengubah nilainya
         if ($request->has('mitra_luar_markup_persen')) {

@@ -9,6 +9,15 @@ class ItemGaji extends Model
 {
     use HasFactory;
     protected $table = 'item_gaji';
+
+    /** Sifat item untuk mesin tagihan (dibaca KalkulatorTagihan): mengubahnya mengubah tarif tagihan. */
+    public const SIFAT = [
+        'dasar_tarif_jam' => 'Dasar tarif jam kerja',
+        'dasar_lembur' => 'Dasar tarif lembur',
+        'dasar_libur' => 'Dasar tarif hari libur',
+        'transport_harian' => 'Uang transport harian',
+    ];
+
     protected $fillable = [
         'nama',
         'jenis',

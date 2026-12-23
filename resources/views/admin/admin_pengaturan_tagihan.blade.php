@@ -122,6 +122,25 @@
     </div>
     @endif
 
+    {{-- Persetujuan superadmin / owner untuk perubahan gaji (PersetujuanGaji) --}}
+    @if (\App\Services\PersetujuanGaji::pemutus())
+    <div class="card mb-4" id="persetujuan-gaji">
+        <h5 class="card-header">Persetujuan gaji</h5>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input type="hidden" name="gaji_perlu_persetujuan" value="0">
+                <input class="form-check-input" type="checkbox" name="gaji_perlu_persetujuan" value="1" id="gaji_perlu_persetujuan"
+                    {{ (string) $v('gaji_perlu_persetujuan') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="gaji_perlu_persetujuan">Perubahan gaji oleh admin perlu persetujuan superadmin / owner</label>
+            </div>
+            <div class="form-text">
+                Aktif: admin mengajukan perubahan beserta alasannya, dan gaji lama tetap dipakai menghitung tagihan sampai disetujui.
+                Superadmin dan owner tetap bisa mengubah langsung. Pengajuan yang sudah masuk tetap bisa diputus walau dimatikan.
+            </div>
+        </div>
+    </div>
+    @endif
+
     {{-- Mitra tidak terdaftar --}}
     <div class="card mb-4" id="mitra-luar">
         <h5 class="card-header">Mitra tidak terdaftar &amp; invoice</h5>

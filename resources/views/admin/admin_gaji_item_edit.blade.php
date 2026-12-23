@@ -60,6 +60,16 @@
 
                     @include('admin.partials.item_gaji_sifat', ['item' => $itemgaji])
 
+                    @if ($dipakai && \App\Services\PersetujuanGaji::perlu())
+                        <div class="row mb-3">
+                            <label class="col-sm-2 col-form-label" for="alasan">Alasan</label>
+                            <div class="col-sm-10">
+                                <input type="text" class="form-control" id="alasan" name="alasan" maxlength="255" value="{{ old('alasan') }}">
+                                <div class="form-text">Wajib bila mengubah "Dipakai untuk tagihan". Item ini sedang dipakai, jadi perubahannya menunggu persetujuan superadmin / owner.</div>
+                            </div>
+                        </div>
+                    @endif
+
                     {{-- Tombol Aksi --}}
                     <div class="mt-4">
                         <button type="submit" class="btn btn-primary me-2">Simpan</button>

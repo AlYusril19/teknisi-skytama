@@ -11,7 +11,8 @@ class GajiStaffController extends Controller
      */
     public function index()
     {
-        // 
+        // rekap per periode belum pernah dibuat; menu Gaji Staff = gaji-default
+        return redirect()->route('gaji-default.index');
     }
 
     /**

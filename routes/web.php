@@ -326,6 +326,13 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::resource('/item-gaji', ItemGajiController::class);
         Route::resource('/gaji-staff', GajiStaffController::class);
         Route::resource('/gaji-default', GajiDetailDefaultController::class);
+        Route::post('/gaji-default/{pemilik}/kosongkan', [GajiDetailDefaultController::class, 'kosongkan'])->name('gaji-default.kosongkan');
+        // persetujuan perubahan gaji (App\Services\PersetujuanGaji; saklar gaji_perlu_persetujuan)
+        Route::controller(\App\Http\Controllers\PengajuanGajiController::class)->prefix('pengajuan-gaji/{pengajuan}')->whereNumber('pengajuan')->name('pengajuan-gaji.')->group(function () {
+            Route::post('/setujui', 'setujui')->name('setujui');
+            Route::post('/tolak', 'tolak')->name('tolak');
+            Route::post('/tarik', 'tarik')->name('tarik');
+        });
 
         // KPI teknisi (insentif gaji): hitung draf per bulan, koreksi, kunci
         Route::get('/kpi', [KpiController::class, 'index'])->name('kpi.index');

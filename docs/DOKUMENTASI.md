@@ -253,7 +253,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/pembayaran-admin` | pembayaran | `PembayaranController` |
 | `/reimburse-admin` index/update | reimburse | `ReimburseController` |
 | `/kpi-saya-admin`, `/jadwal-saya-admin` | (portal admin) | KPI & jadwal milik admin sendiri |
-| `/item-gaji`, `/gaji-staff`, `/gaji-default`, `/kpi*`, `/kpi-skema*` | gaji | `ItemGaji`, `GajiStaff`, `GajiDetailDefault`, `Kpi`, `KpiSkema` |
+| `/item-gaji`, `/gaji-staff`, `/gaji-default` (+ `/{pemilik}/kosongkan`), `/pengajuan-gaji/{id}/…`, `/kpi*`, `/kpi-skema*` | gaji | `ItemGaji`, `GajiStaff`, `GajiDetailDefault`, `PengajuanGaji`, `Kpi`, `KpiSkema` |
 | `/kendaraan` | kendaraan | `KendaraanController` |
 | `/hari-libur` (+cek) | hari_libur | `HariLiburController` |
 | `/shift-kerja` | shift | `ShiftKerjaController` |
@@ -832,8 +832,8 @@ Pengingat jadwal esok hari dikirim ke Telegram staf berjadwal pada jam `kpi_jadw
 | Modul | File | Catatan |
 |---|---|---|
 | Item gaji | `ItemGajiController`, `item_gaji` | `jenis` tambah/potong, `metode` tetap/per_jam/per_pekerjaan, `sifat` |
-| Gaji default | `GajiDetailDefaultController`, `gaji_detail_default` | Per teknisi (custom) atau per role (default). Sumber tarif tagihan |
-| Gaji staff | `GajiStaffController`, `gaji_staff`, `gaji_detail` | Rekap per periode |
+| Gaji default (menu **Gaji Staff**) | `GajiDetailDefaultController`, `gaji_detail_default` | Per teknisi (khusus) atau per role (default). Sumber tarif tagihan, bukan pembayaran gaji. Lihat §14b |
+| Rekap gaji lama | `GajiStaffController`, `gaji_staff`, `gaji_detail` | Belum pernah dipakai (tidak ada kode yang mengisi); `/gaji-staff` diarahkan ke Gaji Staff |
 | Biaya customer | `BiayaController`, `biaya` | Tarif & jarak tempuh per mitra; wajib ada sebelum laporan mitra di-approve |
 | Hari libur | `HariLiburController`, `hari_libur` | Dipakai tagihan (lembur libur), jadwal, jam kantor |
 | Jenis pekerjaan | `JenisPekerjaanController`, `jenis_pekerjaan` | Tingkat kesulitan, durasi standar, bobot KPI WO |
@@ -844,6 +844,25 @@ Pengingat jadwal esok hari dikirim ke Telegram staf berjadwal pada jam `kpi_jadw
 | Role & akses | `PeranController`, `peran`, `peran_user` | §3 |
 | Sesi idle | `IdleTimeout`, `sesi-idle.js` | §3.2 |
 | Telegram | `sendMessage`, `sendMessageAdmin`, `sendPhoto*` di helpers → `SendTelegramNotification` → Gudang `/api/send-message` | User tanpa `id_telegram` dilewati |
+
+### 14b. Gaji staff, item gaji, dan persetujuannya (Des 2026)
+
+- **Pemilik baris** (`Services/PemilikGaji`): `teknisi_id` atau `role`. Gudang hanya mengirim teknisi & helper **aktif**, jadi gaji milik akun nonaktif, pindah role, atau terhapus tampil di kartu **Di luar daftar staff**; dulu tidak terlihat dan mengunci item gajinya.
+- **Item gaji:** status aktif hanya menentukan apakah item bisa dipilih untuk gaji baru; gaji yang sudah dipasang tetap dihitung. Item dihapus hanya bila tidak dipakai (foreign key-nya `cascade`, jadi pengecekan di `ItemGajiController@destroy` tidak boleh dilewati); pesan gagal menyebut pemakainya. `ItemGaji::aktif` di-cast boolean: jangan dibandingkan dengan `=== 1`.
+- **Kosongkan** (`gaji-default.kosongkan`) menghapus semua baris satu pemilik, termasuk yang nonaktif / Rp 0.
+- **Dampak tagihan (dua mesin sama):** gaji khusus aktif menang atas gaji role, **termasuk bila totalnya Rp 0** (biaya jasa Rp 0). Tanpa gaji khusus & gaji role, laporan orang itu tidak bisa di-Accept.
+- **Persetujuan (`Services/PersetujuanGaji`)**: saklar `gaji_perlu_persetujuan` di Pengaturan Tagihan (hanya superadmin / owner), default `0` = langsung berlaku.
+
+| Tindakan (saklar aktif) | Pemegang izin `gaji` | Superadmin / owner |
+|---|---|---|
+| Tambah, ubah, hapus, kosongkan gaji orang / role | diajukan, alasan wajib | langsung |
+| Ubah "Dipakai untuk tagihan" pada item yang sedang dipakai | diajukan, alasan wajib | langsung |
+| Nama, status, nominal contoh item; tambah / hapus item yang tidak dipakai | langsung | langsung |
+
+- Semua perubahan gaji wajib lewat `PersetujuanGaji`. Tabel `pengajuan_gaji` = pengajuan sekaligus riwayat (perubahan langsung juga dicatat). Gaji lama berlaku sampai disetujui; bila datanya berubah sejak diajukan, pengajuan tidak bisa disetujui.
+- Superadmin & owner (role efektif, termasuk dari `peran_user`) dikabari lewat Telegram, lonceng, dan Beranda Kerja. **Nominal tidak ditulis** di Telegram dan audit log karena bisa dibaca orang tanpa izin `gaji`.
+- **`php artisan gaji:bersihkan-sisa --coba`** menampilkan semua baris yang mengunci item gaji. Tanpa `--coba`: setelah konfirmasi menghapus baris tanpa pemilik dan milik akun nonaktif yang tidak ikut laporan belum disetujui; salinannya di `storage/app/cadangan-gaji/`.
+- Tes: `GajiStaffTest`, `PersetujuanGajiTest`.
 
 ---
 

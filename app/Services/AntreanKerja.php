@@ -139,6 +139,10 @@ class AntreanKerja
             ['kunci' => 'persetujuan_pembayaran', 'grup' => 'Keuangan', 'izin' => 'pembayaran', 'judul' => 'Ubah / batal pembayaran perlu persetujuan', 'ikon' => 'bx-edit', 'warna' => 'warning',
                 'url' => route('pembayaran-admin.index'),
                 'hitung' => fn () => ['jumlah' => PersetujuanPembayaran::jumlahMenunggu()]],
+        ] : [], PersetujuanGaji::pemutus() && PersetujuanGaji::aktif() ? [
+            ['kunci' => 'persetujuan_gaji', 'grup' => 'Keuangan', 'izin' => 'gaji', 'judul' => 'Perubahan gaji perlu persetujuan', 'ikon' => 'bx-money', 'warna' => 'warning',
+                'url' => route('gaji-default.index'),
+                'hitung' => fn () => ['jumlah' => PersetujuanGaji::jumlahMenunggu()]],
         ] : []);
     }
 }

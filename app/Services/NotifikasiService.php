@@ -365,6 +365,19 @@ class NotifikasiService
                     'url' => $pengajuan->count() === 1 ? PersetujuanPembayaran::tautan($pengajuan->first()) : route('pembayaran-admin.index'),
                 ];
             }
+            // perubahan gaji yang diajukan admin (superadmin / owner yang memutuskan)
+            $gaji = PersetujuanGaji::pemutus($role) && punyaIzin('gaji') ? PersetujuanGaji::jumlahMenunggu() : 0;
+            if ($gaji > 0) {
+                $items[] = [
+                    'type' => 'link',
+                    'icon' => 'bx-money',
+                    'color' => 'warning',
+                    'title' => 'Persetujuan gaji',
+                    'text' => $gaji . ' perubahan gaji menunggu persetujuan',
+                    'count' => $gaji,
+                    'url' => route('gaji-default.index'),
+                ];
+            }
         } elseif (in_array($role, ['staff', 'magang'], true)) {
             $reject = LaporanKerja::where('user_id', $userId)->where('status', 'reject')->count();
             if ($reject > 0) {

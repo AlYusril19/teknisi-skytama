@@ -61,6 +61,9 @@ class PengaturanTagihan
 
         // Edit pembayaran & batal pada tagihan lunas lewat persetujuan superadmin (PersetujuanPembayaran). '0' = aturan lama.
         'pembayaran_perlu_persetujuan' => '0',
+
+        // Perubahan gaji oleh selain superadmin / owner menunggu persetujuan mereka (PersetujuanGaji). '0' = langsung berlaku.
+        'gaji_perlu_persetujuan' => '0',
     ];
 
     private static ?array $cache = null;

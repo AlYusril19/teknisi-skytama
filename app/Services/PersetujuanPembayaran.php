@@ -327,7 +327,7 @@ class PersetujuanPembayaran
     }
 
     /** Telegram per chat (ikut tercatat di pusat notifikasi); akun tanpa Telegram tetap mendapat riwayatnya. */
-    private static function kirim(Collection $penerima, string $pesan, bool $cadanganGudang = false): void
+    public static function kirim(Collection $penerima, string $pesan, bool $cadanganGudang = false): void
     {
         if ($penerima->isEmpty() && $cadanganGudang) { // cermin user lokal belum terisi
             $penerima = collect(ApiResponse::get('/api/get-user-admin')->json())
