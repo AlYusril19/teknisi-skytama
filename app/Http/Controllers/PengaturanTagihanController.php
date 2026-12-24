@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\BatasTransport;
 use App\Services\PengaturanTagihan;
 use App\Services\PersetujuanGaji;
 use Illuminate\Http\Request;
@@ -49,19 +50,17 @@ class PengaturanTagihanController extends Controller
             'libur_tingkat.*.pengali' => 'required|numeric|min:0.1|max:10',
             'mitra_luar_markup_persen' => 'nullable|numeric|min:0|max:1000',
             'mitra_luar_transport' => 'nullable|numeric|min:0',
-            'transport_min_km' => 'nullable|numeric|min:0|max:1000',
             'invoice_nama_usaha' => 'nullable|string|max:100',
             'invoice_kontak' => 'nullable|string|max:150',
             'invoice_logo_file' => 'nullable|image|mimes:png,jpg,jpeg,webp|max:1024',
-        ], [
+        ] + BatasTransport::aturan($request), [
             'jam_normal_selesai.after' => 'Jam normal selesai harus setelah jam mulai.',
         ], [
             'lembur_tingkat.*.mulai_jam' => 'mulai jam ke- (lembur)',
             'lembur_tingkat.*.pengali' => 'pengali (lembur)',
             'libur_tingkat.*.mulai_jam' => 'mulai jam ke- (hari libur)',
             'libur_tingkat.*.pengali' => 'pengali (hari libur)',
-            'transport_min_km' => 'minimum jarak transport',
-        ]);
+        ] + BatasTransport::NAMA);
 
         $data = $request->only(array_keys(self::ANGKA));
         $data['tagihan_baru_aktif'] = $request->boolean('tagihan_baru_aktif') ? '1' : '0';
@@ -90,8 +89,10 @@ class PengaturanTagihanController extends Controller
         if ($request->has('mitra_luar_transport')) {
             $data['mitra_luar_transport'] = $request->filled('mitra_luar_transport') ? $request->input('mitra_luar_transport') : '0';
         }
-        if ($request->has('transport_min_km')) { // kosong = tanpa minimum
-            $data['transport_min_km'] = $request->filled('transport_min_km') ? $request->input('transport_min_km') : '0';
+        foreach (BatasTransport::KOLOM as $kunci) { // kosong = tanpa batas
+            if ($request->has($kunci)) {
+                $data[$kunci] = $request->filled($kunci) ? $request->input($kunci) : '0';
+            }
         }
         if ($request->has('invoice_nama_usaha')) {
             $data['invoice_nama_usaha'] = trim((string) $request->input('invoice_nama_usaha')) ?: 'Skytama';

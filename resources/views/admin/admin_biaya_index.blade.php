@@ -34,10 +34,10 @@
                             {{-- <td align="center">{{ formatRupiah($data['biaya']->jam_kerja) }}</td> --}}
                             {{-- <td align="center">{{ formatRupiah($data['biaya']->jam_lembur) }}</td> --}}
                             {{-- <td align="center">{{ formatRupiah($data['biaya']->kabel) }}</td> --}}
-                            <td align="center">{{ formatRupiah($data['biaya']->transport) }}</td>
+                            <td align="center">{{ $data['biaya']->transport === null ? 'Belum diisi' : formatRupiah($data['biaya']->transport) }}</td>
                             <td align="center">{{ $data['biaya']->jarak_tempuh ?? 0 }} KM
-                                @if ($data['biaya']->transport_min_km !== null)
-                                    <div class="small text-muted">{{ $data['biaya']->transport_min_km > 0 ? 'transport min. ' . \App\Services\MinimumTransport::km($data['biaya']->transport_min_km) . ' km' : 'transport selalu ditagih' }}</div>
+                                @if ($data['biaya']->transport_min_km !== null || $data['biaya']->transport_max_km !== null)
+                                    <div class="small text-muted">batas transport: {{ \App\Services\BatasTransport::rentang(\App\Services\BatasTransport::batas('transport_min_km', $data['biaya']), \App\Services\BatasTransport::batas('transport_max_km', $data['biaya'])) }}</div>
                                 @endif
                             </td>
                             <td align="center">

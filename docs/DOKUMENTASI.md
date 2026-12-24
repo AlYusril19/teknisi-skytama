@@ -413,7 +413,7 @@ Semua angka dari `PengaturanTagihan::DEFAULTS` (bisa diubah di menu *Pengaturan 
 | Jam normal | **Per orang dari Jadwal Kerja** (`ShiftOrang`, lihat §7.3). Tanpa jadwal: shift otomatis dari jam mulai laporan, atau `jam_normal_mulai`–`jam_normal_selesai` |
 | Lembur | Jam di luar jam normal, dibulatkan ke atas, pengali bertingkat `lembur_tingkat`; hari libur (menu Hari Libur) pakai `libur_tingkat` |
 | Tim | Dihitung per orang dengan jam masing-masing (§6.3); helper/magang memakai tarifnya sendiri |
-| Transport | 1× per mitra per hari (laporan berikutnya hanya bila admin mencentang); per orang dari komponen gaji. Jarak di bawah minimum KM = Rp0 (§7.2a) |
+| Transport | 1× per mitra per hari (laporan berikutnya hanya bila admin mencentang); per orang dari komponen gaji (gaji transport), atau Biaya Transport mitra bila jaraknya di luar batas KM (§7.2a) |
 | Perjalanan | jarak `biaya.jarak_tempuh` × (1 + `toleransi_jarak_persen`); BBM dari kendaraan (atau `bbm_per_km_motor/mobil`); waktu tempuh × `biaya_waktu_per_menit` |
 | Kendaraan pribadi | Penyusutan per km (kolom tagihan di `kendaraan`) |
 | Markup | `markup_persen`, bisa ditimpa per mitra di halaman Biaya |
@@ -422,20 +422,21 @@ Semua angka dari `PengaturanTagihan::DEFAULTS` (bisa diubah di menu *Pengaturan 
 
 Usulan perubahan rumus yang belum dikerjakan: `docs/USULAN-REVISI-TAGIHAN.md`.
 
-### 7.2a Pengecualian transport: minimum KM (`MinimumTransport`, keputusan owner 24 Des 2026)
+### 7.2a Batas KM transport (`BatasTransport`, keputusan owner 24 Des 2026)
 
-Mitra yang jaraknya di bawah minimum KM tidak ditagih transport: seluruh baris **Biaya Transport** (uang transport per orang + BBM + ganti waktu) menjadi **Rp0**. Diterapkan **sesudah** mesin hitung selesai (`LaporanKerjaAdminController::minimumTransport`, dipakai Accept & pratinjau), jadi berlaku untuk rumus lama dan mesin baru tanpa mengubah rumusnya.
+Jarak mitra di bawah **minimum** atau di atas **maksimum** KM: uang transport per orang memakai **Biaya Transport mitra** (menu *Biaya*), bukan **gaji transport** (item gaji "uang transport harian"). **BBM dan ganti waktu perjalanan selalu ditagih.** Menggantikan aturan v1.28.4 yang membuat seluruh transport Rp0.
 
 | Hal | Aturan |
 |---|---|
-| Batas umum | `transport_min_km` di *Pengaturan Tagihan* → Perjalanan. Default `0` = tanpa minimum (perilaku lama) |
-| Batas per mitra | `biaya.transport_min_km` di menu *Biaya*: kosong = ikut umum, `0` = selalu ditagih. Mitra tidak terdaftar memakai batas umum |
-| Yang dibandingkan | Jarak sekali jalan yang diisi admin (`biaya.jarak_tempuh`, atau isian Jarak saat Setujui untuk mitra tidak terdaftar), **tanpa** toleransi. Tepat di batas = tetap ditagih |
-| Jarak 0 / kosong | Dianggap belum diisi: tetap ditagih, pratinjau memberi peringatan |
-| Alasan | `tagihan.rincian.bebas_transport` (jarak, minimum, nilai semula, alasan). Tampil ke admin di pratinjau, detail laporan, Riwayat, ubah tagihan, dan detail mitra tidak terdaftar; mitra hanya melihat Rp0 |
-| Finance | `total_sebelum_diskon` = 0 dan potongan 0 (bukan dicatat sebagai diskon) |
+| Batas umum | `transport_min_km` & `transport_max_km` di *Pengaturan Tagihan* → Perjalanan. Default `0` = tanpa batas (perilaku lama) |
+| Batas per mitra | Kolom bernama sama di `biaya` (menu *Biaya*): kosong = ikut umum, `0` = tanpa batas. Mitra tidak terdaftar memakai batas umum |
+| Yang dibandingkan | Jarak sekali jalan yang diisi admin (`biaya.jarak_tempuh`, atau isian Jarak saat Setujui untuk mitra tidak terdaftar), **tanpa** toleransi. Tepat di batas = masih di dalam rentang (gaji transport) |
+| Jarak 0 / kosong | Dianggap belum diisi: tetap gaji transport, pratinjau memberi peringatan |
+| Biaya Transport mitra kosong (`null`; mitra tidak terdaftar: transport cadangan `0`) | Kartu approval menampilkan pemberitahuan + kolom **Uang transport /orang** (`transport_manual`, izin `laporan.opsi_tagihan`). Tidak diisi = tetap bisa disetujui dengan uang transport Rp0, lalu admin diingatkan untuk mengisi lewat *Ubah tagihan*. Nilai `0` pada mitra terdaftar = sengaja gratis |
+| Alasan | `tagihan.rincian.batas_transport`; tampil ke admin di pratinjau, detail laporan, Riwayat, ubah tagihan, dan detail mitra tidak terdaftar. Hilang setelah barisnya diubah manual. `rincian.bebas_transport` = tagihan yang disetujui saat v1.28.4 |
+| Mesin | Hanya mesin baru (`KalkulatorTagihan`). Rumus lama memang selalu memakai Biaya Transport mitra, jadi tidak berubah |
 
-Baris Rp0 tetap dihitung sebagai "sudah ada transport hari ini". Tagihan yang sudah jadi tidak berubah; untuk menagih satu laporan tertentu pakai *Ubah tagihan*. Laporan non-mitra tidak terpengaruh. Tes: `MinimumTransportTest`.
+Dikali jumlah orang dan kena diskon seperti uang transport biasa. Tagihan yang sudah jadi dan laporan non-mitra tidak terpengaruh. Tes: `BatasTransportTest`.
 
 **Hati-hati:** rumus lama masih aktif di production selama saklar `0`. Perubahan di `KalkulatorTagihan` tidak memengaruhi laporan yang sudah approve (tagihannya tersimpan), tetapi memengaruhi pratinjau dan approve berikutnya.
 
@@ -849,7 +850,7 @@ Pengingat jadwal esok hari dikirim ke Telegram staf berjadwal pada jam `kpi_jadw
 | Item gaji | `ItemGajiController`, `item_gaji` | `jenis` tambah/potong, `metode` tetap/per_jam/per_pekerjaan, `sifat` |
 | Gaji default (menu **Gaji Staff**) | `GajiDetailDefaultController`, `gaji_detail_default` | Per teknisi (khusus) atau per role (default). Sumber tarif tagihan, bukan pembayaran gaji. Lihat §14b |
 | Rekap gaji lama | `GajiStaffController`, `gaji_staff`, `gaji_detail` | Belum pernah dipakai (tidak ada kode yang mengisi); `/gaji-staff` diarahkan ke Gaji Staff |
-| Biaya customer | `BiayaController`, `biaya` | Tarif, jarak tempuh & minimum KM transport per mitra; wajib ada sebelum laporan mitra di-approve |
+| Biaya customer | `BiayaController`, `biaya` | Tarif, jarak tempuh & batas KM transport per mitra; wajib ada sebelum laporan mitra di-approve |
 | Hari libur | `HariLiburController`, `hari_libur` | Dipakai tagihan (lembur libur), jadwal, jam kantor |
 | Jenis pekerjaan | `JenisPekerjaanController`, `jenis_pekerjaan` | Tingkat kesulitan, durasi standar, bobot KPI WO |
 | Notifikasi | `NotifikasiService` | Lonceng navbar; status baca per user mulai `PER_USER_SEJAK`. Teknisi/helper (Beta 1.9.8.7, `itemTugasWo`): tiap WO berstatus `ditugaskan` miliknya = 1 item (URGEN di atas, buka `tugas.show`) + 1 item "Pekerjaan belum diambil" (WO `baru` tanpa penugasan). Berbasis status: hilang sendiri setelah tugas dikerjakan / diambil. Telegram saat ditugaskan (`AlurWorkOrder::kabari`) tetap seperti dulu |

@@ -10,6 +10,15 @@
   @endif
 @endforeach
 
+{{-- jarak di luar batas KM & Biaya Transport mitra kosong (setelah laporan disetujui): minta admin mengisi manual --}}
+@if (is_array($tm = session('transportManual')))
+  <div class="alert alert-warning alert-dismissible fade show alert-tetap d-flex flex-wrap align-items-center gap-2" role="alert">
+    <span class="me-auto"><i class="bx bx-error me-1"></i> Uang transport laporan #{{ $tm['laporan_id'] }} masih Rp 0: jarak {{ $tm['jarak'] }} km di luar batas dan Biaya Transport mitra belum diisi. Harap isi manual.</span>
+    @if (punyaIzin('tagihan.ubah'))<a href="{{ route('tagihan-laporan.edit', $tm['laporan_id']) }}" class="btn btn-sm btn-outline-primary me-4">Ubah tagihan</a>@endif
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
+@endif
+
 {{-- invoice mitra tidak terdaftar baru terbit (setelah laporan disetujui): tawarkan kirim ke mitra --}}
 @if (is_array($inv = session('invoiceTerbit')))
   <div class="alert alert-info alert-dismissible fade show alert-tetap d-flex flex-wrap align-items-center gap-2" role="alert">

@@ -25,7 +25,8 @@ class KalkulatorTagihan
     private array $peringatan = [];
 
     /**
-     * @param array $opsi shift, libur_nasional, mobil, kendaraan (jumlah), diskon, transport_mitra, transport
+     * @param array $opsi shift, libur_nasional, mobil, kendaraan (jumlah), diskon, transport_mitra, transport,
+     *                    transport_manual (uang transport per orang bila Biaya Transport mitra kosong & jarak di luar batas)
      */
     public function hitung(LaporanKerja $laporan, array $opsi = []): array
     {
@@ -82,6 +83,8 @@ class KalkulatorTagihan
         $jamKhusus = false;
         $totalTransportOrang = 0;
         $perOrang = [];
+        // jarak di luar batas KM: uang transport memakai Biaya mitra, bukan gaji transport (BBM & ganti waktu tetap)
+        $batasKm = $tagih ? BatasTransport::cek($biaya, $opsi['transport_manual'] ?? null) : null;
 
         foreach ($orang as $o) {
             $komponen = $this->komponenGaji($o['id'], $o['role']);
@@ -116,7 +119,10 @@ class KalkulatorTagihan
 
             $transport = $this->komponenTransport($komponen);
             $sumberTransport = 'komponen gaji';
-            if ($tagih && $transport <= 0) {
+            if (! empty($batasKm['di_luar'])) {
+                $transport = $batasKm['transport'];
+                $sumberTransport = 'Biaya mitra (di luar batas KM)';
+            } elseif ($tagih && $transport <= 0) {
                 $transport = (float) ($biaya->transport ?? 0);
                 $sumberTransport = 'Biaya mitra (fallback)';
                 $this->peringatan[] = $o['name'] . ' belum punya komponen transport harian; dipakai transport dari halaman Biaya (Rp ' . number_format($transport, 0, ',', '.') . ').';
@@ -206,10 +212,13 @@ class KalkulatorTagihan
             'orang' => array_map(fn ($p) => ['nama' => $p['nama'], 'transport' => $p['transport'], 'sumber' => $p['sumber_transport']], $perOrang),
             'perjalanan' => $perjalanan,
             'diskon_persen' => $diskon,
-        ];
+        ] + (! empty($batasKm['di_luar']) ? ['batas_transport' => array_diff_key($batasKm, ['pesan' => 1])] : []);
         $transportOtomatis = $tagih && (! $sudahAdaTransport || ! empty($opsi['transport_mitra']));
         if ($transportOtomatis) {
             $baris[] = ['nama' => 'Biaya Transport', 'total' => round($totalTransport), 'sebelum_diskon' => round($transportAsli), 'rincian' => $rincianTransport];
+            if ($batasKm) {
+                $this->peringatan[] = $batasKm['pesan'];
+            }
         } elseif ($tagih && $sudahAdaTransport) {
             $this->peringatan[] = 'Transport ke mitra ini sudah ditagihkan hari ini. Centang "Transport Mitra" jika memang perlu ditagih lagi.';
         }

@@ -75,7 +75,7 @@
                                     @if ($lap->keterangan_kegiatan)<small class="text-muted d-block">{{ \Illuminate\Support\Str::limit($lap->keterangan_kegiatan, 160) }}</small>@endif
                                 </td>
                             </tr>
-                            @foreach ($lap->tagihan->filter(fn ($t) => (float) $t->total_biaya != 0 || \App\Services\MinimumTransport::alasan($t)) as $t)
+                            @foreach ($lap->tagihan->filter(fn ($t) => (float) $t->total_biaya != 0) as $t)
                                 <tr>
                                     <td class="ps-4">{{ $t->nama_biaya }}</td>
                                     <td class="text-end text-nowrap">{{ formatRupiah($t->total_biaya) }}</td>

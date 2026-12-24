@@ -441,11 +441,11 @@
                             tagihanList.appendChild(tdNo);
                             var tdNama = document.createElement('td');
                             tdNama.textContent = tagihan.nama_biaya;
-                            var bebas = tagihan.rincian && tagihan.rincian.bebas_transport;
-                            if (bebas && Number(tagihan.total_biaya) === 0) { // jarak di bawah minimum KM
+                            var batas = tagihan.rincian && !tagihan.rincian.manual && (tagihan.rincian.batas_transport || tagihan.rincian.bebas_transport);
+                            if (batas) { // jarak di luar batas KM transport
                                 var alasan = document.createElement('div');
                                 alasan.className = 'small text-muted';
-                                alasan.textContent = bebas.alasan;
+                                alasan.textContent = batas.alasan;
                                 tdNama.appendChild(alasan);
                             }
                             tagihanList.appendChild(tdNama);

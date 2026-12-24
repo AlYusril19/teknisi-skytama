@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use ApiResponse;
 use App\Models\Biaya;
-use App\Services\MinimumTransport;
+use App\Services\BatasTransport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -57,8 +57,7 @@ class BiayaController extends Controller
             'transport' => 'nullable',
             'jarak_tempuh' => 'nullable',
             'markup_persen' => 'nullable|numeric|min:0|max:1000',
-            'transport_min_km' => 'nullable|numeric|min:0|max:1000',
-        ], [], ['transport_min_km' => 'minimum jarak transport']);
+        ] + BatasTransport::aturan($request), [], BatasTransport::NAMA);
         try {
             DB::beginTransaction();
 
@@ -86,7 +85,7 @@ class BiayaController extends Controller
                 'jarak_tempuh' => $request->jarak_tempuh,
                 // kosong = ikut markup global di Pengaturan Tagihan
                 'markup_persen' => $request->filled('markup_persen') ? $request->markup_persen : null,
-            ] + $this->minimumTransport($request));
+            ] + $this->batasTransport($request));
             DB::commit();
             return redirect()->route('biaya-admin.index')->with('success', 'Biaya berhasil disimpan.');
         } catch (\Exception $e) {
@@ -130,8 +129,7 @@ class BiayaController extends Controller
             'transport' => 'nullable',
             'jarak_tempuh' => 'nullable',
             'markup_persen' => 'nullable|numeric|min:0|max:1000',
-            'transport_min_km' => 'nullable|numeric|min:0|max:1000',
-        ], [], ['transport_min_km' => 'minimum jarak transport']);
+        ] + BatasTransport::aturan($request), [], BatasTransport::NAMA);
         $customerId = $biaya->customer_id;
         // dd($customerId);
 
@@ -152,7 +150,7 @@ class BiayaController extends Controller
                 'jarak_tempuh' => $request->jarak_tempuh,
                 // kosong = ikut markup global di Pengaturan Tagihan
                 'markup_persen' => $request->filled('markup_persen') ? $request->markup_persen : null,
-            ] + $this->minimumTransport($request));
+            ] + $this->batasTransport($request));
             DB::commit();
             return redirect()->route('biaya-admin.index')->with('success', 'Biaya berhasil disimpan.');
         } catch (\Exception $e) {
@@ -173,13 +171,14 @@ class BiayaController extends Controller
         return redirect()->route('biaya-admin.index')->with('success', 'Biaya berhasil dihapus');
     }
 
-    /** Minimum KM khusus mitra: kosong = ikut Pengaturan Tagihan, 0 = selalu ditagih. Form lama tanpa kolom ini tidak mengubah nilainya. */
-    private function minimumTransport(Request $request): array
+    /** Batas KM transport khusus mitra: kosong = ikut Pengaturan Tagihan, 0 = tanpa batas. Form lama tanpa kolom ini tidak mengubah nilainya. */
+    private function batasTransport(Request $request): array
     {
-        if (! $request->has('transport_min_km') || ! MinimumTransport::adaKolom()) {
+        if (! BatasTransport::adaKolom()) {
             return [];
         }
 
-        return ['transport_min_km' => $request->filled('transport_min_km') ? $request->transport_min_km : null];
+        return collect(BatasTransport::KOLOM)->filter(fn ($k) => $request->has($k))
+            ->mapWithKeys(fn ($k) => [$k => $request->filled($k) ? $request->input($k) : null])->all();
     }
 }

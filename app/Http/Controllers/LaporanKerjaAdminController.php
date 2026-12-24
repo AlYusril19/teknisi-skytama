@@ -12,6 +12,7 @@ use App\Models\LaporanKerja;
 use App\Models\ShiftKerja;
 use App\Models\Tagihan;
 use App\Models\UserApi;
+use App\Services\BatasTransport;
 use App\Services\KalkulatorTagihan;
 use App\Services\MitraLuarTagihan;
 use App\Services\KehadiranLaporan;
@@ -176,6 +177,7 @@ class LaporanKerjaAdminController extends Controller
         }
         foreach ($laporans as $laporan) {
             $laporan->wo_asal = $woAsal->get($laporan->id);
+            $laporan->transport_perlu_manual = BatasTransport::pemberitahuan($laporan);
         }
 
         // tandai laporan di hari libur (kalender Hari Libur) agar centang LibNas terisi otomatis
@@ -428,7 +430,6 @@ class LaporanKerjaAdminController extends Controller
                 if (!$hasil['ok']) {
                     return redirect()->back()->with('error', $hasil['error']);
                 }
-                $hasil = $this->minimumTransport($laporan, $request, $hasil);
                 foreach ($hasil['baris'] as $baris) {
                     $this->createTagihan($laporan->id, $baris['nama'], $baris['total'], $baris['rincian'], $baris['sebelum_diskon'] ?? null, (float) $request->diskon);
                 }
@@ -438,7 +439,6 @@ class LaporanKerjaAdminController extends Controller
                 if (! $hasil['ok']) {
                     return redirect()->back()->with('error', $hasil['error']);
                 }
-                $hasil = $this->minimumTransport($laporan, $request, $hasil);
                 foreach ($hasil['baris'] as $b) {
                     $this->createTagihan($laporan->id, $b['nama'], $b['total'], $b['rincian'], $b['sebelum_diskon'] ?? null, (float) $request->diskon);
                 }
@@ -510,6 +510,7 @@ class LaporanKerjaAdminController extends Controller
             if ($barangKeluar || $barangKembali) {
                 $laporan->update($data);
                 $this->terbitkanMitraLuar($laporan);
+                $this->ingatkanTransportManual($laporan);
                 if ($barangKembali) {
                     if ($responseKembali->failed()) {
                         $laporan->komentar()->delete();
@@ -524,6 +525,7 @@ class LaporanKerjaAdminController extends Controller
             $laporan->komentar()->delete();
             $laporan->update($data);
             $this->terbitkanMitraLuar($laporan);
+            $this->ingatkanTransportManual($laporan);
             return redirect()->back()->with('success', 'Laporan berhasil di post.')
                 ->with('whatsappLink', $linkWhatsApp);
         }
@@ -869,11 +871,13 @@ class LaporanKerjaAdminController extends Controller
         }
     }
 
-    /** Jarak mitra di bawah minimum KM: Biaya Transport jadi Rp0. Berlaku untuk hasil rumus lama & mesin baru. */
-    private function minimumTransport(LaporanKerja $laporan, Request $request, array $hasil): array
+    /** Jarak di luar batas tetapi Biaya Transport mitra kosong & tidak diisi admin: ingatkan untuk mengisi lewat Ubah tagihan. */
+    private function ingatkanTransportManual(LaporanKerja $laporan): void
     {
-        return \App\Services\MinimumTransport::terapkan($laporan, $hasil,
-            $laporan->isMitraLuar() ? MitraLuarTagihan::biaya(...array_values(MitraLuarTagihan::isianAdmin($request))) : null);
+        $kosong = $laporan->tagihan()->get()->first(fn ($t) => ! empty($t->rincian['batas_transport']['perlu_manual']));
+        if ($kosong) {
+            session()->flash('transportManual', ['laporan_id' => $laporan->id, 'jarak' => BatasTransport::km($kosong->rincian['batas_transport']['jarak_km'])]);
+        }
     }
 
     /** Opsi dari form Accept yang dipakai mesin hitung tagihan. */
@@ -889,6 +893,7 @@ class LaporanKerjaAdminController extends Controller
             'diskon' => (float) $request->diskon,
             'transport_mitra' => $request->boolean('transport_mitra'),
             'transport' => $request->boolean('transport'),
+            'transport_manual' => $request->filled('transport_manual') ? (float) $request->input('transport_manual') : null,
             'koreksi_kendaraan' => KendaraanLaporan::koreksiDariRequest($request),
             // mitra tidak terdaftar: Biaya sementara (markup & jarak dari form Accept); diabaikan untuk mitra terdaftar
             'biaya_luar' => MitraLuarTagihan::biaya(...array_values(MitraLuarTagihan::isianAdmin($request))),
@@ -928,7 +933,6 @@ class LaporanKerjaAdminController extends Controller
                     ],
                 ];
             }
-            $hasil = $this->minimumTransport($laporan, $request, $hasil);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Pratinjau tagihan gagal untuk laporan ' . $laporan->id . ': ' . $e->getMessage());
             $hasil = ['ok' => false, 'error' => 'Perhitungan gagal: ' . $e->getMessage(), 'baris' => [], 'total' => 0, 'peringatan' => [], 'ringkasan' => []];
@@ -947,7 +951,7 @@ class LaporanKerjaAdminController extends Controller
         if (\App\Services\HakAkses::punya('laporan.opsi_tagihan')) {
             return;
         }
-        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan', 'markup_luar', 'jarak_luar'] as $kunci) {
+        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan', 'markup_luar', 'jarak_luar', 'transport_manual'] as $kunci) {
             $request->request->remove($kunci);
             $request->query->remove($kunci);
         }
@@ -997,6 +1001,7 @@ class LaporanKerjaAdminController extends Controller
             // mitra tidak terdaftar: markup & jarak tempuh lokasi diisi admin saat Accept, koreksi nama/HP
             'markup_luar' => 'nullable|numeric|min:0|max:1000',
             'jarak_luar' => 'nullable|numeric|min:0|max:1000',
+            'transport_manual' => 'nullable|numeric|min:0|max:100000000',
             'mitra_luar_nama' => 'nullable|string|max:100',
             'mitra_luar_telepon' => 'nullable|string|max:30',
         ], [  

@@ -61,18 +61,7 @@
                         </div>
                     </div>
 
-                    @if (\App\Services\MinimumTransport::adaKolom())
-                    <div class="row mb-3">
-                        <label class="col-sm-2 col-form-label" for="transport_min_km">Minimum Jarak Transport</label>
-                        <div class="col-sm-10">
-                            <div class="input-group">
-                                <input type="number" class="form-control" id="transport_min_km" name="transport_min_km" step="0.01" min="0" max="1000" placeholder="kosongkan = ikut pengaturan umum" value="{{ old('transport_min_km') }}">
-                                <span class="input-group-text">KM</span>
-                            </div>
-                            <div class="form-text">Jarak Tempuh di bawah angka ini: transport tidak ditagih (Rp0). Kosongkan agar ikut Pengaturan Tagihan (sekarang {{ ($m = \App\Services\PengaturanTagihan::angka('transport_min_km')) > 0 ? \App\Services\MinimumTransport::km($m) . ' km' : 'tanpa minimum' }}). Isi 0 agar mitra ini selalu ditagih.</div>
-                        </div>
-                    </div>
-                    @endif
+                    @include('admin.partials.biaya_batas_transport', ['biaya' => null])
 
                     <div class="row mb-3">
                         <label class="col-sm-2 col-form-label" for="markup_persen">Markup Tenaga</label>

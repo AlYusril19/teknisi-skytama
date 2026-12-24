@@ -215,6 +215,19 @@
                     <div class="text-muted mt-1">Tagihan langsung terbit setelah Setujui, lihat menu Mitra Tidak Terdaftar.</div>
                   </div>
                 @endif
+                @if ($laporan->transport_perlu_manual)
+                  {{-- jarak di luar batas KM & Biaya Transport mitra kosong: admin mengisi uang transport sendiri --}}
+                  <div class="alert alert-warning small p-2 mb-2" data-transport-manual>
+                    <i class="bx bx-error me-1"></i>{{ $laporan->transport_perlu_manual }}
+                    @if ($opsiTagihan)
+                      <div class="input-group input-group-sm mt-1">
+                        <span class="input-group-text">Uang transport Rp</span>
+                        <input type="number" class="form-control" name="transport_manual" step="1" min="0" placeholder="belum diisi" aria-label="Uang transport per orang">
+                        <span class="input-group-text">/orang</span>
+                      </div>
+                    @endif
+                  </div>
+                @endif
                 @if ($laporan->ditagihkan() && $opsiTagihan)
                   <div class="row mb-2">
                     <div class="col-6">
