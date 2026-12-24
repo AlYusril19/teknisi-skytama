@@ -105,10 +105,12 @@ class DiskonTagihan
             return $total; // biaya barang, baris manual tanpa diskon, dll.
         }
         $d = self::persen($t, $diskonLaporan);
-        if ($d <= 0) {
-            return $total;
-        }
         $r = is_array($t->rincian) ? $t->rincian : [];
+        // diskon khusus ganti waktu perjalanan (mesin baru)
+        $potonganWaktu = empty($r['manual']) && str_starts_with($nama, 'Biaya Transport') ? (float) ($r['perjalanan']['potongan_waktu'] ?? 0) : 0.0;
+        if ($d <= 0) {
+            return $total + $potonganWaktu;
+        }
         if (! empty($r['manual'])) {
             // admin memberi diskon lewat ubah manual: nilai sebelum diubah (tanpa "% Off") = nilai asli
             $asal = $r['manual']['sebelum'] ?? null;
@@ -124,14 +126,14 @@ class DiskonTagihan
         }
         $faktor = (100 - $d) / 100;
         if (str_starts_with($nama, 'Biaya Transport')) {
-            // biaya perjalanan (jarak) tidak kena diskon
+            // biaya perjalanan (jarak) tidak kena diskon laporan
             $perjalanan = $r['perjalanan']['total'] ?? null;
             if ($perjalanan === null) {
                 return null;
             }
             $kena = $total - (float) $perjalanan;
 
-            return $kena < 0 ? null : round((float) $perjalanan + $kena / $faktor);
+            return $kena < 0 ? null : round((float) $perjalanan + $potonganWaktu + $kena / $faktor);
         }
 
         return round($total / $faktor);

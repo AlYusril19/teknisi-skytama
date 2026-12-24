@@ -103,7 +103,7 @@
                         <tbody>
                             @foreach ($lap->tagihan as $t)
                                 <tr>
-                                    <td>{{ $t->nama_biaya }}@if ($a = \App\Services\BatasTransport::alasan($t))<div class="small text-muted">{{ $a }}</div>@endif</td>
+                                    <td>{{ $t->nama_biaya }}@if ($a = $t->catatanTransport())<div class="small text-muted">{{ $a }}</div>@endif</td>
                                     <td class="text-end text-nowrap">{{ formatRupiah($t->total_biaya) }}</td>
                                 </tr>
                             @endforeach

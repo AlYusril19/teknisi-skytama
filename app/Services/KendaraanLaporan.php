@@ -295,9 +295,9 @@ class KendaraanLaporan
      *
      *  - Kendaraan (per kendaraan yang berangkat): BBM pulang pergi (+ penyusutan kendaraan mandiri di mesin baru).
      *      rumus lama : jarak x 1,05; BBM = harga/konsumsi per km, tanpa data konsumsi mobil Rp667/km, motor Rp232/km.
-     *      mesin baru : toleransi & tarif default dari Pengaturan Tagihan.
+     *      mesin baru : toleransi & tarif default dari Pengaturan Tagihan. Toleransi hanya untuk biaya kendaraan (berkeliling di sekitar lokasi).
      *  - Waktu (per orang yang ikut, termasuk yang "Bersama"): tarif gaji per jam / 60 x menit perjalanan pulang pergi.
-     *      Menit perjalanan = menit/km kendaraan yang dinaiki x km pp. Yang "Bersama" memakai kendaraan pelapor.
+     *      Menit perjalanan = menit/km kendaraan yang dinaiki x km pp (mesin baru: jarak asli tanpa toleransi, karena jam kerja mulai saat sampai). Yang "Bersama" memakai kendaraan pelapor.
      *      Tarif per jam: rumus lama = gaji (tambah - potong) / 26 / 8; mesin baru = komponen "dasar tarif jam" / pembagi.
      *
      * Laporan lama (tanpa kendaraan per orang): semua ikut kendaraan laporan (atau tarif default, centang mobil),
@@ -331,8 +331,10 @@ class KendaraanLaporan
         $toleransi = $mesinBaru ? PengaturanTagihan::angka('toleransi_jarak_persen') : 5;
         $jarak = (float) $biaya->jarak_tempuh * (1 + $toleransi / 100);
         $pp = $jarak * 2;
+        $ppWaktu = $mesinBaru ? (float) $biaya->jarak_tempuh * 2 : $pp;
         $hasil['jarak_km'] = round($jarak, 2);
-        $hasil['keterangan'] = 'Jarak ' . round($jarak, 2) . ' km (termasuk toleransi ' . $toleransi . '%) x 2 pulang pergi = ' . round($pp, 2) . ' km';
+        $hasil['keterangan'] = 'Jarak ' . round($jarak, 2) . ' km (termasuk toleransi ' . $toleransi . '%) x 2 pulang pergi = ' . round($pp, 2) . ' km'
+            . ($mesinBaru && $toleransi > 0 ? '. Ganti waktu tanpa toleransi: ' . round($ppWaktu / 2, 2) . ' km x 2 = ' . round($ppWaktu, 2) . ' km' : '');
 
         $mobilLama = ! $perOrang && ! empty($lama['mobil']);
         $info = function (?Kendaraan $k) use ($mesinBaru, $mobilLama) {
@@ -411,7 +413,7 @@ class KendaraanLaporan
         foreach ($orang as $o) {
             $naik = $o['kendaraan'] ?? $kendaraanPelapor;
             $i = $info($naik);
-            $menit = $i['menit_per_km'] * $pp;
+            $menit = $i['menit_per_km'] * $ppWaktu;
             $tarifJam = self::tarifPerJam($o['user_id'], $mesinBaru);
             if ($tarifJam === null) {
                 $hasil['peringatan'][] = 'Gaji ' . $o['nama'] . ' belum diatur; ganti waktu perjalanannya Rp0.';

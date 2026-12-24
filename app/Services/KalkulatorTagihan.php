@@ -26,7 +26,8 @@ class KalkulatorTagihan
 
     /**
      * @param array $opsi shift, libur_nasional, mobil, kendaraan (jumlah), diskon, transport_mitra, transport,
-     *                    transport_manual (uang transport per orang bila Biaya Transport mitra kosong & jarak di luar batas)
+     *                    transport_manual (uang transport per orang bila Biaya Transport mitra kosong & jarak di luar batas),
+     *                    diskon_waktu (persen, hanya untuk ganti waktu perjalanan)
      */
     public function hitung(LaporanKerja $laporan, array $opsi = []): array
     {
@@ -171,7 +172,7 @@ class KalkulatorTagihan
         // ---------- perjalanan ----------
         $perjalanan = $this->biayaPerjalanan($laporan, $biaya, $opsi);
         $totalTransport = $tagih ? $totalTransportOrang + $perjalanan['total'] : 0;
-        $transportAsli = $tagih ? $transportOrangAsli + $perjalanan['total'] : 0;
+        $transportAsli = $tagih ? $transportOrangAsli + $perjalanan['total'] + ($perjalanan['potongan_waktu'] ?? 0) : 0;
 
         $sudahAdaTransport = $tagih ? LaporanKerja::samaPelanggan($laporan)
             ->whereDate('tanggal_kegiatan', $laporan->tanggal_kegiatan)
@@ -402,6 +403,16 @@ class KalkulatorTagihan
         ]);
         foreach ($hasil['peringatan'] as $p) {
             $this->peringatan[] = $p;
+        }
+        // diskon khusus ganti waktu, diisi admin per laporan; kendaraan (BBM) tidak ikut
+        $persen = max(0.0, min(100.0, (float) ($opsi['diskon_waktu'] ?? 0)));
+        if ($persen > 0 && $hasil['total_waktu'] > 0) {
+            $potongan = round($hasil['total_waktu'] * $persen / 100);
+            $rp = fn ($n) => 'Rp ' . number_format($n, 0, ',', '.');
+            $hasil['diskon_waktu_persen'] = $persen;
+            $hasil['potongan_waktu'] = $potongan;
+            $hasil['total'] -= $potongan;
+            $hasil['catatan_diskon'] = 'Ganti waktu perjalanan ' . $rp($hasil['total_waktu']) . ', diskon ' . str_replace('.', ',', (string) $persen) . '% = -' . $rp($potongan);
         }
 
         return $hasil;

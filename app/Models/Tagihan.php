@@ -26,6 +26,14 @@ class Tagihan extends Model
     /** Baris berdiskon yang nilai aslinya tidak bisa diketahui (mis. diskon 100%): kolom sebelum diskon dibiarkan kosong. */
     public bool $diskonTidakDiketahui = false;
 
+    /** Keterangan untuk admin di bawah baris transport: alasan batas KM & diskon ganti waktu. Null bila baris sudah diubah manual. */
+    public function catatanTransport(): ?string
+    {
+        $diskon = is_array($this->rincian) && empty($this->rincian['manual']) ? ($this->rincian['perjalanan']['catatan_diskon'] ?? null) : null;
+
+        return implode('. ', array_filter([\App\Services\BatasTransport::alasan($this), $diskon])) ?: null;
+    }
+
     protected static function booted(): void
     {
         // baris tanpa info diskon (biaya barang, baris manual baru): sebelum diskon = nilai tagihan

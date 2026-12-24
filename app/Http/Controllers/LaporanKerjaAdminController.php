@@ -893,6 +893,7 @@ class LaporanKerjaAdminController extends Controller
             'diskon' => (float) $request->diskon,
             'transport_mitra' => $request->boolean('transport_mitra'),
             'transport' => $request->boolean('transport'),
+            'diskon_waktu' => (float) $request->input('diskon_waktu'),
             'transport_manual' => $request->filled('transport_manual') ? (float) $request->input('transport_manual') : null,
             'koreksi_kendaraan' => KendaraanLaporan::koreksiDariRequest($request),
             // mitra tidak terdaftar: Biaya sementara (markup & jarak dari form Accept); diabaikan untuk mitra terdaftar
@@ -951,7 +952,7 @@ class LaporanKerjaAdminController extends Controller
         if (\App\Services\HakAkses::punya('laporan.opsi_tagihan')) {
             return;
         }
-        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan', 'markup_luar', 'jarak_luar', 'transport_manual'] as $kunci) {
+        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan', 'markup_luar', 'jarak_luar', 'transport_manual', 'diskon_waktu'] as $kunci) {
             $request->request->remove($kunci);
             $request->query->remove($kunci);
         }
@@ -1002,11 +1003,13 @@ class LaporanKerjaAdminController extends Controller
             'markup_luar' => 'nullable|numeric|min:0|max:1000',
             'jarak_luar' => 'nullable|numeric|min:0|max:1000',
             'transport_manual' => 'nullable|numeric|min:0|max:100000000',
+            'diskon_waktu' => 'nullable|numeric|min:0|max:100',
             'mitra_luar_nama' => 'nullable|string|max:100',
             'mitra_luar_telepon' => 'nullable|string|max:30',
         ], [  
-            'diskon.min' => 'Diskon tidak boleh kurang dari 0.',  
-            'diskon.max' => 'Diskon tidak boleh lebih dari 100.',  
+            'diskon.min' => 'Diskon gaji tidak boleh kurang dari 0.',  
+            'diskon_waktu.*' => 'Diskon ganti waktu harus berupa angka 0 sampai 100.',
+            'diskon.max' => 'Diskon gaji tidak boleh lebih dari 100.',  
             'kendaraan.min' => 'Kendaraan tidak boleh kurang dari 0.',  
             'kendaraan.max' => 'Kendaraan tidak boleh lebih dari 10.',  
         ]); 

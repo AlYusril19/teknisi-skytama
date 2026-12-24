@@ -442,10 +442,12 @@
                             var tdNama = document.createElement('td');
                             tdNama.textContent = tagihan.nama_biaya;
                             var batas = tagihan.rincian && !tagihan.rincian.manual && (tagihan.rincian.batas_transport || tagihan.rincian.bebas_transport);
-                            if (batas) { // jarak di luar batas KM transport
+                            var perjalanan = tagihan.rincian && !tagihan.rincian.manual && tagihan.rincian.perjalanan;
+                            var catatan = [batas && batas.alasan, perjalanan && perjalanan.catatan_diskon].filter(Boolean).join('. ');
+                            if (catatan) { // jarak di luar batas KM transport / diskon ganti waktu
                                 var alasan = document.createElement('div');
                                 alasan.className = 'small text-muted';
-                                alasan.textContent = batas.alasan;
+                                alasan.textContent = catatan;
                                 tdNama.appendChild(alasan);
                             }
                             tagihanList.appendChild(tdNama);

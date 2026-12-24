@@ -47,6 +47,10 @@
                 '<div class="text-muted">' + rupiah(w.tarif_jam) + '/jam × ' + esc(w.menit) + ' menit</div></div>' +
                 '<div class="text-nowrap">' + rupiah(w.waktu) + '</div></div>';
         });
+        if (p.potongan_waktu > 0) {
+            h += '<div class="d-flex justify-content-between gap-2 text-danger"><span>Diskon ganti waktu ' + esc(p.diskon_waktu_persen) + '%</span>' +
+                '<span class="text-nowrap">-' + rupiah(p.potongan_waktu) + '</span></div>';
+        }
         h += '<div class="d-flex justify-content-between border-top pt-1 fw-semibold"><span>Total perjalanan (' +
             esc(p.jumlah_kendaraan) + ' kendaraan, ' + esc((p.waktu_list || []).length) + ' orang)</span><span>' + rupiah(p.total) + '</span></div>';
         if (ringkas) h += '<div class="text-muted">Masuk ke baris Biaya Transport.</div>';

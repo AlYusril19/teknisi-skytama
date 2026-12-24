@@ -98,8 +98,9 @@ class BatasTransportTest extends TestCase
     {
         $l = $this->terima(3);
         $t = $this->transport($l);
-        // 30.000 + 3 km x 1,05 x 2: BBM 1.462 + ganti waktu 1.638
-        $this->assertSame(33100.0, (float) $t->total_biaya);
+        // 30.000 + 3 km x 1,05 x 2: BBM 1.462 + ganti waktu 1.560 (3 km x 2, tanpa toleransi)
+        $this->assertSame(33022.0, (float) $t->total_biaya);
+        $this->assertEquals([1462, 1560], [$t->rincian['perjalanan']['total_kendaraan'], $t->rincian['perjalanan']['total_waktu']]);
         $this->assertArrayNotHasKey('batas_transport', $t->rincian);
     }
 
@@ -108,8 +109,8 @@ class BatasTransportTest extends TestCase
         $this->batas(5);
         $l = $this->terima(3);
         $t = $this->transport($l);
-        $this->assertSame([15100.0, 15100.0, 0.0], [(float) $t->total_biaya, (float) $t->total_sebelum_diskon, (float) $t->potongan_diskon]);
-        $this->assertEquals(3100, $t->rincian['perjalanan']['total']);
+        $this->assertSame([15022.0, 15022.0, 0.0], [(float) $t->total_biaya, (float) $t->total_sebelum_diskon, (float) $t->potongan_diskon]);
+        $this->assertEquals(3022, $t->rincian['perjalanan']['total']);
         $this->assertSame(40000.0, (float) Tagihan::where('laporan_id', $l->id)->where('nama_biaya', 'Biaya Kerja')->value('total_biaya'));
 
         $alasan = 'Jarak 3 km, di bawah minimum 5 km: uang transport memakai Biaya mitra Rp 12.000 per orang';
@@ -117,8 +118,73 @@ class BatasTransportTest extends TestCase
         $this->get(route('tagihan-laporan.edit', $l->id))->assertOk()->assertSee($alasan);
 
         $p = $this->laporan();
-        $pratinjau = $this->getJson(route('laporan-admin.pratinjau', $p->id))->assertOk()->assertJsonPath('baris.1.total', 15100);
+        $pratinjau = $this->getJson(route('laporan-admin.pratinjau', $p->id))->assertOk()->assertJsonPath('baris.1.total', 15022);
         $this->assertStringContainsString('di bawah minimum 5 km', implode(' ', $pratinjau->json('peringatan')));
+    }
+
+    public function test_toleransi_jarak_hanya_untuk_kendaraan_bukan_ganti_waktu(): void
+    {
+        $biaya = $this->biaya(10);
+        $l = $this->laporan();
+        $hitung = function (string $toleransi, bool $baru) use ($l, $biaya) {
+            PengaturanTagihan::simpan(['toleransi_jarak_persen' => $toleransi]);
+            $r = \App\Services\KendaraanLaporan::rumus($l, $biaya, $baru);
+
+            return [$r['total_kendaraan'], $r['total_waktu'], $r['waktu_list'][0]['menit']];
+        };
+        // 20 km pp x Rp232 dan 20 km x 1,56 menit x Rp10.000/60
+        $this->assertEquals([4640, 5200, 31], $hitung('0', true));
+        $this->assertEquals([4872, 5200, 31], $hitung('5', true));
+        $this->assertEquals([5568, 5200, 31], $hitung('20', true));
+        // rumus lama tetap 5% untuk keduanya: 21 km x 1,56 = 32,76 menit
+        $this->assertSame(33.0, (float) $hitung('20', false)[2]);
+    }
+
+    public function test_diskon_ganti_waktu_persen_per_laporan(): void
+    {
+        $this->biaya(10); // BBM 4.872 (toleransi 5%), ganti waktu 5.200
+        $p = $this->laporan();
+        // dua diskon tersembunyi di balik tombol; terbuka sendiri bila laporannya sudah punya diskon
+        $tertutup = '<div class="collapse " id="diskon-' . $p->id . '"';
+        $this->masuk(1, 'superadmin')->get('/laporan-admin/create')->assertOk()->assertSee($tertutup, false)
+            ->assertSee('Diskon gaji')->assertSee('name="diskon"', false)->assertSee('name="diskon_waktu"', false);
+        $p->update(['diskon' => 5]);
+        $this->get('/laporan-admin/create')->assertOk()->assertDontSee($tertutup, false)->assertSee('<div class="collapse show" id="diskon-' . $p->id . '"', false);
+        $p->update(['diskon' => null]);
+        $this->getJson(route('laporan-admin.pratinjau', $p->id) . '?diskon_waktu=25')->assertOk()
+            ->assertJsonPath('baris.1.total', 30000 + 4872 + 3900)->assertJsonPath('ringkasan.perjalanan.potongan_waktu', 1300);
+
+        $nilai = fn ($t) => [(float) $t->total_biaya, (float) $t->total_sebelum_diskon, (float) $t->potongan_diskon];
+        $this->accept($p, ['diskon_waktu' => 25]);
+        $t = $this->transport($p);
+        $this->assertSame([38772.0, 40072.0, 1300.0], $nilai($t));
+        $this->assertSame(40072.0, \App\Services\DiskonTagihan::hitungBalik($t));
+        $catatan = 'Ganti waktu perjalanan Rp 5.200, diskon 25% = -Rp 1.300';
+        $this->get('/laporan-admin/' . $p->id)->assertSee($catatan);
+        $this->get(route('tagihan-laporan.edit', $p->id))->assertSee($catatan);
+        $this->assertSame(40000.0, (float) Tagihan::where('laporan_id', $p->id)->where('nama_biaya', 'Biaya Kerja')->value('total_biaya'), 'biaya kerja tidak ikut');
+
+        // bersama diskon laporan 10%: uang transport 27.000, BBM penuh, ganti waktu 3.900
+        $this->accept($l = $this->laporan(), ['diskon' => 10, 'diskon_waktu' => 25]);
+        $this->assertSame([35772.0, 40072.0, 4300.0], $nilai($this->transport($l)));
+        $this->assertSame(40072.0, \App\Services\DiskonTagihan::hitungBalik($this->transport($l)));
+
+        $this->accept($penuh = $this->laporan(), ['diskon_waktu' => 100]);
+        $this->assertSame(34872.0, (float) $this->transport($penuh)->total_biaya);
+        $this->accept($tanpa = $this->laporan(), ['diskon_waktu' => '']);
+        $this->assertSame([40072.0, 40072.0, 0.0], $nilai($this->transport($tanpa)));
+        $this->assertArrayNotHasKey('potongan_waktu', $this->transport($tanpa)->rincian['perjalanan']);
+
+        $salah = $this->laporan();
+        $this->put('/laporan-admin/' . $salah->id, ['status' => 'selesai', 'diskon_waktu' => 101])->assertSessionHasErrors('diskon_waktu');
+        $this->assertSame('pending', $salah->refresh()->status);
+
+        // rumus lama: kolom tidak tampil & isian diabaikan
+        PengaturanTagihan::simpan(['tagihan_baru_aktif' => '0']);
+        $this->get('/laporan-admin/create')->assertOk()->assertSee('Diskon gaji')->assertDontSee('name="diskon_waktu"', false);
+        $this->accept($a = $this->laporan());
+        $this->accept($b = $this->laporan(), ['diskon_waktu' => 50]);
+        $this->assertSame((float) $this->transport($a)->total_biaya, (float) $this->transport($b)->total_biaya);
     }
 
     public function test_batas_atas_dan_bawah_tepat_di_angkanya(): void
@@ -212,8 +278,9 @@ class BatasTransportTest extends TestCase
         if (\App\Services\HakAkses::punya('laporan.opsi_tagihan')) {
             $this->markTestSkipped('Operator bawaan punya izin opsi tagihan.');
         }
-        $this->put('/laporan-admin/' . $l->id, ['status' => 'selesai', 'transport_manual' => 99999])->assertSessionHas('success');
+        $this->put('/laporan-admin/' . $l->id, ['status' => 'selesai', 'transport_manual' => 99999, 'diskon_waktu' => 100])->assertSessionHas('success');
         $this->assertSame(0.0, $this->uang($l));
+        $this->assertArrayNotHasKey('potongan_waktu', $this->transport($l)->rincian['perjalanan']);
     }
 
     public function test_mitra_tidak_terdaftar_memakai_transport_cadangan(): void

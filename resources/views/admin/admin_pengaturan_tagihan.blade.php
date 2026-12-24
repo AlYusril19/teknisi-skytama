@@ -288,6 +288,7 @@
                         <input type="number" class="form-control" name="toleransi_jarak_persen" step="0.1" min="0" value="{{ $v('toleransi_jarak_persen') }}" required>
                         <span class="input-group-text">%</span>
                     </div>
+                    <div class="form-text">Hanya untuk biaya kendaraan (BBM), tidak menambah ganti waktu.</div>
                 </div>
                 @foreach (['transport_min_km' => 'Minimum', 'transport_max_km' => 'Maksimum'] as $kunciBatas => $labelBatas)
                     <div class="col-md-4">
@@ -306,7 +307,7 @@
                 </div>
                 <div class="col-12">
                     <label class="form-label">Ganti waktu perjalanan</label>
-                    <div class="form-text mt-0">Dihitung per orang yang ikut: tarif gaji per jam ÷ 60 × menit perjalanan pulang-pergi (menit/km kendaraan yang dinaiki × km). Tidak lagi memakai tarif tetap per menit.</div>
+                    <div class="form-text mt-0">Dihitung per orang yang ikut: tarif gaji per jam ÷ 60 × menit perjalanan pulang-pergi (menit/km kendaraan yang dinaiki × km asli, tanpa toleransi jarak). Tidak lagi memakai tarif tetap per menit.</div>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">Waktu tempuh motor</label>

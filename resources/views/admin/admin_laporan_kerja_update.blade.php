@@ -229,26 +229,30 @@
                   </div>
                 @endif
                 @if ($laporan->ditagihkan() && $opsiTagihan)
-                  <div class="row mb-2">
-                    <div class="col-6">
-                      <div class="input-group mt-0">
-                        <input type="number" class="form-control" name="diskon" placeholder="diskon"
-                          value="{{ $laporan->diskon ?? '' }}">
+                  {{-- jumlah kendaraan manual hanya untuk laporan lama; laporan baru memakai kendaraan per orang dari teknisi --}}
+                  @unless ($laporan->kendaraan_per_orang)
+                    <div class="mb-2 {{ $laporan->transport_hari_ini ? 'kendaraan-wrapper d-none' : '' }}">
+                      <input type="number" class="form-control" name="kendaraan" placeholder="jumlah kendaraan" min="0">
+                    </div>
+                  @endunless
+                  {{-- diskon jarang dipakai: disembunyikan, dibuka lewat tombol; persen yang terisi tetap tertulis di tombolnya --}}
+                  <button type="button" class="btn btn-sm btn-outline-secondary mb-2" data-bs-toggle="collapse" data-bs-target="#diskon-{{ $laporan->id }}" aria-controls="diskon-{{ $laporan->id }}" aria-expanded="{{ $laporan->diskon > 0 ? 'true' : 'false' }}">
+                    <i class="bx bx-purchase-tag me-1"></i>Diskon<span data-ringkas-diskon></span>
+                  </button>
+                  <div class="collapse {{ $laporan->diskon > 0 ? 'show' : '' }}" id="diskon-{{ $laporan->id }}" data-diskon-laporan>
+                    <div class="input-group input-group-sm mb-2">
+                      <span class="input-group-text">Diskon gaji</span>
+                      <input type="number" class="form-control" name="diskon" data-label="gaji" step="0.01" min="0" max="100" placeholder="0" value="{{ $laporan->diskon ?? '' }}" aria-label="Diskon gaji karyawan dalam persen">
+                      <span class="input-group-text">%</span>
+                    </div>
+                    @if (\App\Services\PengaturanTagihan::mesinBaruAktif())
+                      {{-- diskon khusus ganti waktu perjalanan (mesin baru); BBM & uang transport tidak ikut --}}
+                      <div class="input-group input-group-sm mb-2">
+                        <span class="input-group-text">Diskon ganti waktu</span>
+                        <input type="number" class="form-control" name="diskon_waktu" data-label="ganti waktu" step="0.01" min="0" max="100" placeholder="0" aria-label="Diskon ganti waktu perjalanan dalam persen">
                         <span class="input-group-text">%</span>
                       </div>
-                    </div>
-                    {{-- jumlah kendaraan manual hanya untuk laporan lama; laporan baru memakai kendaraan per orang dari teknisi --}}
-                    @unless ($laporan->kendaraan_per_orang)
-                    @if ($laporan->transport_hari_ini)
-                      <div class="kendaraan-wrapper d-none col-6">
-                        <input type="number" class="form-control" name="kendaraan" placeholder="jumlah kendaraan" min="0">
-                      </div>
-                      @else
-                        <div class="col-6">
-                          <input type="number" class="form-control" name="kendaraan" placeholder="jumlah kendaraan" min="0">
-                        </div>
                     @endif
-                    @endunless
                   </div>
                 @endif
 
@@ -423,6 +427,22 @@
 </script>
 
 {{-- komentar laporan: modal live chat & badge di-handle global oleh layouts/partials/chat_laporan --}}
+
+{{-- diskon tersembunyi: tulis persen yang terisi di tombolnya, dan buka lagi bila isiannya ditolak browser --}}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('[data-diskon-laporan]').forEach(function (kotak) {
+    const ringkas = document.querySelector('[data-bs-target="#' + kotak.id + '"] [data-ringkas-diskon]');
+    const tulis = function () {
+      const isi = [...kotak.querySelectorAll('input')].filter((i) => Number(i.value) > 0).map((i) => i.dataset.label + ' ' + i.value + '%');
+      ringkas.textContent = isi.length ? ': ' + isi.join(', ') : '';
+    };
+    kotak.addEventListener('input', tulis);
+    kotak.addEventListener('invalid', () => bootstrap.Collapse.getOrCreateInstance(kotak, { toggle: false }).show(), true);
+    tulis();
+  });
+});
+</script>
 
 {{-- pratinjau tagihan sebelum Accept --}}
 <script src="{{ asset('js/pratinjau-tagihan.js') }}?v={{ filemtime(public_path('js/pratinjau-tagihan.js')) }}"></script>

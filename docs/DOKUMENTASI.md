@@ -414,10 +414,10 @@ Semua angka dari `PengaturanTagihan::DEFAULTS` (bisa diubah di menu *Pengaturan 
 | Lembur | Jam di luar jam normal, dibulatkan ke atas, pengali bertingkat `lembur_tingkat`; hari libur (menu Hari Libur) pakai `libur_tingkat` |
 | Tim | Dihitung per orang dengan jam masing-masing (§6.3); helper/magang memakai tarifnya sendiri |
 | Transport | 1× per mitra per hari (laporan berikutnya hanya bila admin mencentang); per orang dari komponen gaji (gaji transport), atau Biaya Transport mitra bila jaraknya di luar batas KM (§7.2a) |
-| Perjalanan | jarak `biaya.jarak_tempuh` × (1 + `toleransi_jarak_persen`); BBM dari kendaraan (atau `bbm_per_km_motor/mobil`); waktu tempuh × `biaya_waktu_per_menit` |
+| Perjalanan | **Biaya kendaraan**: jarak `biaya.jarak_tempuh` × (1 + `toleransi_jarak_persen`) × 2; BBM dari kendaraan (atau `bbm_per_km_motor/mobil`) + penyusutan. **Ganti waktu** per orang: jarak asli × 2 (tanpa toleransi, keputusan owner 24 Des 2026: jam kerja mulai saat sampai) × menit per km × tarif gaji per jam ÷ 60. Rumus lama tetap memakai jarak × 1,05 untuk keduanya |
 | Kendaraan pribadi | Penyusutan per km (kolom tagihan di `kendaraan`) |
 | Markup | `markup_persen`, bisa ditimpa per mitra di halaman Biaya |
-| Diskon | Persen dari admin saat approve |
+| Diskon | Dua kolom persen di kartu approval, tersembunyi di balik tombol **Diskon** (terbuka sendiri bila sudah terisi). **Diskon gaji** (`diskon`, kedua mesin; rumusnya tidak berubah): mengenai Kerja, Lembur, dan uang transport per orang. **Diskon ganti waktu** (`diskon_waktu`, hanya mesin baru): persen khusus untuk ganti waktu perjalanan, BBM tidak ikut; tersimpan di `rincian.perjalanan` (`diskon_waktu_persen`, `potongan_waktu`) dan ikut `potongan_diskon` |
 | Barang | Σ harga jual × jumlah dari transaksi Gudang |
 
 Usulan perubahan rumus yang belum dikerjakan: `docs/USULAN-REVISI-TAGIHAN.md`.
