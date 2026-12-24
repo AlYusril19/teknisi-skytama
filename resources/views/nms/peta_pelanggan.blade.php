@@ -37,6 +37,7 @@
   .info-kotak .baris span:last-child { font-family: var(--mono); text-align: right; }
   .info-kotak .judul-kecil { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--redup); margin: 12px 0 4px; }
   .info-kotak .daftar-kecil { font-size: 12px; }
+  .info-kotak .user-pel { display: block; font-size: 11px; font-weight: 400; color: var(--redup); overflow-wrap: anywhere; }
   .info-kotak .daftar-kecil div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }
   .info-kotak .bulat { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
   .info-kotak .petunjuk { font-size: 11.5px; color: var(--redup); margin-top: 12px; line-height: 1.5; }
@@ -588,6 +589,8 @@
   const bps = v => satuan(v, [[1e9, 'Gbps'], [1e6, 'Mbps'], [1e3, 'kbps']], 'bps');
   const byte = v => satuan(v, [[1e12, 'TB'], [1e9, 'GB'], [1e6, 'MB'], [1e3, 'KB']], 'B');
   const WARNA_KUALITAS = { baik: '#86efac', buruk: '#fbbf24', tak_balas: '#94a3b8' };
+  /** User PPPoE kecil di bawah nama; tanpa nama, username sudah jadi judulnya. */
+  const userPel = c => c.nama ? `<small class="user-pel">${esc(c.u)}</small>` : '';
   /** Satu baris di daftar ODP: trafik bila online, lama putus bila offline. */
   const ringkasPel = c => c.status === 'offline' ? `offline ${sejak(c.sejak)}` : c.status === 'online' ? `↓ ${bps(c.unduh)} · ↑ ${bps(c.unggah)}${c.kualitas === 'buruk' ? ' · <b style="color:#fbbf24">ping buruk</b>' : ''}`
     : c.status === 'abaikan' ? 'tidak dipantau' : 'tidak diketahui';
@@ -637,7 +640,7 @@
     if (t.jenis === 'odp') {
       const isi = [...(pelPer[t.id] || [])].sort((a, b) => (URUT_PEL[a.status] - URUT_PEL[b.status]) || (a.nama || a.u).localeCompare(b.nama || b.u, 'id', { numeric: true }));
       h += `<div class="judul-kecil">Pelanggan di ODP ini (${isi.length})</div>` + (isi.length ? '<div class="daftar-lihat">' + isi.map(c =>
-        `<div class="brs">${bulat(WARNA[c.status] || '#475569')}<span>${esc(c.nama || c.u)}<small>${ringkasPel(c)}</small></span><button type="button" class="tombol kecil" data-lihat="${t.id}" data-u="${esc(c.u)}" aria-label="Lihat ${esc(c.nama || c.u)}">Lihat</button></div>`).join('') + '</div>'
+        `<div class="brs">${bulat(WARNA[c.status] || '#475569')}<span>${esc(c.nama || c.u)}${userPel(c)}<small>${ringkasPel(c)}</small></span><button type="button" class="tombol kecil" data-lihat="${t.id}" data-u="${esc(c.u)}" aria-label="Lihat ${esc(c.nama || c.u)}">Lihat</button></div>`).join('') + '</div>'
         : '<div class="petunjuk" style="margin-top:4px">Belum ada pelanggan dipasang.</div>');
     }
     if (odpBawah.length) h += `<div class="judul-kecil">${t.jenis === 'odp' ? 'ODP estafet' : 'Daftar ODP'} (${odpBawah.length})</div><div class="daftar-lihat">` + odpBawah.map(o =>
@@ -645,7 +648,7 @@
     const off = (t.jenis === 'odp' ? turunan(t.id) : [t.id, ...turunan(t.id)]).flatMap(i => (pelPer[i] || []).filter(c => c.status === 'offline'));
     if (off.length) {
       h += `<div class="judul-kecil">Pelanggan offline${t.jenis === 'odp' ? ' di ODP estafet' : ''} (${off.length})</div><div class="daftar-kecil">` +
-        off.slice(0, 15).map(c => `<div><span>${esc(c.nama || c.u)}</span><span class="redup">${sejak(c.sejak)}</span></div>`).join('') +
+        off.slice(0, 15).map(c => `<div><span>${esc(c.nama || c.u)}${userPel(c)}</span><span class="redup">${sejak(c.sejak)}</span></div>`).join('') +
         (off.length > 15 ? `<div class="redup">… ${off.length - 15} lainnya</div>` : '') + '</div>';
     }
     if (t.maps && !sederhana) h += `<div class="petunjuk"><a href="${esc(t.maps)}" target="_blank" rel="noopener"><i class="bx bx-map"></i> Buka di Google Maps</a></div>`;
@@ -653,9 +656,9 @@
   };
   const isiPel = c => {
     const odp = byId[c.titik_id];
-    return `<h3><span class="bulat" style="background:${WARNA[c.status]};${c.status === 'abaikan' ? 'border:1px solid #475569' : ''}"></span>${esc(c.nama || c.u)}</h3>` +
+    return `<h3><span class="bulat" style="background:${WARNA[c.status]};${c.status === 'abaikan' ? 'border:1px solid #475569' : ''}"></span>${esc(c.nama || c.u)}</h3>${userPel(c)}` +
       `<div class="sub">${esc(LABEL_PEL[c.status] || c.status)}${c.sejak ? ' · sejak ' + sejak(c.sejak) : ''}</div>` +
-      ukurPel(c) + baris('Kode', esc(c.kode || '–')) + baris('Username', esc(c.u)) + baris('ODP', esc(odp ? odp.nama : '–')) +
+      ukurPel(c) + baris('Kode', esc(c.kode || '–')) + baris('ODP', esc(odp ? odp.nama : '–')) +
       baris('Router', esc(c.router || '–')) + baris('IP', esc(c.ip || '–')) + baris('Terakhir terlihat', sejak(c.terlihat)) +
       (c.isolir ? '<div class="petunjuk">Isolir / nonaktif / belum pernah online di Billing: tidak dihitung saat menentukan ODP down.</div>' : '') +
       (!kunci ? '<div class="petunjuk">Klik supaya detailnya tetap terbuka.</div>'
@@ -675,7 +678,7 @@
     return `<h3>${total ? bulat(WARNA.offline) : ''}Pelanggan offline (${total})</h3>` + (total ? `<div class="sub">di ${odp.length} ODP</div>` : '<div class="petunjuk">Semua pelanggan yang dipantau sedang online.</div>') +
       odp.map(([t, off]) => `<div class="judul-kecil">${esc(namaT(t))} · ${off.length} dari ${t.pantau}${['down', 'terdampak'].includes(t.status) ? ` · <span style="color:${WARNA[t.status]}">${t.status === 'down' ? 'ODP down' : 'terdampak'}</span>` : ''}</div><div class="daftar-lihat">` +
         off.sort((a, b) => (a.nama || a.u).localeCompare(b.nama || b.u, 'id', { numeric: true })).map(c =>
-          `<div class="brs">${bulat(WARNA.offline)}<span>${esc(c.nama || c.u)}<small>${ringkasPel(c)}</small></span><button type="button" class="tombol kecil" data-lihat="${t.id}" data-u="${esc(c.u)}" aria-label="Lihat ${esc(c.nama || c.u)}">Lihat</button></div>`).join('') + '</div>').join('');
+          `<div class="brs">${bulat(WARNA.offline)}<span>${esc(c.nama || c.u)}${userPel(c)}<small>${ringkasPel(c)}</small></span><button type="button" class="tombol kecil" data-lihat="${t.id}" data-u="${esc(c.u)}" aria-label="Lihat ${esc(c.nama || c.u)}">Lihat</button></div>`).join('') + '</div>').join('');
   };
   let geserOffline = 0; // posisi gulir daftar offline, dipakai saat kembali dari detail pelanggan
   const bukaOffline = (gulir = 0) => {
