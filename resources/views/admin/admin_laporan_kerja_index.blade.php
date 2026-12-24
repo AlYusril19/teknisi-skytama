@@ -441,6 +441,13 @@
                             tagihanList.appendChild(tdNo);
                             var tdNama = document.createElement('td');
                             tdNama.textContent = tagihan.nama_biaya;
+                            var bebas = tagihan.rincian && tagihan.rincian.bebas_transport;
+                            if (bebas && Number(tagihan.total_biaya) === 0) { // jarak di bawah minimum KM
+                                var alasan = document.createElement('div');
+                                alasan.className = 'small text-muted';
+                                alasan.textContent = bebas.alasan;
+                                tdNama.appendChild(alasan);
+                            }
                             tagihanList.appendChild(tdNama);
                             var tdBiaya = document.createElement('td');
                             tdBiaya.setAttribute('align', 'right');

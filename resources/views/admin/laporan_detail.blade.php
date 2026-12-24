@@ -95,7 +95,7 @@
                     <h6 class="text-muted text-uppercase small mb-2">Tagihan</h6>
                     <table class="table table-sm mb-0">
                         @foreach ($tagihan as $t)
-                            <tr><td>{{ $t->nama_biaya }}</td><td class="text-end">Rp {{ number_format((float) $t->total_biaya, 0, ',', '.') }}</td></tr>
+                            <tr><td>{{ $t->nama_biaya }}@if ($a = \App\Services\MinimumTransport::alasan($t))<div class="small text-muted">{{ $a }}</div>@endif</td><td class="text-end">Rp {{ number_format((float) $t->total_biaya, 0, ',', '.') }}</td></tr>
                         @endforeach
                         <tr class="fw-bold"><td>Total</td><td class="text-end">Rp {{ number_format((float) $tagihan->sum('total_biaya'), 0, ',', '.') }}</td></tr>
                     </table>

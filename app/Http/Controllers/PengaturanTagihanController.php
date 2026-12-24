@@ -49,6 +49,7 @@ class PengaturanTagihanController extends Controller
             'libur_tingkat.*.pengali' => 'required|numeric|min:0.1|max:10',
             'mitra_luar_markup_persen' => 'nullable|numeric|min:0|max:1000',
             'mitra_luar_transport' => 'nullable|numeric|min:0',
+            'transport_min_km' => 'nullable|numeric|min:0|max:1000',
             'invoice_nama_usaha' => 'nullable|string|max:100',
             'invoice_kontak' => 'nullable|string|max:150',
             'invoice_logo_file' => 'nullable|image|mimes:png,jpg,jpeg,webp|max:1024',
@@ -59,6 +60,7 @@ class PengaturanTagihanController extends Controller
             'lembur_tingkat.*.pengali' => 'pengali (lembur)',
             'libur_tingkat.*.mulai_jam' => 'mulai jam ke- (hari libur)',
             'libur_tingkat.*.pengali' => 'pengali (hari libur)',
+            'transport_min_km' => 'minimum jarak transport',
         ]);
 
         $data = $request->only(array_keys(self::ANGKA));
@@ -87,6 +89,9 @@ class PengaturanTagihanController extends Controller
         }
         if ($request->has('mitra_luar_transport')) {
             $data['mitra_luar_transport'] = $request->filled('mitra_luar_transport') ? $request->input('mitra_luar_transport') : '0';
+        }
+        if ($request->has('transport_min_km')) { // kosong = tanpa minimum
+            $data['transport_min_km'] = $request->filled('transport_min_km') ? $request->input('transport_min_km') : '0';
         }
         if ($request->has('invoice_nama_usaha')) {
             $data['invoice_nama_usaha'] = trim((string) $request->input('invoice_nama_usaha')) ?: 'Skytama';

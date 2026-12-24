@@ -42,6 +42,7 @@
                             <td>
                                 <input type="hidden" name="baris[{{ $i }}][id]" value="{{ $t->id }}">
                                 <input type="text" class="form-control" name="baris[{{ $i }}][nama_biaya]" value="{{ old("baris.$i.nama_biaya", $t->nama_biaya) }}" maxlength="255">
+                                @if ($a = \App\Services\MinimumTransport::alasan($t))<div class="small text-muted mt-1">{{ $a }}</div>@endif
                                 @if (!empty($t->rincian['manual']))
                                     <div class="small text-muted mt-1">diubah manual oleh {{ $t->rincian['manual']['oleh'] ?? '-' }} ({{ $t->rincian['manual']['pada'] ?? '' }})</div>
                                 @endif

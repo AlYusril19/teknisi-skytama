@@ -17,6 +17,7 @@ class Biaya extends Model
         'kabel', 
         'transport',
         'jarak_tempuh',
+        'transport_min_km',
         'markup_persen',
     ];
 }

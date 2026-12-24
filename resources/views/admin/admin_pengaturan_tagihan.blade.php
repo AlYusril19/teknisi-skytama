@@ -289,7 +289,16 @@
                         <span class="input-group-text">%</span>
                     </div>
                 </div>
-                <div class="col-md-8">
+                <div class="col-md-4">
+                    <label class="form-label" for="transport_min_km">Minimum jarak transport</label>
+                    <div class="input-group">
+                        <input type="number" class="form-control" id="transport_min_km" name="transport_min_km" step="0.01" min="0" max="1000" value="{{ $v('transport_min_km') }}" placeholder="0">
+                        <span class="input-group-text">km</span>
+                    </div>
+                    <div class="form-text">Mitra yang jaraknya di bawah angka ini tidak ditagih transport (Rp0). Tepat di angka ini tetap ditagih. 0 = tanpa minimum.
+                        Dibandingkan dengan jarak sekali jalan, berlaku di rumus lama dan mesin baru, dan bisa ditimpa per mitra di menu <a href="{{ route('biaya-admin.index') }}">Biaya</a>.</div>
+                </div>
+                <div class="col-md-4">
                     <label class="form-label">Ganti waktu perjalanan</label>
                     <div class="form-text mt-0">Dihitung per orang yang ikut: tarif gaji per jam ÷ 60 × menit perjalanan pulang-pergi (menit/km kendaraan yang dinaiki × km). Tidak lagi memakai tarif tetap per menit.</div>
                 </div>

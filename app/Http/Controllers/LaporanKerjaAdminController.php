@@ -428,6 +428,7 @@ class LaporanKerjaAdminController extends Controller
                 if (!$hasil['ok']) {
                     return redirect()->back()->with('error', $hasil['error']);
                 }
+                $hasil = $this->minimumTransport($laporan, $request, $hasil);
                 foreach ($hasil['baris'] as $baris) {
                     $this->createTagihan($laporan->id, $baris['nama'], $baris['total'], $baris['rincian'], $baris['sebelum_diskon'] ?? null, (float) $request->diskon);
                 }
@@ -437,6 +438,7 @@ class LaporanKerjaAdminController extends Controller
                 if (! $hasil['ok']) {
                     return redirect()->back()->with('error', $hasil['error']);
                 }
+                $hasil = $this->minimumTransport($laporan, $request, $hasil);
                 foreach ($hasil['baris'] as $b) {
                     $this->createTagihan($laporan->id, $b['nama'], $b['total'], $b['rincian'], $b['sebelum_diskon'] ?? null, (float) $request->diskon);
                 }
@@ -867,6 +869,13 @@ class LaporanKerjaAdminController extends Controller
         }
     }
 
+    /** Jarak mitra di bawah minimum KM: Biaya Transport jadi Rp0. Berlaku untuk hasil rumus lama & mesin baru. */
+    private function minimumTransport(LaporanKerja $laporan, Request $request, array $hasil): array
+    {
+        return \App\Services\MinimumTransport::terapkan($laporan, $hasil,
+            $laporan->isMitraLuar() ? MitraLuarTagihan::biaya(...array_values(MitraLuarTagihan::isianAdmin($request))) : null);
+    }
+
     /** Opsi dari form Accept yang dipakai mesin hitung tagihan. */
     private function opsiTagihan(Request $request): array
     {
@@ -919,6 +928,7 @@ class LaporanKerjaAdminController extends Controller
                     ],
                 ];
             }
+            $hasil = $this->minimumTransport($laporan, $request, $hasil);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Pratinjau tagihan gagal untuk laporan ' . $laporan->id . ': ' . $e->getMessage());
             $hasil = ['ok' => false, 'error' => 'Perhitungan gagal: ' . $e->getMessage(), 'baris' => [], 'total' => 0, 'peringatan' => [], 'ringkasan' => []];

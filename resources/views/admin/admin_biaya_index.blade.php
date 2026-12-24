@@ -35,7 +35,11 @@
                             {{-- <td align="center">{{ formatRupiah($data['biaya']->jam_lembur) }}</td> --}}
                             {{-- <td align="center">{{ formatRupiah($data['biaya']->kabel) }}</td> --}}
                             <td align="center">{{ formatRupiah($data['biaya']->transport) }}</td>
-                            <td align="center">{{ $data['biaya']->jarak_tempuh ?? 0 }} KM</td>
+                            <td align="center">{{ $data['biaya']->jarak_tempuh ?? 0 }} KM
+                                @if ($data['biaya']->transport_min_km !== null)
+                                    <div class="small text-muted">{{ $data['biaya']->transport_min_km > 0 ? 'transport min. ' . \App\Services\MinimumTransport::km($data['biaya']->transport_min_km) . ' km' : 'transport selalu ditagih' }}</div>
+                                @endif
+                            </td>
                             <td align="center">
                                 <div class="dropdown">
                                     <button type="button" class="btn p-0 dropdown-toggle hide-arrow" data-bs-toggle="dropdown">

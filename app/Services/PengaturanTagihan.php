@@ -44,6 +44,8 @@ class PengaturanTagihan
         // perjalanan (sebelumnya ditulis di kode)
         'toleransi_jarak_persen' => '5',
         'biaya_waktu_per_menit' => '274',
+        // jarak mitra (sekali jalan) di bawah angka ini = Biaya Transport Rp0 (MinimumTransport); 0 = tanpa minimum, bisa ditimpa per mitra di Biaya
+        'transport_min_km' => '0',
         'menit_per_km_motor' => '1.56',
         'menit_per_km_mobil' => '1.76',
         'bbm_per_km_motor' => '232', // dipakai jika laporan tidak memilih kendaraan
