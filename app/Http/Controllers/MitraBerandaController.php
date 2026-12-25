@@ -21,10 +21,10 @@ class MitraBerandaController extends Controller
         $userRole = session('user_role'); // Ambil role user dari session
         $userId = session('user_id'); // Ambil role user dari session
 
-        $customerId = getCustomerId($userId)->first();
+        ['ids' => $customerIds, 'keterangan' => $keteranganPelanggan] = \App\Services\PelangganMitra::untuk($userId);
 
         // status dikelompokkan: dulu orWhere tanpa kurung ikut memuat tagihan "angsur" pelanggan mitra lain
-        $penagihan = Penagihan::where('customer_id', $customerId)
+        $penagihan = Penagihan::whereIn('customer_id', $customerIds)
             ->whereIn('status', ['baru', 'angsur'])
             ->get();
         
@@ -32,6 +32,7 @@ class MitraBerandaController extends Controller
             'userName' => $userName, 
             'userRole' => $userRole,
             'penagihan' => $penagihan,
+            'keteranganPelanggan' => $keteranganPelanggan,
         ]);
     }
 

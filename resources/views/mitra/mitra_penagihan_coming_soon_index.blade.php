@@ -10,6 +10,7 @@
 @endphp
 
 @include('mitra.navbar_penagihan')
+@include('mitra.keterangan_pelanggan')
 
 <div class="alert alert-info d-flex gap-2 align-items-start mb-4" role="note">
     <i class="bx bx-info-circle fs-4"></i>
@@ -74,12 +75,15 @@
     <div class="col-xl-5">
         <div class="card h-100">
             <h5 class="card-header">Pembelian barang</h5>
-            @if (! $tagihanBarang)
+            @if ($barangGagal)
+                <div class="card-body text-warning" role="status"><i class="bx bx-error me-1"></i> Data pembelian barang belum bisa dimuat lengkap. Perkiraan total mungkin belum termasuk barang. Coba lagi nanti.</div>
+            @endif
+            @if (! $tagihanBarang && ! $barangGagal)
                 <div class="card-body text-center text-muted py-5">
                     <i class="bx bx-package bx-md d-block mb-2"></i>
                     Tidak ada pembelian barang yang belum ditagihkan.
                 </div>
-            @else
+            @elseif ($tagihanBarang)
                 <div class="list-group list-group-flush">
                     @foreach ($tagihanBarang as $data)
                         <div class="list-group-item py-3">

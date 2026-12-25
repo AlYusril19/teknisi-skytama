@@ -470,6 +470,10 @@ sequenceDiagram
 
 Status penagihan: `baru → angsur → lunas` (`tanggal_lunas`). Hapus pembayaran pada tagihan lunas hanya superadmin.
 
+**Akun mitra ↔ pelanggan (`PelangganMitra`).** Portal mitra mencari tagihan lewat customer Gudang yang `mitra_id`-nya = akun itu (Gudang → Customer → *User Mitra*).
+Akun yang belum dihubungkan melihat keterangan "belum dihubungkan", bukan data. Selalu saring dengan `whereIn($ids)`; `where('customer_id', null)` memuat data pihak lain.
+Tagihan *mitra tidak terdaftar* lama tidak ikut pindah ke akun baru.
+
 **Persetujuan superadmin (`PersetujuanPembayaran`, keputusan owner 23 Des 2026).** Saklar `pembayaran_perlu_persetujuan` di Pengaturan Tagihan
 (hanya superadmin yang bisa mengubahnya), default `0` = aturan lama di atas. Tabel `pengajuan_pembayaran` = pengajuan sekaligus riwayatnya.
 

@@ -21,6 +21,7 @@
 @endphp
 
 @include('mitra.navbar_penagihan')
+@include('mitra.keterangan_pelanggan')
 
 <div class="row g-3 mb-4">
     @foreach ([

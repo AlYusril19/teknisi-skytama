@@ -7,8 +7,10 @@ use App\Models\LaporanKerja;
 use App\Models\Penagihan;
 use App\Models\Penjualan;
 use App\Models\UserApi;
+use App\Services\PelangganMitra;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class PenagihanMitraController extends Controller
 {
@@ -25,14 +27,8 @@ class PenagihanMitraController extends Controller
         $bulanDipilih = $request->input('bulan', $now->month); // Default bulan sekarang
         $tahunDipilih = $request->input('tahun', $now->year); // Default tahun sekarang
 
-        // Ambil data customer dari API
-        $customers = ApiResponse::get('/api/get-customer')->json();
-
-        // Filter customer berdasarkan mitra_id yang sesuai dengan user_id yang sedang login
-        $filteredCustomers = collect($customers)->where('mitra_id', $userId);
-
-        // Ambil customer_id dari data customer yang sudah difilter
-        $customerIds = $filteredCustomers->pluck('id'); // Ambil semua customer_id
+        // semua pelanggan yang terhubung ke akun mitra ini (kosong = belum dihubungkan admin)
+        ['ids' => $customerIds, 'keterangan' => $keteranganPelanggan] = PelangganMitra::untuk($userId);
 
         $penagihans = Penagihan::with('laporan_kerja.tagihan', 'penjualan', 'pembayaran')
             ->whereYear('tanggal_tagihan', $tahunDipilih)
@@ -40,7 +36,7 @@ class PenagihanMitraController extends Controller
             ->orderByRaw("FIELD(status, 'baru', 'angsur', 'lunas')")
             ->orderBy('tanggal_tagihan', 'desc')
             ->get();
-        return view('mitra.mitra_penagihan_index', compact('penagihans', 'tahunDipilih'));
+        return view('mitra.mitra_penagihan_index', compact('penagihans', 'tahunDipilih', 'keteranganPelanggan'));
     }
 
     public function indexComingSoon(Request $request)
@@ -52,11 +48,12 @@ class PenagihanMitraController extends Controller
 
         // Ambil user_id dari session
         $userId = session('user_id');
-        $customerId = getCustomerId($userId)->first();
+        // akun yang belum terhubung: daftar kosong (dulu customer_id null = memuat laporan pihak lain, lalu error)
+        ['ids' => $customerIds, 'keterangan' => $keteranganPelanggan] = PelangganMitra::untuk($userId);
 
         $tagihan = LaporanKerja::with('tagihan')
             ->whereYear('tanggal_kegiatan', $tahunDipilih)
-            ->where('customer_id', $customerId)
+            ->whereIn('customer_id', $customerIds)
             ->where('status', 'selesai')
             ->whereNull('penagihan_id')
             ->get();
@@ -66,7 +63,23 @@ class PenagihanMitraController extends Controller
             $lap->support = getTeknisi($lap);
         }
 
-        $tagihansBarang = ApiResponse::get('/api/get-penjualan-mitra/'. $customerId . '?bulan='. $bulanDipilih .'&tahun=' . $tahunDipilih)->json();
+        // gudang gagal menjawab: halaman tetap terbuka, pembelian barang diberi keterangan
+        $tagihansBarang = [];
+        $barangGagal = false;
+        foreach ($customerIds as $customerId) {
+            try {
+                $respons = ApiResponse::get('/api/get-penjualan-mitra/'. $customerId . '?bulan='. $bulanDipilih .'&tahun=' . $tahunDipilih);
+                $isi = $respons->json();
+            } catch (\Illuminate\Http\Client\ConnectionException $e) {
+                $respons = $isi = null;
+            }
+            if (! $respons?->successful() || ! is_array($isi) || ! array_is_list($isi)) {
+                $barangGagal = true;
+                Log::warning('Pembelian barang mitra gagal dimuat dari Gudang', ['customer_id' => $customerId, 'status' => $respons?->status()]);
+                continue;
+            }
+            $tagihansBarang = array_merge($tagihansBarang, $isi);
+        }
         $tagihanBarang = [];
         foreach ($tagihansBarang as $tagihanBaru) {
             $existingRecord = Penjualan::where('penjualan_id', $tagihanBaru['id'])->first();
@@ -80,6 +93,8 @@ class PenagihanMitraController extends Controller
             'tagihan',
             'tahunDipilih',
             'tagihanBarang',
+            'barangGagal',
+            'keteranganPelanggan',
         ]));
     }
 
