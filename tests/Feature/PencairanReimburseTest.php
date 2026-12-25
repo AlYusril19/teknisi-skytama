@@ -24,11 +24,15 @@ class PencairanReimburseTest extends TestCase
     private const BUDI = 501;
     private const ANI = 502;
 
+    private int $rekSumber;
+
     protected function setUp(): void
     {
         parent::setUp();
         Storage::fake('public');
+        Storage::fake('local');
         $this->palsukanApi();
+        $this->rekSumber = \App\Models\RekeningBank::create(['nama_bank' => 'BCA', 'nomor_rekening' => '123', 'atas_nama' => 'PT Uji', 'aktif' => true])->id;
     }
 
     private function su(): static
@@ -54,6 +58,7 @@ class PencairanReimburseTest extends TestCase
 
         return $this->su()->from(route('pencairan-reimburse.index'))->post(route('pencairan-reimburse.cairkan'), $isi + [
             'user_id' => $user, 'periode' => '2026-12', 'reimburse_ids' => $ids, 'metode' => 'transfer',
+            'rekening_sumber_id' => $this->rekSumber, 'kas_id' => 1, 'tanggal_bayar' => now()->toDateString(),
         ]);
     }
 
@@ -77,7 +82,7 @@ class PencairanReimburseTest extends TestCase
             [$p->periode, (int) $p->user_id, (int) $p->jumlah_reimburse, (float) $p->total, $p->metode, $p->status, $p->bank_tujuan, $p->rekening_tujuan, $p->nomor_referensi]);
         $this->assertStringNotContainsString('001201000128812', DB::table('pencairan_reimburse')->value('rekening_tujuan'));
         $this->assertSame([$a->id, $b->id], collect($p->rincian)->pluck('reimburse_id')->all());
-        Storage::disk('public')->assertExists($p->bukti_transfer);
+        Storage::disk('local')->assertExists($p->bukti_transfer);
         $this->assertSame(['dicairkan', $p->id], [$a->fresh()->status, (int) $a->fresh()->pencairan_id]);
         $this->assertSame('dicairkan', $b->fresh()->status);
 
@@ -115,7 +120,8 @@ class PencairanReimburseTest extends TestCase
         $this->rekening(self::BUDI);
         $lama = $this->reimburse(self::BUDI, 10000);
         $this->reimburse(self::BUDI, 30000);
-        $this->su()->post(route('pencairan-reimburse.cairkan'), ['user_id' => self::BUDI, 'periode' => '2026-12', 'reimburse_ids' => [$lama->id], 'metode' => 'transfer'])
+        $this->su()->post(route('pencairan-reimburse.cairkan'), ['user_id' => self::BUDI, 'periode' => '2026-12', 'reimburse_ids' => [$lama->id], 'metode' => 'transfer',
+            'rekening_sumber_id' => $this->rekSumber, 'tanggal_bayar' => now()->toDateString()])
             ->assertSessionHas('error');
         $this->assertSame('disetujui', $lama->fresh()->status);
 

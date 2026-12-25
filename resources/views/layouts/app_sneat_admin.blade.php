@@ -19,7 +19,7 @@
   dir="ltr"
   data-theme="theme-default"
   data-assets-path="{{ asset('sneat') }}/assets/"
-  data-template="vertical-menu-template-free"
+  data-template="vertical-menu-template-free"{!! \App\Services\Tema::html() !!}
 >
   <head>
     <meta charset="utf-8" />
@@ -65,6 +65,7 @@
 
     <!-- Page CSS -->
     @include('assets.css.main_css')
+    @include('layouts.partials.tema_kepala')
 
     <!-- Helpers -->
     <script src="{{ asset('sneat') }}/assets/vendor/js/helpers.js"></script>
@@ -148,6 +149,11 @@
 
           <div class="menu-inner-shadow"></div>
 
+          {{-- menu per modul (saklar menu_modul): null = sidebar lama di bawah. Menambah menu: isi juga App\Services\MenuModul --}}
+          @php $menuModul = \App\Services\MenuModul::untukLayout(); @endphp
+          @if ($menuModul)
+          @include('layouts.partials.menu_modul')
+          @else
           @include('layouts.partials.menu_cari')
 
           <ul class="menu-inner py-1">
@@ -161,7 +167,7 @@
               $lihatSdm = punyaIzin('gaji', 'shift', 'hari_libur', 'absen.setujui', 'absen.kelola');
               $superadmin = session('user_role') === 'superadmin';
               $lihatMaster = punyaIzin('biaya', 'kendaraan', 'jenis_pekerjaan', 'pengaturan_tagihan');
-              $lihatSistem = punyaIzin('audit.lihat', 'sistem.status') || $superadmin;
+              $lihatSistem = punyaIzin('audit.lihat', 'sistem.status', 'pengaturan_tagihan') || $superadmin;
               $gangguanBelum = null;
               if (punyaIzin('tiket')) {
                   try { $gangguanBelum = \App\Models\GangguanJaringan::where('status', 'down')->whereNull('tindakan')->where(fn ($w) => $w->whereNull('jadwal_at')->orWhere('jadwal_at', '<=', now()))->count(); } catch (\Throwable $e) { $gangguanBelum = null; }
@@ -311,6 +317,14 @@
               </a>
             </li>
             @endif
+            @if (punyaIzin('pembayaran', 'penagihan') && \App\Services\SaldoMitraLayanan::aktif())
+            <li class="menu-item {{ \Route::is('saldo-mitra.*') ? 'active' : '' }}">
+              <a href="{{ route('saldo-mitra.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-coin-stack"></i>
+                <div>Saldo Mitra</div>
+              </a>
+            </li>
+            @endif
             @if ($aduanTerbuka !== null)
             <li class="menu-item {{ \Route::is('aduan.*') ? 'active' : '' }}">
               <a href="{{ route('aduan.index') }}" class="menu-link">
@@ -327,7 +341,10 @@
                 <div>Reimburse</div>
               </a>
               <ul class="menu-sub">
-                <li class="menu-item {{ \Route::is('reimburse-admin.*') ? 'active' : '' }}">
+                <li class="menu-item {{ \Route::is('reimburse-admin.teknisi*') ? 'active' : '' }}">
+                  <a href="{{ route('reimburse-admin.teknisi') }}" class="menu-link"><div>Klaim per Teknisi</div></a>
+                </li>
+                <li class="menu-item {{ \Route::is('reimburse-admin.index') ? 'active' : '' }}">
                   <a href="{{ route('reimburse-admin.index') }}" class="menu-link"><div>Pengajuan Reimburse</div></a>
                 </li>
                 <li class="menu-item {{ \Route::is('pencairan-reimburse.*') ? 'active' : '' }}">
@@ -534,6 +551,14 @@
             {{-- ============ SISTEM: akses, integrasi, log, server ============ --}}
             @if ($lihatSistem)
             <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-cog me-1"></i>Sistem</span></li>
+            @if (punyaIzin('pengaturan_tagihan'))
+            <li class="menu-item {{ \Route::is('pengaturan-umum.*') ? 'active' : '' }}">
+              <a href="{{ route('pengaturan-umum.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-cog"></i>
+                <div>Pengaturan Umum</div>
+              </a>
+            </li>
+            @endif
             @if ($superadmin)
             <li class="menu-item {{ \Route::is('peran.*') ? 'active' : '' }}">
               <a href="{{ route('peran.index') }}" class="menu-link">
@@ -598,7 +623,14 @@
                 <div>Profil Akun</div>
               </a>
             </li>
+            <li class="menu-item {{ \Route::is('panduan.*') ? 'active' : '' }}">
+              <a href="{{ route('panduan.index') }}" class="menu-link" title="Cara memakai web ini">
+                <i class="menu-icon tf-icons bx bx-book-open"></i>
+                <div>Panduan</div>
+              </a>
+            </li>
           </ul>
+          @endif
         </aside>
         <!-- / Menu -->
 
@@ -606,7 +638,7 @@
         <div class="layout-page">
           <!-- Navbar -->
 
-          @include('layouts.partials.navbar', ['profileRoute' => 'admin.create', 'searchAction' => $search ?? route('laporan-admin.index'), 'searchTitle' => $searchTitle ?? 'Cari laporan...', 'showBilling' => punyaIzin('pembayaran')])
+          @include('layouts.partials.navbar', ['profileRoute' => 'admin.create', 'cariGlobal' => true, 'showBilling' => punyaIzin('pembayaran'), 'menuModul' => $menuModul])
 
           <!-- / Navbar -->
 

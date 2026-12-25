@@ -459,17 +459,17 @@ class DashboardAnalitik
 
     private static function bagianPembayaran(array $p, array $ember): array
     {
-        $sah = fn () => Pembayaran::query()->whereNotIn('status', Pembayaran::STATUS_BELUM_SAH);
-        $rows = $sah()->whereBetween('tanggal_bayar', [$p['dari']->toDateString(), $p['sampai']->toDateString()])->get(['id', 'tanggal_bayar', 'jumlah_dibayar']);
-        $kini = $rows->filter(fn ($r) => substr((string) $r->tanggal_bayar, 0, 10) <= $p['efektif']->toDateString())->sum('jumlah_dibayar');
-        $lalu = $sah()->whereBetween('tanggal_bayar', [$p['lalu_dari']->toDateString(), $p['lalu_sampai']->toDateString()])->sum('jumlah_dibayar');
+        $sah = fn () => Pembayaran::query()->uangMasuk()->whereNotIn('status', Pembayaran::STATUS_BELUM_SAH);
+        $rows = $sah()->whereBetween('tanggal_bayar', [$p['dari']->toDateString(), $p['sampai']->toDateString()])->get(['id', 'tanggal_bayar', 'jumlah_dibayar', 'kelebihan', 'metode']);
+        $kini = $rows->filter(fn ($r) => substr((string) $r->tanggal_bayar, 0, 10) <= $p['efektif']->toDateString())->sum(fn ($r) => $r->diterima());
+        $lalu = $sah()->whereBetween('tanggal_bayar', [$p['lalu_dari']->toDateString(), $p['lalu_sampai']->toDateString()])->sum(\Illuminate\Support\Facades\DB::raw('jumlah_dibayar + kelebihan'));
         $menunggu = Pembayaran::where('status', 'pending')->count();
 
         $data = array_fill_keys(array_keys($ember['label']), 0.0);
         foreach ($rows as $r) {
             $k = self::kunciEmber(Carbon::parse($r->tanggal_bayar), $p['satuan']);
             if (isset($data[$k])) {
-                $data[$k] += (float) $r->jumlah_dibayar;
+                $data[$k] += $r->diterima();
             }
         }
 

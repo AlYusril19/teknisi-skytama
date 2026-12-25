@@ -93,6 +93,7 @@
                         <tr><th class="text-end">Total</th><th class="text-end text-nowrap fs-6">{{ formatRupiah($total) }}</th></tr>
                         @if ($dibayar > 0)
                             @foreach ($penagihan->pembayaran as $bayar)
+                                @continue($bayar->jumlah_dibayar <= 0) {{-- seluruhnya dipindah ke saldo --}}
                                 <tr class="text-success">
                                     <td class="text-end">Dibayar {{ \Carbon\Carbon::parse($bayar->tanggal_bayar)->translatedFormat('d M Y') }}@if ($bayar->status === 'pending') (menunggu konfirmasi)@endif</td>
                                     <td class="text-end text-nowrap">− {{ formatRupiah($bayar->jumlah_dibayar) }}</td>

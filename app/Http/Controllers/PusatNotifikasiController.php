@@ -58,6 +58,47 @@ class PusatNotifikasiController extends Controller
     }
 
     /**
+     * Tautan notifikasi satu pengajuan reimburse. Masih ada → halaman sesuai portal (admin: klaim teknisinya,
+     * teknisi: Reimburse BBM). Sudah dihapus → tetap dibuka, dengan keterangan siapa & kapan menghapusnya.
+     */
+    public function reimburse(int $id)
+    {
+        $admin = HakAkses::portal(session('user_role')) === 'admin' && punyaIzin('reimburse');
+        $r = \App\Models\Reimburse::find($id);
+
+        if ($r) {
+            if ($admin) {
+                return redirect()->route('reimburse-admin.teknisi.show', $r->user_id);
+            }
+            if ((string) $r->user_id === (string) session('user_id')) {
+                return redirect()->route('reimburse-saya.index');
+            }
+
+            return redirect()->route('notifikasi.pusat')->with('error', 'Anda tidak memiliki akses ke Reimburse #' . $id . '.');
+        }
+
+        $jejak = \Illuminate\Support\Facades\Schema::hasTable('reimburse_terhapus')
+            ? \Illuminate\Support\Facades\DB::table('reimburse_terhapus')->where('reimburse_id', $id)->first()
+            : null;
+        if ($jejak) {
+            $oleh = (string) $jejak->dihapus_oleh === (string) session('user_id') ? 'Anda'
+                : ($jejak->dihapus_nama ?: 'teknisi yang mengajukan');
+            $pesan = ($jejak->judul ?: 'Reimburse #' . $id)
+                . ($jejak->nominal !== null ? ' (' . formatRupiah($jejak->nominal) . ')' : '')
+                . ' sudah dihapus oleh ' . $oleh
+                . ($jejak->dihapus_pada ? ' pada ' . \Carbon\Carbon::parse($jejak->dihapus_pada)->translatedFormat('d M Y H:i') : '')
+                . '. Pengajuan ini tidak bisa dibuka lagi.';
+        } else {
+            $pesan = 'Reimburse #' . $id . ' sudah dihapus dan tidak bisa dibuka lagi.';
+        }
+
+        $tujuan = $admin ? route('reimburse-admin.teknisi')
+            : (HakAkses::portal(session('user_role')) === 'teknisi' ? route('reimburse-saya.index') : route('notifikasi.pusat'));
+
+        return redirect()->to($tujuan)->with('warning', $pesan);
+    }
+
+    /**
      * Tautan komentar laporan (lonceng, riwayat, Telegram) → halaman laporan sesuai portal penerima,
      * dengan diskusi langsung terbuka (?diskusi=ID, dibuka oleh chat-laporan.js).
      */

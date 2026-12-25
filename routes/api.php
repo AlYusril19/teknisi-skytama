@@ -28,8 +28,9 @@ Route::prefix('finance/v1')->name('finance.')->withoutMiddleware('throttle:api')
         Route::get('/uang-masuk', 'uangMasuk')->name('uang-masuk');
         Route::get('/uang-keluar', 'uangKeluar')->name('uang-keluar');
         Route::get('/rekening', 'rekening')->name('rekening');
+        Route::get('/kas', 'kas')->name('kas');
         Route::get('/ringkasan', 'ringkasan')->name('ringkasan');
-        Route::get('/{jenis}/{id}', 'satu')->whereIn('jenis', ['invoice', 'uang-masuk', 'uang-keluar'])->whereNumber('id')->name('satu');
+        Route::get('/{jenis}/{id}', 'satu')->whereIn('jenis', ['invoice', 'uang-masuk', 'uang-keluar'])->where('id', '(saldo-)?[0-9]+')->name('satu');
     });
     // bukti / nota: cukup tanda tangan URL (dibuat endpoint detail), supaya bisa dibuka langsung di browser finance
     Route::get('/berkas', [\App\Http\Controllers\Api\FinanceController::class, 'berkas'])->middleware(['signed', 'throttle:60,1'])->name('berkas');

@@ -17,6 +17,8 @@
     </form>
 </div>
 
+@include('admin.partials.tab_reimburse')
+
 @if ($errors->any())
     <div class="alert alert-danger"><ul class="mb-0">@foreach ($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>
 @endif
@@ -49,7 +51,7 @@
             <tbody>
                 @forelse ($reimburse as $r)
                     <tr>
-                        <td data-label="Teknisi" class="fw-semibold">{{ $nama[$r->user_id] ?? ('User #' . $r->user_id) }}</td>
+                        <td data-label="Teknisi" class="fw-semibold"><a href="{{ route('reimburse-admin.teknisi.show', (int) $r->user_id) }}" title="Semua klaim teknisi ini">{{ $nama[$r->user_id] ?? ('User #' . $r->user_id) }}</a></td>
                         <td class="small" data-label="Asal"><div>
                             @if ($r->laporan)
                                 Laporan #{{ $r->laporan_id }} · {{ \Carbon\Carbon::parse($r->laporan->tanggal_kegiatan)->format('d-m-Y') }}

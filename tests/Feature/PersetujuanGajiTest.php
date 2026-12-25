@@ -182,10 +182,10 @@ class PersetujuanGajiTest extends TestCase
         $kirim = ['pembagi_jam' => 208, 'durasi_shift_jam' => 9, 'markup_persen' => 0, 'toleransi_jarak_persen' => 5, 'menit_per_km_motor' => 1.56, 'menit_per_km_mobil' => 1.76,
             'bbm_per_km_motor' => 232, 'bbm_per_km_mobil' => 667, 'jam_normal_mulai' => '06:00', 'jam_normal_selesai' => '17:00',
             'lembur_tingkat' => [['mulai_jam' => 1, 'pengali' => 1.5]], 'libur_tingkat' => [['mulai_jam' => 1, 'pengali' => 2]], 'gaji_perlu_persetujuan' => '0'];
-        $this->admin()->get(route('pengaturan-tagihan.index'))->assertOk()->assertDontSee('persetujuan-gaji');
+        $this->admin()->get(route('pengaturan-umum.index'))->assertOk()->assertDontSee('persetujuan-gaji');
         $this->put(route('pengaturan-tagihan.update'), $kirim)->assertSessionHas('success');
         $this->assertSame('1', PengaturanTagihan::get('gaji_perlu_persetujuan'));
-        $this->owner()->get(route('pengaturan-tagihan.index'))->assertOk()->assertSee('persetujuan-gaji');
+        $this->owner()->get(route('pengaturan-umum.index'))->assertOk()->assertSee('persetujuan-gaji');
         $this->put(route('pengaturan-tagihan.update'), $kirim)->assertSessionHas('success');
         $this->assertSame('0', PengaturanTagihan::get('gaji_perlu_persetujuan'));
     }

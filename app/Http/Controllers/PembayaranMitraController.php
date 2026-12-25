@@ -7,9 +7,11 @@ use App\Models\Pembayaran;
 use App\Models\Penagihan;
 use App\Models\RekeningBank;
 use App\Services\Audit;
+use App\Services\BerkasBukti;
 use App\Services\PembayaranTagihan;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\Storage;
 
 class PembayaranMitraController extends Controller
@@ -39,10 +41,11 @@ class PembayaranMitraController extends Controller
         $adaRekening = RekeningBank::aktif()->exists();
         $request->validate([
             'penagihan_id' => 'required',
+            'kunci_kirim' => 'nullable|uuid',
             'jumlah_dibayar' => 'required|numeric',
-            'tanggal_bayar' => 'required|date',
-            // bila admin sudah mengisi rekening perusahaan, mitra wajib memilih metode & rekening tujuan transfer
-            'metode' => ($adaRekening ? 'required' : 'nullable') . '|in:' . implode(',', array_keys(Pembayaran::METODE)),
+            'tanggal_bayar' => 'required|date|before_or_equal:today',
+            // rekening tujuan wajib bila admin sudah mengisinya; kas uang tunai dipilih admin saat konfirmasi
+            'metode' => 'required|in:' . implode(',', array_keys(Pembayaran::METODE)),
             'bank_id' => [
                 Rule::requiredIf(fn () => $adaRekening && $request->input('metode') === 'transfer'),
                 'nullable',
@@ -65,42 +68,21 @@ class PembayaranMitraController extends Controller
         }
 
         // hanya tagihan milik pelanggan mitra ini
-        $penagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan')
-            ->whereIn('customer_id', getCustomerId(session('user_id')))
-            ->findOrFail($request->penagihan_id);
-        $tagihanBarang = $penagihan->laporan_kerja->flatMap->tagihan->sum('total_biaya');
-        $tagihanTeknisi = $penagihan->penjualan->sum('total_biaya');
-        $totalTagihan = $tagihanBarang + $tagihanTeknisi;
+        $penagihan = Penagihan::whereIn('customer_id', getCustomerId(session('user_id')))->findOrFail($request->penagihan_id);
 
-        // jika ada angsuran tagihan dikurangi angsuran
-        $pembayaran = Pembayaran::where('penagihan_id', $penagihan->id)
-            ->where('status', '<>', 'cancel')
-            ->get();
-        if ($pembayaran->count() > 0) {
-            $totalTagihan -= $pembayaran->sum('jumlah_dibayar');
-        }
-
-        if ($request->jumlah_dibayar > $totalTagihan) { // pembayaran melebihi tagihan
-            return redirect()->back()->withInput()->with('error', 'pembayaran melebihi tagihan');
-        }
-
-        $metode = $request->input('metode') ?: null;
+        $metode = $request->input('metode');
         $rekening = $metode === 'transfer' && $request->filled('bank_id') ? RekeningBank::find($request->bank_id) : null;
 
-        $path = $request->file('foto')->store('bukti_bayar', 'public');
         $pengirim = Pembayaran::isianPengirim($request->all());
         $transfer = $metode === 'transfer';
 
         $pembayaran = [
-            'penagihan_id' => $penagihan->id,
-            'customer_id' => $penagihan->customer_id,
             'tanggal_bayar' => $request->tanggal_bayar,
             'jumlah_dibayar' => $request->jumlah_dibayar,
             'status' => 'pending',
             'metode' => $metode,
             'bank_id' => $rekening?->id,
             'nama_pengirim' => $metode === 'transfer' ? ($request->input('nama_pengirim') ?: null) : null,
-            'bukti_bayar' => $path,
             'catatan' => $request->catatan,
             // isian opsional untuk pencocokan mutasi bank
             'nomor_referensi' => $pengirim['nomor_referensi'],
@@ -108,14 +90,21 @@ class PembayaranMitraController extends Controller
             'rekening_pengirim' => $transfer ? $pengirim['rekening_pengirim'] : null,
             'waktu_transfer' => $transfer ? $pengirim['waktu_transfer'] : null,
         ];
-        $dibuat = Pembayaran::create($pembayaran);
+        try {
+            $dibuat = PembayaranTagihan::simpan($penagihan, $pembayaran, $request->input('kunci_kirim'), $request->file('foto'));
+        } catch (ValidationException $e) {
+            return redirect()->back()->withInput($request->except('kunci_kirim', 'foto'))->with('error', $e->validator->errors()->first());
+        }
+        if (! $dibuat->wasRecentlyCreated) {
+            return redirect()->back()->with('success', 'pembayaran ini sudah terkirim sebelumnya, menunggu konfirmasi dari admin');
+        }
         Audit::catat('pembayaran.kirim_mitra', $dibuat, null, 'Mitra mengirim pembayaran ' . formatRupiah($dibuat->jumlah_dibayar) . ' inv ' . $penagihan->nomorInvoice());
         $message = "Mitra <b>" . e($userName) . "</b> Telah melakukan pembayaran dengan nominal: " . formatRupiah($request->jumlah_dibayar)
             . ($metode === 'tunai' ? "\nMetode: Tunai" : '')
             . ($rekening ? "\nTransfer ke: " . e($rekening->label()) : '')
             . ($pembayaran['nama_pengirim'] ? "\nPengirim: " . e($pembayaran['nama_pengirim']) : '');
         PembayaranTagihan::kabari(fn () => sendMessageAdmin($message));
-        $photoUrl = storage_path("app/public/{$path}");
+        $photoUrl = Storage::disk(BerkasBukti::DISK)->path($dibuat->bukti_bayar);
         PembayaranTagihan::kabari(fn () => sendPhotoAdmin($photoUrl, "bukti bayar"));
         return redirect()->back()->with('success', 'pembayaran berhasil, menunggu konfirmasi dari admin');
     }
@@ -184,7 +173,11 @@ class PembayaranMitraController extends Controller
             return redirect()->back()->with('error', 'pembayaran gagal dibatalkan (telah di konfirmasi atau dibatalkan)');
         }
         // dulu dihapus permanen beserta bukti bayarnya; kini dibatalkan dan tetap tersimpan
-        PembayaranTagihan::batalkan($pembayaran, 'Dibatalkan mitra', 'pembayaran.batal_mitra');
+        try {
+            PembayaranTagihan::batalkan($pembayaran, 'Dibatalkan mitra', 'pembayaran.batal_mitra', true);
+        } catch (ValidationException $e) {
+            return redirect()->back()->with('error', $e->validator->errors()->first());
+        }
         $message = "Mitra " . $userName . " Membatalkan pembayaran";
         PembayaranTagihan::kabari(fn () => sendMessageAdmin($message));
         return redirect()->back()->with('success', 'pembayaran berhasil dibatalkan');

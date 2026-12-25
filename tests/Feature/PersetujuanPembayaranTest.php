@@ -201,8 +201,8 @@ class PersetujuanPembayaranTest extends TestCase
         $this->admin()->get(route('penagihan-admin.show', self::CUSTOMER))->assertOk()->assertDontSee('data-edit-bayar=', false);
         $this->edit($b, ['jumlah_dibayar' => 100000])->assertNotFound();
         $this->delete(route('pembayaran-admin.destroy', $b->id))->assertSessionHas('error', 'Tagihan lunas dan Anda tidak diizinkan');
-        $this->su()->delete(route('pembayaran-admin.destroy', $b->id))->assertSessionHas('success');
+        $this->su()->delete(route('pembayaran-admin.destroy', $b->id), ['alasan_batal' => 'salah'])->assertSessionHas('success');
         $this->assertSame(0, PengajuanPembayaran::count());
-        $this->get(route('pengaturan-tagihan.index'))->assertOk()->assertSee('Persetujuan pembayaran');
+        $this->get(route('pengaturan-umum.index'))->assertOk()->assertSee('Persetujuan pembayaran');
     }
 }

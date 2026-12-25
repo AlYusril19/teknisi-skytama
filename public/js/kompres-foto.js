@@ -3,6 +3,7 @@
  * Maks 1280 px, WebP q0.6 (JPEG q0.65 bila browser tidak bisa WebP). Server tetap mengompres ulang.
  *  - KompresFoto.blob(file)          → Promise<Blob|File>
  *  - KompresFoto.pasang(input, box)  → input[type=file] otomatis dikompres + pratinjau di box
+ *  - KompresFoto.ganti(input)       → input satu berkas: isinya diganti versi kecil
  */
 (function () {
   'use strict';
@@ -62,5 +63,18 @@
     });
   }
 
-  window.KompresFoto = { blob, pasang };
+  /** Satu berkas: ganti isi input dengan versi kecil. Gagal / browser lama = berkas asli tetap dikirim. */
+  async function ganti(input) {
+    const asli = input.files[0];
+    if (!asli) return;
+    try {
+      const kecil = await blob(asli);
+      if (kecil === asli || input.files[0] !== asli) return;
+      const wadah = new DataTransfer();
+      wadah.items.add(new File([kecil], asli.name.replace(/\.[^.]+$/, '') + (kecil.type === 'image/webp' ? '.webp' : '.jpg'), { type: kecil.type }));
+      input.files = wadah.files;
+    } catch (e) { /* kirim berkas asli */ }
+  }
+
+  window.KompresFoto = { blob, pasang, ganti };
 })();

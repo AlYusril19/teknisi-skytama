@@ -6,6 +6,7 @@
     @include('modal_himbauan')
 
     @php
+        $gayaBaru = \App\Services\Tema::gayaBaru(); // tampilan baru: grafik & kartu, lihat public/css/tampilan-baru.css
         $p = $periode;
         $judulChart = [
             'laporan' => 'Tren laporan kerja selesai',
@@ -25,7 +26,8 @@
     {{-- ====== kepala + filter periode (satu baris) ====== --}}
     <div class="card mb-4 dash-kepala">
         <div class="card-body">
-            <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+            <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 {{ $gayaBaru ? 'dash-sambut flex-xl-column' : '' }}">
+                @if ($gayaBaru)<img src="{{ asset('sneat/assets/img/illustrations/man-with-laptop-light.png') }}" alt="" class="gambar" loading="lazy">@endif
                 <div>
                     <h4 class="mb-1">Dashboard</h4>
                     <p class="mb-0 text-muted">
@@ -44,7 +46,7 @@
                 </div>
             </div>
 
-            <form id="formFilterDashboard" action="{{ route('admin.index') }}" method="GET" class="row g-2 align-items-end mt-2">
+            <form id="formFilterDashboard" action="{{ route('admin.index') }}" method="GET" class="row g-2 align-items-end {{ $gayaBaru ? 'dash-saring pt-2 mt-3' : 'mt-2' }}">
                 <div class="col-12 col-lg-auto">
                     <label class="form-label mb-1 small">Periode</label>
                     <div class="btn-group btn-group-sm flex-wrap dash-periode" role="group" aria-label="Pilih periode">
@@ -138,14 +140,14 @@
 <link rel="stylesheet" href="{{ asset('sneat') }}/assets/vendor/libs/apex-charts/apex-charts.css" />
 <style>
     .dash-kartu { transition: box-shadow .15s ease, transform .15s ease; }
-    a.dash-kartu:hover { transform: translateY(-2px); box-shadow: 0 .25rem 1rem rgba(105,108,255,.18); }
-    .dash-kartu .dash-nilai { font-size: 1.35rem; font-weight: 600; color: #384551; line-height: 1.2; }
+    a.dash-kartu:hover { transform: translateY(-2px); box-shadow: 0 .25rem 1rem rgba(var(--bs-primary-rgb),.18); }
+    .dash-kartu .dash-nilai { font-size: 1.35rem; font-weight: 600; color: var(--tm-judul, #384551); line-height: 1.2; }
     .dash-chart { min-height: 300px; }
     .dash-memuat { opacity: .55; pointer-events: none; transition: opacity .15s; }
     .dash-periode .btn { white-space: nowrap; }
     .dash-tabel td, .dash-tabel th { padding-top: .45rem; padding-bottom: .45rem; }
-    .dash-bar { height: 6px; border-radius: 3px; background: #e7e7ff; }
-    .dash-bar > span { display: block; height: 100%; border-radius: 3px; background: #696cff; }
+    .dash-bar { height: 6px; border-radius: 3px; background: rgba(var(--bs-primary-rgb),.16); }
+    .dash-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--bs-primary); }
     @media (max-width: 575.98px) {
         .dash-chart { min-height: 260px; }
         .dash-periode { width: 100%; }
@@ -167,6 +169,7 @@
     const WARNA_JENIS = { pemasangan: '#696cff', perbaikan: '#ff8a3d', pemutusan: '#8592a3', migrasi: '#03c3ec', mitra: '#71b839', '': '#c3c9d0' };
     const teks = c.headingColor || '#566a7f', sumbu = c.axisColor || '#a1acb8', garis = c.borderColor || '#eceef1';
     const grafik = {};
+    const BARU = @json($gayaBaru);
 
     const rupiah = (n) => 'Rp ' + Math.round(n || 0).toLocaleString('id-ID');
     const ringkas = (n) => {
@@ -178,7 +181,7 @@
     };
     const angka = (n) => (n || 0).toLocaleString('id-ID');
 
-    const dasar = (tinggi) => ({
+    let dasar = (tinggi) => ({
         chart: { height: tinggi || 300, fontFamily: 'Public Sans, sans-serif', foreColor: sumbu, toolbar: { show: false }, zoom: { enabled: false },
             animations: { enabled: true, speed: 350 } },
         grid: { borderColor: garis, strokeDashArray: 4, padding: { top: -10, left: 4, right: 8 } },
@@ -187,6 +190,20 @@
         xaxis: { axisBorder: { show: false }, axisTicks: { show: false }, labels: { style: { fontSize: '12px' }, hideOverlappingLabels: true, rotate: -45, rotateAlways: false } },
         tooltip: { theme: 'light', shared: true, intersect: false },
     });
+
+    if (BARU) {
+        // tampilan baru: batang ramping membulat, legenda titik, sumbu tipis
+        const lama = dasar;
+        dasar = (tinggi) => {
+            const o = lama(tinggi);
+            o.grid.strokeDashArray = 8;
+            o.legend.markers = { width: 8, height: 8, radius: 12, offsetX: -3 };
+            o.legend.itemMargin = { horizontal: 10 };
+            o.states = { hover: { filter: { type: 'lighten', value: 0.04 } }, active: { filter: { type: 'none' } } };
+            return o;
+        };
+    }
+    const kartuWarna = () => getComputedStyle(document.documentElement).getPropertyValue('--tm-kartu').trim() || '#fff';
 
     const buka = (url) => { if (url) window.location.href = url; };
 
@@ -215,6 +232,13 @@
         o.colors = d.seri.map(s => s.jenis !== undefined ? (WARNA_JENIS[s.jenis] || WARNA_JENIS['']) : (WARNA[s.warna] || WARNA.secondary));
         o.plotOptions = { bar: { columnWidth: d.label.length > 20 ? '70%' : '45%', borderRadius: 3, borderRadiusApplication: 'end', borderRadiusWhenStacked: 'last' } };
         o.stroke = { show: true, width: 1, colors: ['#fff'] }; // celah tipis antarsegmen
+        if (BARU) {
+            // lebar batang kira-kira 10px berapa pun jumlah harinya
+            const lebar = (document.querySelector('[data-chart="' + kunci + '"]') || {}).clientWidth || 600;
+            const persen = Math.round(Math.min(70, Math.max(12, 1200 / (lebar / Math.max(1, d.label.length)))));
+            o.plotOptions.bar = { columnWidth: persen + '%', borderRadius: 4, startingShape: d.seri.length < 2 ? 'flat' : 'rounded', endingShape: 'rounded' }; // opsi ApexCharts 3.28
+            o.stroke = { show: true, width: d.seri.length < 2 ? 0 : 2, colors: [kartuWarna()] };
+        }
         o.xaxis.categories = d.label;
         o.yaxis = { labels: { formatter: (v) => ringkas(v) }, forceNiceScale: true, min: 0 };
         o.tooltip.y = { formatter: (v) => angka(v) };
@@ -225,6 +249,7 @@
     const penggambar = {
         laporan(d) {
             const o = batangBertumpuk('laporan', d);
+            if (BARU && window.innerWidth >= 1200) o.chart.height = 350; // sejajar dengan daftar teknisi di sebelahnya
             o.chart.events = { dataPointSelection: (e, ctx, cfg) => {
                 const url = (d.tautan || [])[cfg.dataPointIndex];
                 const jenis = (d.seri[cfg.seriesIndex] || {}).jenis;
@@ -263,6 +288,13 @@
             o.yaxis.labels.formatter = (v) => ringkas(v);
             o.tooltip.y = { formatter: (v) => rupiah(v) };
             o.chart.events = { dataPointSelection: () => buka(d.tautan_umum) };
+            if (BARU) {
+                // hari dengan pembayaran terbesar ditonjolkan, sisanya pucat
+                const nilai = (d.seri[0] || { data: [] }).data, maks = Math.max(...nilai);
+                o.colors = nilai.map(v => v === maks ? WARNA.success : '#71dd3759');
+                o.plotOptions.bar.distributed = true;
+                o.legend.show = false;
+            }
             return o;
         },
         work_order(d) {
@@ -273,8 +305,9 @@
             o.labels = isi.map(i => i.nama);
             o.colors = isi.map(i => WARNA[i.warna] || WARNA.secondary);
             o.stroke = { width: 2, colors: ['#fff'] };
+            if (BARU) o.stroke = { width: 5, colors: [kartuWarna()] };
             o.legend = Object.assign(o.legend, { position: 'bottom', horizontalAlign: 'center' });
-            o.plotOptions = { pie: { donut: { size: '68%', labels: { show: true,
+            o.plotOptions = { pie: { donut: { size: BARU ? '76%' : '68%', labels: { show: true,
                 value: { fontSize: '1.4rem', color: teks, formatter: (v) => angka(+v) },
                 total: { show: true, label: 'Dibuat', color: sumbu, formatter: (w) => angka(w.globals.seriesTotals.reduce((a, b) => a + b, 0)) } } } } };
             o.tooltip = { y: { formatter: (v) => angka(v) + ' WO' } };
@@ -290,6 +323,20 @@
         if (!d.baris.length) { kosong('kinerja', true); return; }
         kosong('kinerja', false);
         const maks = Math.max(...d.baris.map(b => b.jam), 1);
+        if (BARU) {
+            const warna = ['primary', 'success', 'info', 'warning', 'danger', 'secondary'];
+            el.innerHTML = d.baris.map((b, i) => {
+                const selisih = b.jam - b.jam_lalu, naik = selisih >= 0;
+                const inisial = String(b.nama || '?').trim().split(/\s+/).slice(0, 2).map(k => k[0]).join('');
+                const nama = b.tautan ? '<a class="text-body fw-semibold" href="' + b.tautan + '">' + escapeHtml(b.nama) + '</a>' : '<span class="fw-semibold">' + escapeHtml(b.nama) + '</span>';
+                return '<div class="dash-orang"><span class="avatar"><span class="avatar-initial rounded-circle bg-label-' + warna[i % warna.length] + '">' + escapeHtml(inisial) + '</span></span>'
+                    + '<div class="flex-grow-1 min-w-0"><div class="d-flex justify-content-between gap-2"><span class="text-truncate">' + nama + '</span><span class="text-nowrap fw-semibold">' + b.jam.toLocaleString('id-ID') + ' j</span></div>'
+                    + '<div class="dash-bar my-1"><span style="width:' + Math.max(3, b.jam / maks * 100) + '%"></span></div>'
+                    + '<div class="d-flex justify-content-between"><small class="text-muted">' + b.laporan + ' laporan</small><small class="' + (b.jam_lalu ? (naik ? 'text-success' : 'text-danger') : 'text-muted') + '">'
+                    + (b.jam_lalu ? '<i class="bx bx-chevron-' + (naik ? 'up' : 'down') + '"></i>' + Math.abs(selisih).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' j' : 'baru') + '</small></div></div></div>';
+            }).join('');
+            return;
+        }
         const baris = d.baris.map((b, i) => {
             const selisih = b.jam - b.jam_lalu;
             const panah = b.jam_lalu ? (selisih >= 0 ? '<span class="text-success">▲ ' : '<span class="text-danger">▼ ') + Math.abs(selisih).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' j</span>' : '<span class="text-muted">baru</span>';
@@ -304,7 +351,23 @@
 
     function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
 
+    /** Garis kecil di kartu ringkasan, dari data grafik yang sama (tanpa permintaan tambahan). */
+    function garisKartu(chart) {
+        Object.entries({ laporan_selesai: 'laporan', gangguan: 'gangguan', pembayaran_masuk: 'pembayaran', reimburse_disetujui: 'reimburse' }).forEach(([kartu, kunci]) => {
+            const badan = document.querySelector('[data-kartu-dash="' + kartu + '"] .card-body');
+            const seri = ((chart || {})[kunci] || {}).seri;
+            if (!badan || !seri || !seri.length) return;
+            const jumlah = seri[0].data.map((_, i) => seri.reduce((t, s) => t + (+s.data[i] || 0), 0)), maks = Math.max(...jumlah);
+            if (jumlah.length < 2 || !maks) return;
+            const titik = jumlah.map((v, i) => (i / (jumlah.length - 1) * 100).toFixed(1) + ',' + (38 - v / maks * 34).toFixed(1)).join(' L');
+            const ikon = badan.querySelector('.avatar-initial');
+            badan.insertAdjacentHTML('beforeend', '<svg class="dash-garis" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0,40 L' + titik + ' L100,40 Z" fill="currentColor" opacity=".12"/><path d="M' + titik + '"/></svg>');
+            badan.lastElementChild.style.color = getComputedStyle(ikon).color;
+        });
+    }
+
     function terapkan(data) {
+        if (BARU) garisKartu(data.chart);
         document.querySelector('[data-periode-label]').textContent = data.periode.label;
         const f = (t) => new Date(t + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
         document.querySelector('[data-periode-rentang]').textContent = f(data.periode.dari) + ' – ' + f(data.periode.sampai);
@@ -318,7 +381,7 @@
             kolom.querySelector('[data-keterangan]').textContent = d.keterangan || '';
             if (kunci === 'kinerja') { gambarKinerja(d); return; }
             const opsi = penggambar[kunci] ? penggambar[kunci](d) : null;
-            const tanpaData = !opsi || (d.seri && totalSeri(d.seri) === 0);
+            const tanpaData = !opsi || !!(d.seri && totalSeri(d.seri) === 0); // harus boolean: toggle(…, undefined) membalik kelas
             kosong(kunci, tanpaData);
             if (!tanpaData) gambar(kunci, opsi);
         });

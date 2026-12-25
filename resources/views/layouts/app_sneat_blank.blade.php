@@ -19,7 +19,7 @@
   dir="ltr"
   data-theme="theme-default"
   data-assets-path="{{ asset('sneat') }}/assets/"
-  data-template="vertical-menu-template-free"
+  data-template="vertical-menu-template-free"{!! \App\Services\Tema::html() !!}
 >
   <head>
     <meta charset="utf-8" />
@@ -58,6 +58,7 @@
     <link rel="stylesheet" href="{{ asset('css/app.css') }}?v={{ filemtime(public_path('css/app.css')) }}" />
 
     <!-- Page CSS -->
+    @include('layouts.partials.tema_kepala')
 
     <!-- Helpers -->
     <script src="{{ asset('sneat') }}/assets/vendor/js/helpers.js"></script>

@@ -5,7 +5,8 @@
 > Riwayat keputusan desain (kenapa sesuatu dibuat begitu) ada di [`RANCANGAN-FSM.md`](RANCANGAN-FSM.md) — indeksnya di §17.
 > Rancangan tracking lokasi teknisi selama WO (untuk aplikasi Android, belum dikerjakan): [`RANCANGAN-TRACKING-ANDROID.md`](RANCANGAN-TRACKING-ANDROID.md).
 > Absensi karyawan (selfie + lokasi, terhubung ke jadwal shift; tahap A1 dikerjakan, A2–A5 belum): [`RANCANGAN-ABSENSI.md`](RANCANGAN-ABSENSI.md).
-> Rancangan integrasi data transaksi ke web finance (API, uang masuk & reimburse keluar, belum dikerjakan): [`RANCANGAN-INTEGRASI-FINANCE.md`](RANCANGAN-INTEGRASI-FINANCE.md).
+> API untuk web finance (sudah jadi, hanya baca): kontrak [`API-FINANCE-V1.md`](API-FINANCE-V1.md), pekerjaan T1–T10 [`KEBUTUHAN-WEB-FINANCE.md`](KEBUTUHAN-WEB-FINANCE.md), rancangan awal [`RANCANGAN-INTEGRASI-FINANCE.md`](RANCANGAN-INTEGRASI-FINANCE.md).
+> Saldo & uang kembali mitra (selesai, saklar `saldo_mitra` bawaan mati): [`RANCANGAN-SALDO-MITRA.md`](RANCANGAN-SALDO-MITRA.md).
 > Monitoring jaringan gaya NMS (router core/distribusi, ISP, peta ring, grafik MRTG; uji internet per ISP, bandwidth & ping pelanggan PPPoE, notifikasi Telegram; tiap tahap punya saklar sendiri, bawaan mati): [`RANCANGAN-NMS.md`](RANCANGAN-NMS.md).
 
 **Cara memakai dokumen ini saat mau mengubah sesuatu**
@@ -207,7 +208,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 |---|---|---|
 | `/`, `/login`, `/logout` | `LoginController` | |
 | `/notifikasi`, `/notifikasi/baca-semua` | lonceng navbar | `NotifikasiService::ringkasan()` |
-| `/notifikasi/pusat` (+`/baca-semua`), `/notifikasi/riwayat/{id}`, `/notifikasi/laporan/{laporan}` | `PusatNotifikasiController` | Pusat notifikasi (riwayat milik sendiri); tautan komentar → halaman laporan sesuai portal |
+| `/notifikasi/pusat` (+`/baca-semua`), `/notifikasi/riwayat/{id}`, `/notifikasi/laporan/{laporan}`, `/notifikasi/reimburse/{id}` | `PusatNotifikasiController` | Pusat notifikasi (riwayat milik sendiri); tautan komentar → halaman laporan sesuai portal; tautan reimburse → halaman sesuai portal, atau keterangan "sudah dihapus oleh …" bila pengajuan dihapus |
 | `/chat-laporan/{laporan}` (+fetch/store) | `ChatLaporanController` | Komentar laporan, akses dicek `NotifikasiService::bolehAkses` |
 | `/chat-reimburse/...` | `ChatReimburseController` | Komentar reimburse |
 | `/pengajuan-izin/{id}/bukti` | | Lihat bukti cuti/izin/sakit |
@@ -252,13 +253,16 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/penagihan-admin`, `/tagihan-show/{id}` | penagihan | `PenagihanController` |
 | `/pembayaran-admin` | pembayaran | `PembayaranController` |
 | `/reimburse-admin` index/update | reimburse | `ReimburseController` |
+| `/reimburse-admin/teknisi` (+ `/{user}`, `/{user}/putuskan`) | reimburse | `ReimburseTeknisiController` (klaim per teknisi) |
 | `/kpi-saya-admin`, `/jadwal-saya-admin` | (portal admin) | KPI & jadwal milik admin sendiri |
 | `/item-gaji`, `/gaji-staff`, `/gaji-default` (+ `/{pemilik}/kosongkan`), `/pengajuan-gaji/{id}/…`, `/kpi*`, `/kpi-skema*` | gaji | `ItemGaji`, `GajiStaff`, `GajiDetailDefault`, `PengajuanGaji`, `Kpi`, `KpiSkema` |
 | `/kendaraan` | kendaraan | `KendaraanController` |
 | `/hari-libur` (+cek) | hari_libur | `HariLiburController` |
 | `/shift-kerja` | shift | `ShiftKerjaController` |
 | `/jadwal-kerja` (pola, tanggal, hari, pilih, batch, ekspor, impor, pengajuan setujui/tolak) | shift | `JadwalKerjaController` |
-| `/pengaturan-tagihan` | pengaturan_tagihan | `PengaturanTagihanController` |
+| `/pengaturan-tagihan` | pengaturan_tagihan | `PengaturanTagihanController` (rumus, tarif, invoice) |
+| `/cari?q=` | salah satu izin di `PencarianAdmin::IZIN` | `CariController` (JSON pencarian navbar, §5c) |
+| `/pengaturan-umum` | pengaturan_tagihan | `PengaturanUmumController` (saklar tampilan admin, work order & tiket, persetujuan; dipisah dari Pengaturan Tagihan Des 2026, tabel & kunci sama) |
 | `/pelanggan-billing` (index/show/cari, `/pelanggan-billing-wo-aktif`) | pelanggan.lihat (+ tiket/work_order untuk cari & wo-aktif) | `PelangganBillingController` |
 | `/work-order` (resource, tugaskan, batalkan, selesaikan, saran, tautkan-tiket, jadwal-ulang tolak, desa) | work_order | `WorkOrderController` |
 | `/aduan` (index/show/proses/putuskan) | penagihan | `AduanMitraController` |
@@ -280,11 +284,11 @@ File: `resources/views/layouts/app_sneat_admin.blade.php`. Menu dan **judul grup
 |---|---|
 | — (utama) | Beranda Kerja (semua role admin, C6) · Dashboard (dashboard) · Pesan |
 | **Operasional** | Laporan Kerja + badge menunggu approval → Menunggu Approval (laporan.approve) / Riwayat Laporan (laporan.lihat) · Work Order + Booking Mitra (work_order) · Tiket Pelanggan · Gangguan Jaringan + badge (tiket) · Pelanggan Billing (pelanggan.lihat) |
-| **Keuangan** | Penagihan (penagihan) · Pembayaran (pembayaran) · Aduan Mitra + badge (penagihan) · Reimburse → Pengajuan / Pencairan (reimburse) · Mitra Tidak Terdaftar (penagihan) · Rekening Bank (rekening_bank) |
+| **Keuangan** | Penagihan (penagihan) · Pembayaran (pembayaran) · Aduan Mitra + badge (penagihan) · Reimburse → Klaim per Teknisi / Pengajuan / Pencairan (reimburse) · Mitra Tidak Terdaftar (penagihan) · Rekening Bank (rekening_bank) |
 | **SDM & Kinerja** | Absensi + badge (absen.setujui/absen.kelola, modul siap) · Jadwal & Jam Kerja → Jadwal Kerja / Shift Kerja (shift) / Hari Libur (hari_libur) · KPI → Nilai KPI Bulanan / Catatan Disiplin + badge / Skema KPI / Pengaturan KPI (gaji) · Gaji → Gaji Staff / Item Gaji (gaji) |
 | **Divisi Magang** | tidak berubah (lihat RANCANGAN magang) |
 | **Master Data** | Tarif & Tagihan → Biaya Customer (biaya) / Pengaturan Tagihan (pengaturan_tagihan) · Jenis Pekerjaan · Kendaraan |
-| **Sistem** | Role & Akses, Integrasi Finance (superadmin) · Audit Log (audit.lihat) · Status Server (sistem.status) |
+| **Sistem** | Pengaturan Umum (pengaturan_tagihan) · Role & Akses, Integrasi Finance (superadmin) · Audit Log (audit.lihat) · Status Server (sistem.status) |
 | **Akun Saya** | KPI Saya (hanya bila `SkemaKpi::dinilai`) · Absen Saya · Jadwal Saya (hanya bila `JadwalKerja::punyaJadwal`) · Profil Akun |
 
 - Kotak **Cari menu** (`layouts/partials/menu_cari.blade.php`) menyaring menu di browser saja (Enter = buka hasil pertama, Esc = kosongkan); tidak mengubah izin karena menu tanpa izin memang tidak ada di HTML. Menu aktif digulir ke layar saat halaman dibuka.
@@ -292,6 +296,45 @@ File: `resources/views/layouts/app_sneat_admin.blade.php`. Menu dan **judul grup
 - Tes: `tests/Feature/SidebarMenuTest.php`.
 
 Menambah menu: letakkan di grup yang sesuai fungsinya, bungkus `@if(HakAkses::punya('izin'))`, dan tambahkan kondisinya ke variabel penentu judul grup di blok `@php` (`$lihatOperasional`, `$lihatKeuangan`, `$lihatSdm`, `$lihatMaster`, `$lihatSistem`).
+
+> **Dua susunan menu.** Saklar `menu_modul` (§5b) mengganti sidebar di atas dengan menu per modul. Menu baru harus diisi di **dua tempat**: `app_sneat_admin.blade.php` (sidebar lama) dan `MenuModul::definisi()`. `MenuModulTest` gagal bila keduanya berbeda.
+
+### 5b. Menu per modul & Beranda Modul (`App\Services\MenuModul`, Des 2026)
+
+- **Saklar:** `menu_modul` (`PengaturanTagihan::DEFAULTS` = `'0'` = tampilan lama), diatur di **Pengaturan Umum → Tampilan → "Tampilkan menu per modul"**. Berlaku untuk semua akun portal admin. Portal teknisi & mitra tidak berubah.
+- **Modul:** Operasional, Keuangan, SDM (termasuk Divisi Magang), Jaringan (NMS), Sistem. Grup Master Data dibagi: jenis pekerjaan & kendaraan → Operasional, biaya customer & pengaturan tagihan → Keuangan. Dua menu berganti label: Gangguan Jaringan → **Gangguan Pelanggan**, Pelanggan Billing → **Data Pelanggan** (nama lama tetap ditemukan di pencarian). URL, nama route, dan izin sama.
+- **Role dengan ≤ 8 menu** (`BATAS_SATU_SIDEBAR`; Beranda & Akun Saya tidak dihitung) tetap memakai sidebar dan halaman awal lama, misalnya operator, petugas QC, dan admin magang bawaan.
+- **Beranda Modul** memakai alamat `/beranda-kerja` yang sama (view `admin/beranda_modul`): kartu modul, daftar "Perlu ditangani", dan "Sedang berjalan di teknisi" (WO berjalan, draf WO, laporan revisi; tidak dihitung sebagai menunggu). Selama modul dipakai, halaman ini selalu jadi halaman awal walau `beranda_kerja_awal` mati.
+- **Modul aktif** dari nama route (`MenuModul::modulRute`, termasuk detail/tambah/ubah). Route tanpa modul (notifikasi, profil, panduan) = Beranda.
+- **Tombol modul** di navbar (`layouts/partials/tombol_modul`), sidebar + pencarian semua modul (`layouts/partials/menu_modul`). NMS tetap memakai sidebarnya sendiri, ditambah tombol **Kembali ke Beranda** (di HP tampil di atas halaman).
+- **Angka yang menunggu:** kartu `AntreanKerja` + badge sidebar lama (booking, absensi, catatan disiplin, magang) + router bermasalah NMS. Modul yang sedang dibuka dihitung langsung; modul lain memakai cache 60 detik per user & role, jadi angkanya bisa terlambat paling lama 1 menit. Hitungan gagal = angka dilewati; menu gagal disusun = kembali ke sidebar lama.
+- Route admin baru yang memakai `izin:...` wajib punya menu/pola di `MenuModul::definisi()` (dijaga tes). Tes: `tests/Feature/MenuModulTest.php`.
+
+### 5c. Pencarian navbar admin (`App\Services\PencarianAdmin`, Des 2026)
+
+- Menggantikan form "Cari laporan..." di navbar **admin**. Dibuka dari kotak cari, `Ctrl+K`, atau `/`. Panah = pilih, Enter = buka, Esc = tutup. Portal teknisi & mitra tetap memakai form lama.
+- **Menu** dicari di browser dari sidebar yang sudah ada di halaman (otomatis sesuai izin, tanpa permintaan ke server). **Data** lewat `GET /cari` (DB lokal, 5 hasil per kelompok): work order, tiket, laporan kerja, tagihan (termasuk nomor invoice), pembayaran, laporan per teknisi. **Pelanggan Billing** diambil terpisah lewat `pelanggan-billing.cari`, jadi Billing yang lambat tidak menahan hasil lain.
+- Tiap kelompok hanya dicari bila role punya izin halaman tujuannya. Semua kata harus cocok, boleh di kolom berbeda. Nama mitra dari salinan lokal (`ApiFinance::namaPelanggan`), tidak memanggil Gudang.
+- "Terakhir dibuka" disimpan di `sessionStorage` per user (hilang saat tab ditutup).
+- Menambah kelompok: isi `PencarianAdmin::kelompok()` + izinnya, dan `IZIN` bila izin baru. File: `layouts/partials/cari_global`, `public/js/cari-global.js`, gaya di `public/css/app.css`. Tes: `PencarianAdminTest`.
+
+### 5d. Tema per pengguna (`App\Services\Tema`, Des 2026)
+
+- **Saklar:** `tema_pengguna` (`PengaturanTagihan::DEFAULTS` = `'0'`), diatur di **Pengaturan Umum → Tampilan**. Bila menyala, semua portal punya panel samping **Atur Tampilan** (tombol roda gigi di tepi kanan, atau foto profil → Tampilan; di HP hanya lewat foto profil): warna utama, mode, gaya kartu (bawaan/bergaris), menu samping gelap, menu samping lebar/ciut, bar atas (menempel/ikut bergulir/tersembunyi), lebar isi. Pilihan menu samping dan bar atas hanya ada bila `tampilan_baru` menyala. Bar tersembunyi muncul lagi saat kursor ke tepi atas layar (≥1200px). Halaman NMS, login, dan invoice tidak ikut tema.
+- Disimpan di tabel `tema_pengguna` (satu baris JSON per user, `PUT /tema`), jadi ikut di semua perangkat. Pilihan bawaan = baris dihapus. Lebar/ciut menu samping tersimpan per perangkat (`localStorage.sisiCiut`).
+- **Kecepatan:** `public/css/tema.css` (±21 KB terkompresi) hanya dimuat pengguna yang memilih tema. Atribut `data-tema` dkk. ditulis server di `<html>`, jadi halaman tidak berkedip.
+- Warna yang terlalu muda digelapkan otomatis agar tulisan tetap terbaca (`Tema::turunan`).
+- **`tema.css` dibuat otomatis**, jangan diubah langsung. Setelah mengubah `core.css`, `theme-default.css`, `app.css`, `pesan.css`, atau `resources/css/tema-tambahan.css`, jalankan `php artisan tema:css` lalu commit hasilnya (`TemaTest` gagal bila lupa).
+- Gaya baru di blade: pakai `var(--bs-primary)` dan `var(--tm-kartu, #fff)`, `--tm-latar`, `--tm-garis`, `--tm-teks`, `--tm-judul`, `--tm-redup` dengan cadangan warna lama, bukan kode warna langsung.
+
+### 5e. Tampilan baru (saklar `tampilan_baru`, Des 2026)
+
+- **Saklar:** `PengaturanTagihan::DEFAULTS['tampilan_baru']` = `'0'`, diatur di **Pengaturan Umum → Tampilan**. Berlaku untuk semua pengguna di portal admin, teknisi, dan mitra. Mati = tampilan lama persis seperti sebelumnya. Halaman NMS, login, dan invoice tidak ikut.
+- Gayanya meniru contoh Sneat Pro, tetapi **semua CSS/JS ditulis sendiri**. Jangan menyalin file dari Sneat Pro ke repo ini tanpa lisensinya.
+- **CSS:** `public/css/tampilan-baru.css`. Setiap aturan berawalan `html[data-gaya=baru]` (dijaga `TampilanBaruTest`); atributnya ditulis `Tema::html()`. Warna lewat `--tm-*` dan `--tb-utama` supaya ikut tema pengguna dan mode gelap. Dimuat sebelum `tema.css`.
+- **Sidebar ciut:** tombol bulat di tepi sidebar (layar ≥1200px), `public/js/tampilan-baru.js`. Tersimpan per perangkat di `localStorage.sisiCiut`; sidebar melebar sementara saat disorot.
+- **Navbar:** menempel di atas; ikon mode terang/gelap (hanya bila `tema_pengguna` menyala) dan **Pintasan** untuk admin (`layouts/partials/pintasan`, isi menurut izin).
+- **Dashboard:** `admin/dashboard.blade.php` memakai `BARU` untuk gaya grafik, garis kecil di kartu, dan daftar kinerja. Datanya sama, tidak ada query tambahan. ApexCharts yang dipakai versi 3.28: ujung batang membulat lewat `startingShape`/`endingShape`, bukan `borderRadiusApplication`.
 
 ### 5a. Dashboard admin (`/admin`, Des 2026)
 
@@ -452,7 +495,10 @@ Dikali jumlah orang dan kena diskon seperti uang transport biasa. Tagihan yang s
 - `index`: per customer, sisa = Σ tagihan laporan + Σ penjualan barang − Σ pembayaran (selain cancel), untuk penagihan yang belum `lunas`.
 - `show` (pilih bulan): laporan `selesai` tanpa `penagihan_id` + penjualan barang Gudang yang belum tercatat.
   - **Beta 1.9.9.20:** detail penjualan diambil lewat `App\Services\PenjualanGudang::ambilBanyak` → `GET /api/get-penjualan-by-ids` (1 request per 200 penjualan; dulu `get-penjualan-by-id` 1 request per penjualan) dan cek "sudah ditagih" satu query. Id yang tidak ada di hasil (Gudang < v1.7, request gagal, data terhapus) otomatis diambil cara lama per id, jadi tampilan identik. Dipakai juga di `PenagihanMitraController@showBarang` (portal mitra).
-- `store` (generate): buat `penagihan` status `baru`, set `penagihan_id` ke laporan, salin penjualan Gudang ke tabel `penjualan`.
+- `store` (generate): `PembuatanTagihan::buat`. Data Gudang dibaca **sebelum** transaksi; bila Gudang gagal, tagihan tidak dibuat. Lalu dalam satu transaksi: buat `penagihan` status `baru`, set `penagihan_id` ke laporan, salin penjualan ke tabel `penjualan`, simpan `pelanggan_nama` & `pelanggan_mitra_id`.
+- **Customer bukan mitra** (tanpa `mitra_id` di `/api/get-customer`): barangnya ditagih di web gudang, di sini hanya laporan kerjanya. Customer yang sudah membayar di gudang lalu dijadikan mitra: penjualan bertanda `ditagih_gudang` dari gudang dilewati (`PembuatanTagihan::milikGudang`), juga di portal mitra.
+- **Hapus = batal** (`PembatalanTagihan`): tagihan soft delete dengan alasan, total dibekukan, laporan & barang dilepas untuk ditagih ulang. Ditolak selama masih ada pembayaran yang belum dibatalkan. Relasi dari pembayaran / pengajuan / aduan memakai `withTrashed()`.
+- **Detail tagihan admin** membandingkan salinan barang dengan `get-penjualan-by-ids` (`PeriksaBarangGudang`) dan memperingatkan bila hilang / nilai / tanggalnya beda. Tidak mengubah tagihan dan tidak tampil ke mitra.
 - Nomor invoice: `getInv($id)`.
 
 ### 8.2 Pembayaran
@@ -470,11 +516,21 @@ sequenceDiagram
 
 Status penagihan: `baru → angsur → lunas` (`tanggal_lunas`). Hapus pembayaran pada tagihan lunas hanya superadmin.
 
+**Aturan pencatatan (kebutuhan web finance, Des 2026; keputusan owner, tanpa saklar):**
+- Cara bayar wajib; transfer wajib rekening tujuan, tunai wajib kas (`CaraBayar`). Kiriman mitra dilengkapi admin saat menyetujui. Data lama yang kosong tidak ditebak.
+- Kas: tabel `kas_tunai` (Cash Finance, Kas Brankas; sama dengan gudang). Terpisah dari `rekening_bank` karena rekening tampil ke mitra. Belum ada halaman kelola kas.
+- Tanggal bayar tidak boleh setelah hari ini. Sisa tagihan dihitung di dalam kunci baris `penagihan`; `pembayaran.kunci_kirim` (uuid per form) membuat kiriman ulang mengembalikan baris yang sama.
+- Membatalkan pembayaran sah wajib alasan, juga saat saklar di bawah mati. Menolak kiriman `pending`: opsional.
+- Bukti transfer wajib saat admin mencatat pembayaran transfer, di detail penagihan (`bukti_bayar`; diabaikan untuk tunai) dan Mitra Tidak Terdaftar (`bukti`; opsional untuk tunai). Keputusan owner 25 Des 2026.
+- Bukti baru disimpan di disk `local` dan dibuka lewat `/bukti/pembayaran/{id}` (izin `pembayaran` / `penagihan`, atau mitra pemilik) dan `/bukti/pencairan/{id}` (izin `reimburse`). Berkas lama di disk `public` tetap terbaca **dan masih bisa dibuka lewat alamat `/storage` lama** (`BerkasBukti`).
+- Pemeriksaan data: `php artisan finance:cek --dari=YYYY-MM-DD --sampai=YYYY-MM-DD` (hanya baca; kode keluar 1 bila ada galat).
+- Test: `KebutuhanFinanceTest`.
+
 **Akun mitra ↔ pelanggan (`PelangganMitra`).** Portal mitra mencari tagihan lewat customer Gudang yang `mitra_id`-nya = akun itu (Gudang → Customer → *User Mitra*).
 Akun yang belum dihubungkan melihat keterangan "belum dihubungkan", bukan data. Selalu saring dengan `whereIn($ids)`; `where('customer_id', null)` memuat data pihak lain.
 Tagihan *mitra tidak terdaftar* lama tidak ikut pindah ke akun baru.
 
-**Persetujuan superadmin (`PersetujuanPembayaran`, keputusan owner 23 Des 2026).** Saklar `pembayaran_perlu_persetujuan` di Pengaturan Tagihan
+**Persetujuan superadmin (`PersetujuanPembayaran`, keputusan owner 23 Des 2026).** Saklar `pembayaran_perlu_persetujuan` di Pengaturan Umum
 (hanya superadmin yang bisa mengubahnya), default `0` = aturan lama di atas. Tabel `pengajuan_pembayaran` = pengajuan sekaligus riwayatnya.
 
 | Tindakan (saklar aktif) | Admin | Superadmin |
@@ -490,6 +546,13 @@ Tagihan *mitra tidak terdaftar* lama tidak ikut pindah ke akun baru.
 - Satu pembayaran hanya satu pengajuan `menunggu`; pengaju bisa menariknya. Menolak wajib alasan.
 - Superadmin dikabari lewat Telegram, lonceng, dan Beranda Kerja; tautannya langsung ke halaman tagihan (`#pengajuan-ID`). Pengaju dikabari hasilnya.
 - Route: `pengajuan-pembayaran.edit/setujui/tolak/tarik`. Test: `PersetujuanPembayaranTest`.
+
+**Saldo mitra (`SaldoMitraLayanan`, keputusan owner 24 Des 2026).** Saklar `saldo_mitra` di Pengaturan Umum (hanya superadmin), default `0` =
+pembayaran di atas sisa tagihan ditolak. Aturan lengkap: [`RANCANGAN-SALDO-MITRA.md`](RANCANGAN-SALDO-MITRA.md).
+- Kelebihan bayar masuk saldo atau ditransfer kembali. Saldo bisa membayar tagihan mitra itu atau dicairkan (tanggal bayar 25–30). Uang keluar disetujui superadmin.
+- `pembayaran.jumlah_dibayar` = bagian tagihan, `kelebihan` = bagian saldo; uang yang diterima = `diterima()`. Laporan uang masuk harus memakai scope `uangMasuk()` supaya pembayaran bermetode `saldo` tidak terhitung dua kali.
+- Tabel `saldo_mitra` (satu baris per customer / mitra tidak terdaftar) dan `pencairan_saldo`. Kolom `saldo` jangan diubah di luar layanan; `finance:cek` memeriksanya.
+- Menu **Saldo Mitra** `/saldo-mitra` (izin `pembayaran`; mitra tidak terdaftar: izin `penagihan`), route `saldo-mitra.*`, bukti `/bukti/pencairan-saldo/{id}`. Portal mitra: kartu di Tagihan Saya. Test: `SaldoMitraTest`.
 
 ### 8.3 Aduan mitra (RANCANGAN Tahap 3)
 
@@ -516,6 +579,13 @@ Alur: mitra mengajukan (opsional menunjuk penagihan/laporan) → admin `proses` 
 - Kendaraan pribadi/mandiri → boleh melampirkan nota BBM (`reimburse[user_id][nominal|nota]`, maks `MAKS_REIMBURSE` Rp5.000.000). Foto dikompres (`kompresGambar`).
 - **Reimburse mandiri** (`/reimburse-saya`): teknisi mengajukan reimburse tanpa laporan. Pemilik hanya bisa mengubah selama `diajukan`.
 - Status: `diajukan → disetujui / ditolak` (admin, izin `reimburse`). Ada kolom komentar dua arah.
+- **Klaim per Teknisi** (`/reimburse-admin/teknisi`, `ReimburseTeknisiController`, Des 2026): rekap per teknisi (menunggu persetujuan + siap dicairkan + total).
+- **Notifikasi reimburse yang dihapus** (Des 2026): tautan "Buka" di notifikasi reimburse memakai `/notifikasi/reimburse/{id}`. Saat teknisi menghapus pengajuannya, jejaknya disimpan di tabel `reimburse_terhapus` (judul, nominal, siapa, kapan) dan admin dikabari "🗑 Reimburse BBM dihapus"; notifikasi lama tetap bisa dibuka dan menampilkan "… sudah dihapus oleh <nama> pada <waktu>". Notifikasi yang dibuat sebelum perubahan ini masih menautkan ke daftar umum.
+  Detail `/reimburse-admin/teknisi/{user}`: centang banyak struk → **Setujui terpilih** (nominal per struk bisa disesuaikan) atau
+  **Tolak terpilih** (alasan wajib). Keputusan lewat `Services/KeputusanReimburse` (sama dengan tombol per struk di Pengajuan),
+  komentar dicatat per struk, teknisi dapat **satu** notifikasi ringkas. Lalu **Tandai dicairkan** seluruh klaim disetujui sekaligus
+  (form bersama `admin/partials/form_cair_reimburse`, aturan `PencairanReimburseLayanan::cairkan`; `kembali=teknisi` → balik ke detail).
+- **Pencairan** (Des 2026): `tanggal_bayar` wajib (hari uangnya keluar, dipakai API finance), transfer wajib rekening sumber, tunai wajib kas; `sudah_dibayar` tanpa keduanya.
 
 ---
 
@@ -613,7 +683,7 @@ Alur: admin mencari pelanggan Billing (`/pelanggan-billing/cari`) → pilih → 
 - Tombol "Close" per baris tiket aktif membuka modal yang mengirim ke `tiket.tutup` yang sama dengan "Tutup tanpa work order" di detail (catatan wajib, status `ditutup`, audit `tiket.tutup`).
 - Centang tiket **terbuka** → "Tutup lewat WO selesai" → pilih WO selesai 30 hari terakhir (`POST /tiket-tutup-lewat-wo`, `AlurWorkOrder::tutupTiketLewatWo`). Untuk pelanggan yang kendalanya ikut beres tetapi terlewat dari daftar WO: tiket menjadi `selesai`, tertaut ke WO itu, `catatan_tutup` = "Selesai lewat WO-…: catatan" (kosong = `catatan_teknisi` WO), pelanggan tiket ditambahkan ke `work_order_pelanggan` (WO cakupan pelanggan) agar garansi tercatat. Log WO `tutup_tiket`, audit `tiket.tutup_lewat_wo` per tiket. Cukup izin `tiket`.
 
-**Wajib pelanggan Billing (Des 2026, `App\Services\WajibPelangganBilling`).** Saklar `fsm_wajib_pelanggan_billing` di Pengaturan Tagihan, **bawaan aktif** (keputusan owner 19 Des 2026). Selama aktif dan Billing terkonfigurasi: pilihan "Isi manual" di Catat Tiket dan "Tambah manual" di Buat WO disembunyikan, dan `TiketController@store` / `WorkOrderController@store` menolak input manual di server. Data lama dengan pelanggan manual tetap tampil dan tetap bisa diproses (tautkan, buat WO dari tiket, close). Billing tidak bisa dihubungi → pesan meminta coba lagi atau mematikan saklar sementara.
+**Wajib pelanggan Billing (Des 2026, `App\Services\WajibPelangganBilling`).** Saklar `fsm_wajib_pelanggan_billing` di Pengaturan Umum, **bawaan aktif** (keputusan owner 19 Des 2026). Selama aktif dan Billing terkonfigurasi: pilihan "Isi manual" di Catat Tiket dan "Tambah manual" di Buat WO disembunyikan, dan `TiketController@store` / `WorkOrderController@store` menolak input manual di server. Data lama dengan pelanggan manual tetap tampil dan tetap bisa diproses (tautkan, buat WO dari tiket, close). Billing tidak bisa dihubungi → pesan meminta coba lagi atau mematikan saklar sementara.
 
 **Alias & user PPPoE di WO (Des 2026, `App\Services\PppoePelanggan`).** Halaman WO admin (`work-order.show`) dan teknisi (`tugas.show`) menampilkan nama alias (dari snapshot Billing, `WorkOrderPelanggan::alias()`; disembunyikan bila sama dengan nama) dan user PPPoE. `WorkOrder::sasaran()` ikut menulis `Nama (alias)`, jadi daftar WO, kartu tugas, dan pesan Telegram ikut memuat alias. User PPPoE dibaca dari `GET network/monitoring/clients?state=all&type=pppoe` (`BillingClient::daftarPppoe`, key web teknisi, izin `network.monitoring.view`), dicocokkan lewat `layanan.id` lalu kode pelanggan; cache `billing:pppoe-wo` 10 menit (Billing mati → kosong 1 menit, halaman tetap tampil tanpa PPPoE). Hanya tampilan; tidak ada perubahan DB.
 
@@ -641,7 +711,7 @@ Halaman detail pelanggan (`/pelanggan-billing/{kode atau id}`, `PelangganBilling
 
 Saat teknisi menekan **Selesai** di WO (`AlurWorkOrder::aksiTeknisi('selesai')`), **setelah** status WO tersimpan, `App\Services\LaporanDariWorkOrder::buatDraf()` membuat laporan kerja berstatus **`draft`**. Gagal = dicatat di log, WO tetap selesai, tombol lama "Buat laporan kerja" tetap muncul.
 
-- **Saklar:** `laporan_draf_otomatis_wo` di tabel `pengaturan` (bawaan di kode `PengaturanTagihan::DEFAULTS` = `'1'`, keputusan K-1). Diatur di **Pengaturan Tagihan → Laporan dari work order**. Dimatikan = kembali ke tombol manual; draf yang sudah ada tetap draf biasa.
+- **Saklar:** `laporan_draf_otomatis_wo` di tabel `pengaturan` (bawaan di kode `PengaturanTagihan::DEFAULTS` = `'1'`, keputusan K-1). Diatur di **Pengaturan Umum → Laporan dari work order**. Dimatikan = kembali ke tombol manual; draf yang sudah ada tetap draf biasa.
 - **Isi draf** (`LaporanDariWorkOrder::isian`):
   - PIC (`user_id`) = teknisi utama → yang pertama mengambil → yang menekan selesai.
   - Jenis kegiatan dari `JenisPekerjaan::KEGIATAN_LAPORAN` (selain itu `project`). `customer_id` & jenis mitra **kosong** (WO = pelanggan Billing, bukan mitra Gudang).
@@ -676,7 +746,7 @@ Halaman `/beranda-kerja` (`BerandaKerjaController` → `App\Services\AntreanKerj
 - Kartu tanpa izin tidak dihitung sama sekali. Hitungan yang gagal (tabel belum ada, dsb.) → kartu disembunyikan dan dicatat di log, halaman tetap terbuka.
 - Nama teknisi di daftar diambil dari tabel `users` lokal (tanpa API Gudang) agar halaman cepat.
 - Dashboard keuangan lama `/admin` tidak berubah; tombol **Ringkasan keuangan** di Beranda Kerja muncul bagi yang punya izin `dashboard`.
-- **Saklar halaman awal:** `beranda_kerja_awal` (`PengaturanTagihan::DEFAULTS` = `'1'`), diatur di **Pengaturan Tagihan → Halaman awal admin**. Form lama yang tidak mengirim kotak ini tidak mengubah nilainya. Lihat §3.1.
+- **Saklar halaman awal:** `beranda_kerja_awal` (`PengaturanTagihan::DEFAULTS` = `'1'`), diatur di **Pengaturan Umum → Tampilan**. Form lama yang tidak mengirim kotak ini tidak mengubah nilainya. Lihat §3.1. Bila menu per modul menyala, alamat ini menampilkan Beranda Modul (§5b).
 - **Menambah kartu:** tambahkan entri di `AntreanKerja::definisi()` (kunci, grup, izin, judul, ikon, warna, url, `hitung`). Pastikan hitungannya sama dengan daftar tujuan, dan tambahkan ke `BerandaKerjaTest`.
 
 ## 11. Gangguan jaringan (pemantau Billing)
@@ -865,13 +935,23 @@ Pengingat jadwal esok hari dikirim ke Telegram staf berjadwal pada jam `kpi_jadw
 | Sesi idle | `IdleTimeout`, `sesi-idle.js` | §3.2 |
 | Telegram | `sendMessage`, `sendMessageAdmin`, `sendPhoto*` di helpers → `SendTelegramNotification` → Gudang `/api/send-message` | User tanpa `id_telegram` dilewati |
 
+### 14a. Panduan (`/panduan`, Des 2026)
+
+- **Isi di satu tempat:** `config/panduan.php` (topik, langkah, tips, FAQ, sinonim pencarian, tur). Ubah teks di sana; view tidak perlu disentuh. Tiap topik punya `untuk` (portal, izin salah satu, `superadmin`, `peran`), `tautan` (tombol "Buka halamannya", ikut disaring izin + `Route::has`), `bantuan` (pola nama route untuk tombol **?**), dan `tur` opsional.
+- **Penyaring:** `App\Services\Panduan` (`topik`, `faq`, `boleh`, `topikUntukRute`). Aturan sama dengan sidebar: izin lewat `HakAkses::punyaSalahSatu`; Role & Akses / Integrasi Finance hanya role `superadmin`; tautan absensi hanya saat absensi aktif, tautan Pesan hanya bila `PesanPribadi::bolehPakai`. Hanya membaca config & sesi, tanpa tabel baru.
+- **Route:** `GET /panduan` (`panduan.index`, `auth.api`, semua portal), `PanduanController` memilih layout sesuai portal. Menu **Panduan** di grup *Akun Saya* ketiga sidebar.
+- **Tombol ?:** di `layouts/partials/navbar.blade.php` (`#panduan-bantuan`) menuju `/panduan#<topik>` bila route halaman cocok dengan `bantuan`, selain itu ke `/panduan`.
+- **Pencarian (browser, `public/js/panduan.js`):** menyaring judul, ringkasan, langkah, tips, kata kunci + sinonim sambil mengetik, menyorot kata (`<mark>`), mengurutkan hasil (kata asli & judul lebih tinggi), saran "Maksud Anda" (jarak edit ≤ 2) dan daftar topik bila kosong. `?q=` dan `#topik` bisa dibagikan (tombol *Salin tautan*).
+- **Tur (`public/js/panduan-tur.js`, buatan sendiri tanpa library):** dimuat di semua halaman lewat navbar. Tombol *Tunjukkan di halaman* menitipkan langkah di `sessionStorage` lalu membuka halaman tujuan; tur hanya berjalan bila alamat halaman sama. Elemen yang tidak ada / tersembunyi dilewati. Selektor `@rute:nama` = tautan menu sidebar ke route itu.
+- Tes: `tests/Feature/PanduanTest.php` (tampil per role, saringan topik & tautan, route di config valid, menu & tombol ?).
+
 ### 14b. Gaji staff, item gaji, dan persetujuannya (Des 2026)
 
 - **Pemilik baris** (`Services/PemilikGaji`): `teknisi_id` atau `role`. Gudang hanya mengirim teknisi & helper **aktif**, jadi gaji milik akun nonaktif, pindah role, atau terhapus tampil di kartu **Di luar daftar staff**; dulu tidak terlihat dan mengunci item gajinya.
 - **Item gaji:** status aktif hanya menentukan apakah item bisa dipilih untuk gaji baru; gaji yang sudah dipasang tetap dihitung. Item dihapus hanya bila tidak dipakai (foreign key-nya `cascade`, jadi pengecekan di `ItemGajiController@destroy` tidak boleh dilewati); pesan gagal menyebut pemakainya. `ItemGaji::aktif` di-cast boolean: jangan dibandingkan dengan `=== 1`.
 - **Kosongkan** (`gaji-default.kosongkan`) menghapus semua baris satu pemilik, termasuk yang nonaktif / Rp 0.
 - **Dampak tagihan (dua mesin sama):** gaji khusus aktif menang atas gaji role, **termasuk bila totalnya Rp 0** (biaya jasa Rp 0). Tanpa gaji khusus & gaji role, laporan orang itu tidak bisa di-Accept.
-- **Persetujuan (`Services/PersetujuanGaji`)**: saklar `gaji_perlu_persetujuan` di Pengaturan Tagihan (hanya superadmin / owner), default `0` = langsung berlaku.
+- **Persetujuan (`Services/PersetujuanGaji`)**: saklar `gaji_perlu_persetujuan` di Pengaturan Umum (hanya superadmin / owner), default `0` = langsung berlaku.
 
 | Tindakan (saklar aktif) | Pemegang izin `gaji` | Superadmin / owner |
 |---|---|---|
@@ -956,7 +1036,8 @@ Menu **Status Server** (izin `sistem.status`, kelompok Sensitif; superadmin/owne
 1. Backup database production.
 2. `git pull` dari remote `skytama` branch `master`.
 3. `composer install --no-dev` (bila `composer.lock` berubah).
-4. `php artisan migrate --force` — semua migrasi aditif.
+4. `php artisan migrate --force` — semua migrasi aditif. **Jalankan segera setelah kode baru terpasang** (atau dalam mode pemeliharaan): sejak `2027_01_16_*` halaman tagihan, pembayaran, dan pencairan membutuhkan kolom barunya.
+   Bila muncul catatan bahwa index unik `penjualan.penjualan_id` dilewati karena ada data ganda, jalankan `php artisan finance:cek` untuk melihat id-nya.
 5. `php artisan config:clear`, `php artisan route:clear`, `php artisan view:clear`.
 6. Pastikan cron `schedule:run` aktif.
 7. Pastikan `.env` berisi `BILLING_API_URL` & `BILLING_API_KEY` (diisi sendiri oleh pemilik server, tidak pernah di-commit).

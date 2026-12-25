@@ -28,6 +28,11 @@ class RekeningBank extends Model
         return $this->hasMany(Pembayaran::class, 'bank_id');
     }
 
+    public function pencairan()
+    {
+        return $this->hasMany(PencairanReimburse::class, 'rekening_sumber_id');
+    }
+
     /** "BCA · 1234567890 a.n. PT Contoh" */
     public function label(): string
     {

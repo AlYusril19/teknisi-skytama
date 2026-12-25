@@ -70,6 +70,13 @@
   <div class="col-xl-7">
 
     {{-- belum ditagihkan + generate --}}
+    @if ($gudangGagal)
+        <div class="alert alert-warning" role="alert"><i class="bx bx-error me-1"></i> Data barang dari web gudang tidak bisa dibaca. Tagihan belum bisa dibuat supaya barangnya tidak tertinggal. Muat ulang halaman beberapa saat lagi.</div>
+    @elseif ($barangDiGudang)
+        <div class="alert alert-info" role="status"><i class="bx bx-info-circle me-1"></i> Barang ditagih di web gudang karena pelanggan ini bukan mitra. Di sini hanya laporan kerjanya yang ditagihkan.</div>
+    @elseif ($dilewatiGudang)
+        <div class="alert alert-info" role="status"><i class="bx bx-info-circle me-1"></i> {{ $dilewatiGudang }} pembelian tidak ditampilkan karena sudah dibayar di web gudang. Barangnya tidak ditagih lagi di sini.</div>
+    @endif
     <div class="card mb-4">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <h5 class="mb-0">Belum ditagihkan · {{ $namaBulan }} {{ $tahunDipilih }}</h5>
@@ -122,9 +129,11 @@
                             <input type="text" class="form-control" id="keterangan" name="keterangan" value="Tagihan Periode {{ DateTime::createFromFormat('!m', $bulanDipilih)->format('F') }} {{ $tahunDipilih }}" required>
                         </div>
                     </div>
-                    <button type="submit" class="btn btn-primary mt-3"><i class="bx bx-receipt me-1"></i> Generate tagihan</button>
+                    <button type="submit" class="btn btn-primary mt-3" @disabled($gudangGagal)><i class="bx bx-receipt me-1"></i> Generate tagihan</button>
                 </form>
             </div>
+        @elseif ($gudangGagal)
+            <div class="card-body text-muted">Tidak ada pekerjaan yang belum ditagihkan. Pembelian barang belum bisa diperiksa.</div>
         @else
             <div class="card-body text-muted"><i class="bx bx-check-circle text-success me-1"></i> Semua pekerjaan & pembelian di periode ini sudah ditagihkan.</div>
         @endif
@@ -149,11 +158,8 @@
                         <div class="fw-bold text-nowrap">{{ formatRupiah($data->laporan_kerja->flatMap->tagihan->sum('total_biaya') + $data->penjualan->sum('total_biaya')) }}</div>
                         <div class="d-flex gap-2">
                             <a href="{{ route('penagihan-show.index', $data->id) }}" class="btn btn-sm btn-outline-secondary" title="Rincian tagihan"><i class="bx bx-show-alt"></i><span class="d-none d-md-inline ms-1">Rincian</span></a>
-                            <form action="{{ route('penagihan-admin.destroy', $data->id) }}" method="POST" class="m-0" onsubmit="return confirm('Hapus tagihan {{ $data->keterangan }}? Laporannya kembali ke daftar belum ditagihkan.');">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" title="Hapus tagihan" aria-label="Hapus tagihan"><i class="bx bx-trash"></i></button>
-                            </form>
+                            <button type="button" class="btn btn-sm btn-icon btn-outline-danger" title="Batalkan tagihan" aria-label="Batalkan tagihan" data-batal-tagihan
+                                data-action="{{ route('penagihan-admin.destroy', $data->id) }}" data-nama="{{ $data->keterangan ?: getInv($data->id) }}"><i class="bx bx-trash"></i></button>
                         </div>
                     </div>
                 @endforeach
@@ -172,8 +178,8 @@
                     @php [$labelBayar, $warnaBayar] = $data->statusTampil(); @endphp
                     <div class="list-group-item d-flex flex-wrap gap-3 align-items-center py-3 {{ $data->status === 'pending' ? 'bg-label-warning' : '' }}" data-pembayaran="{{ $data->id }}">
                         @if ($data->bukti_bayar != null)
-                            <img src="{{ asset('storage/' . $data->bukti_bayar) }}" alt="Bukti bayar" class="rounded flex-shrink-0" width="44" height="44" style="object-fit: cover; cursor: pointer;" loading="lazy"
-                                 onclick="openImageModal('{{ asset('storage/' . $data->bukti_bayar) }}')">
+                            <img src="{{ $data->urlBukti() }}" alt="Bukti bayar" class="rounded flex-shrink-0" width="44" height="44" style="object-fit: cover; cursor: pointer;" loading="lazy"
+                                 onclick="openImageModal('{{ $data->urlBukti() }}')">
                         @else
                             <span class="avatar flex-shrink-0"><span class="avatar-initial rounded bg-label-{{ $warnaBayar }}"><i class="bx {{ $data->metode === 'tunai' ? 'bx-money' : 'bx-transfer' }}"></i></span></span>
                         @endif
@@ -184,7 +190,7 @@
                             </div>
                             <small class="text-muted d-block">
                                 {{ \Carbon\Carbon::parse($data->tanggal_bayar)->translatedFormat('d M Y') }} · inv {{ getInv($data->penagihan_id) }}
-                                @if ($data->caraBayar()) · {{ $data->caraBayar() }}@endif
+                                @if ($data->caraBayar(true)) · {{ $data->caraBayar(true) }}@endif
                                 @if ($data->nama_pengirim) · dari {{ $data->nama_pengirim }}@endif
                             </small>
                             @if ($data->ringkasanPengirim())<small class="text-muted d-block">{{ $data->ringkasanPengirim() }}</small>@endif
@@ -199,7 +205,9 @@
                                 <button type="button" class="btn btn-sm btn-success" data-konfirmasi-bayar
                                     data-action="{{ route('pembayaran-admin.update', $data->id) }}" data-nominal="{{ formatRupiah($data->jumlah_dibayar) }}"
                                     data-nomor_referensi="{{ $data->nomor_referensi }}" data-bank_pengirim="{{ $data->bank_pengirim }}"
-                                    data-rekening_pengirim="{{ $data->rekening_pengirim }}" data-waktu_transfer="{{ $data->waktu_transfer?->format('Y-m-d\TH:i') }}">
+                                    data-rekening_pengirim="{{ $data->rekening_pengirim }}" data-waktu_transfer="{{ $data->waktu_transfer?->format('Y-m-d\TH:i') }}"
+                                    data-metode="{{ $data->metode }}" data-bank="{{ $data->bank_id }}"
+                                    data-jumlah="{{ (int) $data->jumlah_dibayar }}" data-maks="{{ (int) $data->jumlah_dibayar + (int) round(max(0, $data->penagihan->totalNominal() - $data->penagihan->totalDibayar())) }}">
                                     <i class="bx bx-check me-1"></i> Setujui
                                 </button>
                             @endif
@@ -219,12 +227,19 @@
 
   {{-- ============ catat pembayaran + periode tahun ============ --}}
   <div class="col-xl-5">
-    @if ($listPenagihan->count() > 0)
+    @php
+        // transfer untuk tagihan yang sudah lunas: seluruhnya menjadi kelebihan
+        $sudahLunas = \App\Services\SaldoMitraLayanan::aktif() ? $penagihanTahunan->where('status', 'lunas')->sortByDesc('tanggal_tagihan')->take(10) : collect();
+        $tagihanBelum = $listPenagihan->map(fn ($d) => ['id' => $d->id, 'teks' => $d->keterangan ?: getInv($d->id), 'sisa' => (int) round(($d->totalTagihan ?? 0) - ($d->totalPembayaran ?? 0))])->where('sisa', '>', 0)->values()->all();
+    @endphp
+    @include('admin.partials.saldo_bayar', ['saldo' => $saldoMitra ?? null])
+    @if ($listPenagihan->count() > 0 || $sudahLunas->isNotEmpty())
         <div class="card mb-4">
             <h5 class="card-header">Catat pembayaran</h5>
             <div class="card-body">
                 <form method="POST" action="{{ route('pembayaran-admin.store') }}" enctype="multipart/form-data" data-satu-kali>
                     @csrf
+                    <input type="hidden" name="kunci_kirim" value="{{ old('kunci_kirim', (string) \Illuminate\Support\Str::uuid()) }}">
                     <div class="mb-3">
                         <label class="form-label" for="penagihan_id">Tagihan</label>
                         <select name="penagihan_id" id="penagihan_id" class="form-select">
@@ -233,6 +248,9 @@
                                     {{ $data->keterangan }} · {{ formatRupiah($data->totalTagihan) }}@if ($data->totalPembayaran != null) · sisa {{ formatRupiah(($data->totalTagihan ?? 0) - ($data->totalPembayaran ?? 0)) }}@endif
                                 </option>
                             @endforeach
+                            @foreach ($sudahLunas as $data)
+                                <option value="{{ $data->id }}" data-sisa="0">{{ $data->keterangan ?: getInv($data->id) }} · sudah lunas</option>
+                            @endforeach
                         </select>
                     </div>
                     <div class="row g-2 mb-3">
@@ -240,27 +258,45 @@
                             <label class="form-label" for="jumlah_dibayar">Jumlah dibayar</label>
                             <div class="input-group">
                                 <span class="input-group-text">Rp</span>
-                                <input type="number" class="form-control" id="jumlah_dibayar" name="jumlah_dibayar" placeholder="100000" min="1" required>
+                                <input type="number" class="form-control" id="jumlah_dibayar" name="jumlah_dibayar" value="{{ old('jumlah_dibayar') }}" placeholder="100000" min="1" required>
                             </div>
                             <button type="button" class="btn btn-link btn-sm px-0" data-isi-sisa>Isi sesuai sisa tagihan</button>
                         </div>
                         <div class="col-sm-5">
                             <label class="form-label" for="tanggal_bayar">Tanggal bayar</label>
-                            <input type="date" class="form-control" id="tanggal_bayar" name="tanggal_bayar" value="{{ date('Y-m-d') }}" required>
+                            <input type="date" class="form-control" id="tanggal_bayar" name="tanggal_bayar" value="{{ old('tanggal_bayar', date('Y-m-d')) }}" max="{{ date('Y-m-d') }}" required>
+                            @error('tanggal_bayar')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
                         </div>
                     </div>
+                    @include('admin.partials.pilih_kelebihan', ['nominal' => 'jumlah_dibayar', 'batas' => 'penagihan_id'])
                     <div class="mb-3">
                         <label class="form-label" for="metode_manual">Cara bayar</label>
                         <div class="d-flex flex-wrap gap-2">
-                            <select class="form-select w-auto" id="metode_manual" name="metode" onchange="document.getElementById('bank_manual').classList.toggle('d-none', this.value !== 'transfer')">
-                                <option value="">Tidak dicatat</option>
-                                @foreach (\App\Models\Pembayaran::METODE as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
+                            <select class="form-select w-auto" id="metode_manual" name="metode" required>
+                                <option value="">Pilih cara bayar</option>
+                                @foreach (\App\Models\Pembayaran::METODE as $k => $v)<option value="{{ $k }}" @selected(old('metode') === $k)>{{ $v }}</option>@endforeach
                             </select>
                             <select class="form-select w-auto d-none" id="bank_manual" name="bank_id" aria-label="Rekening tujuan">
                                 <option value="">Rekening tujuan</option>
-                                @foreach ($rekeningBank ?? [] as $rek)<option value="{{ $rek->id }}">{{ $rek->label() }}</option>@endforeach
+                                @foreach ($rekeningBank ?? [] as $rek)<option value="{{ $rek->id }}" @selected((string) old('bank_id') === (string) $rek->id)>{{ $rek->label() }}</option>@endforeach
+                            </select>
+                            <select class="form-select w-auto d-none" id="kas_manual" name="kas_id" aria-label="Kas penerima">
+                                <option value="">Kas penerima</option>
+                                @foreach (\App\Models\KasTunai::aktif()->urut()->get() as $kas)<option value="{{ $kas->id }}" @selected((string) old('kas_id') === (string) $kas->id)>{{ $kas->nama }}</option>@endforeach
+
                             </select>
                         </div>
+                        @if (collect($rekeningBank ?? [])->isEmpty())<div class="form-text">Belum ada rekening aktif. Tambahkan di menu Rekening Bank sebelum mencatat transfer.</div>@endif
+                        @foreach (['metode', 'bank_id', 'kas_id'] as $kolomGalat)
+                            @error($kolomGalat)<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                        @endforeach
+                    </div>
+                    <div class="mb-3 d-none" id="bagian_bukti_manual">
+                        <label class="form-label" for="bukti_manual">Bukti transfer <span class="text-danger">*</span></label>
+                        <input type="file" class="form-control" id="bukti_manual" name="bukti_bayar" accept="image/*" aria-describedby="ket_bukti_manual" disabled>
+                        <div class="form-text" id="ket_bukti_manual">Foto atau tangkapan layar, maks. 5 MB. Mitra juga bisa melihatnya di portal.</div>
+                        @error('bukti_bayar')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
+                        <img id="pratinjau_bukti" class="rounded border mt-2 d-none" alt="Pratinjau bukti transfer" style="max-width: 180px; max-height: 180px">
                     </div>
                     <details class="mb-3" @if ($errors->hasAny(['nomor_referensi', 'bank_pengirim', 'rekening_pengirim', 'waktu_transfer'])) open @endif>
                         <summary class="text-primary small" style="cursor: pointer">Detail transfer (opsional)</summary>
@@ -313,13 +349,13 @@
                                 <td>
                                     {{ \Carbon\Carbon::parse($data->tanggal_bayar)->translatedFormat('d M Y') }}
                                     @if ($data->bukti_bayar != null)
-                                        <a href="#" class="ms-1" onclick="openImageModal('{{ asset('storage/' . $data->bukti_bayar) }}'); return false;" title="Lihat bukti bayar"><i class="bx bx-image"></i></a>
+                                        <a href="#" class="ms-1" onclick="openImageModal('{{ $data->urlBukti() }}'); return false;" title="Lihat bukti bayar"><i class="bx bx-image"></i></a>
                                     @endif
                                     <div class="small text-muted">inv {{ getInv($data->penagihan_id) }}</div>
                                 </td>
                                 <td class="text-end text-nowrap">
                                     <a href="#" data-detail-bayar='@json($data->detailTampil(true))' title="Detail pembayaran">{{ formatRupiah($data->jumlah_dibayar) }}</a>
-                                    @if ($data->caraBayar())<div class="small text-muted">{{ $data->caraBayar() }}</div>@endif
+                                    @if ($data->caraBayar(true))<div class="small text-muted">{{ $data->caraBayar(true) }}</div>@endif
                                 </td>
                                 <td class="text-end"><span class="badge bg-label-{{ $warnaBayar }}">{{ $labelBayar }}</span></td>
                             </tr>
@@ -334,6 +370,7 @@
 
 @include('admin.partials.pembayaran_konfirmasi_batal')
 @include('admin.partials.pembayaran_edit')
+@include('admin.partials.tagihan_batal')
 @include('partials.pembayaran_detail')
 
 <!-- Modal untuk menampilkan gambar -->
@@ -353,6 +390,7 @@
 @endsection
 
 @section('js')
+    <script src="{{ asset('js/kompres-foto.js') }}?v={{ filemtime(public_path('js/kompres-foto.js')) }}"></script>
     <script>
         // periode berubah = muat ulang (sama seperti sebelumnya)
         document.getElementById('bulan').addEventListener('change', function () {
@@ -362,10 +400,41 @@
             document.getElementById('penagihanForm').submit();
         });
 
+        // transfer: pilih rekening tujuan; tunai: pilih kas penerima
+        (function () {
+            const metode = document.getElementById('metode_manual');
+            if (!metode) return;
+            const atur = () => [['bank_manual', 'transfer'], ['kas_manual', 'tunai']].forEach(function ([id, cara]) {
+                const el = document.getElementById(id);
+                el.classList.toggle('d-none', metode.value !== cara);
+                el.required = metode.value === cara;
+            });
+            metode.addEventListener('change', atur);
+            atur();
+
+            // bukti hanya untuk transfer; foto besar diperkecil sebelum dikirim
+            const bukti = document.getElementById('bukti_manual'), gambar = document.getElementById('pratinjau_bukti');
+            const aturBukti = () => {
+                bukti.disabled = metode.value !== 'transfer';
+                bukti.required = !bukti.disabled;
+                document.getElementById('bagian_bukti_manual').classList.toggle('d-none', bukti.disabled);
+            };
+            metode.addEventListener('change', aturBukti);
+            aturBukti();
+            bukti.addEventListener('change', function () {
+                const asli = bukti.files[0];
+                gambar.classList.toggle('d-none', !asli);
+                if (!asli) return;
+                gambar.src = URL.createObjectURL(asli);
+                KompresFoto.ganti(bukti);
+            });
+        })();
+
         // isi jumlah sesuai sisa tagihan yang dipilih
         document.querySelector('[data-isi-sisa]')?.addEventListener('click', function () {
             const opsi = document.getElementById('penagihan_id').selectedOptions[0];
             if (opsi) document.getElementById('jumlah_dibayar').value = opsi.dataset.sisa;
+            document.getElementById('jumlah_dibayar').dispatchEvent(new Event('input'));
         });
 
         // cegah kirim dua kali

@@ -98,6 +98,12 @@
     .pagination .active .page-link { border-color: var(--aksen); color: #fff; }
     .pagination .disabled .page-link { opacity: .4; }
     nav p.small { color: var(--redup); font-size: 12px; }
+    .ke-beranda { display: flex; align-items: center; gap: 10px; margin: 0 12px 10px; padding: 9px 10px; border: 1px solid var(--garis); border-radius: 8px; color: var(--teks); white-space: nowrap; overflow: hidden; }
+    .ke-beranda:hover, .ke-beranda:focus-visible { border-color: var(--aksen); color: #fff; text-decoration: none; }
+    .ke-beranda i { font-size: 18px; flex: none; }
+    .ciut .samping .ke-beranda .teks { display: none; } .ciut .samping .ke-beranda { justify-content: center; }
+    .ke-beranda-hp { display: none; }
+    @media (max-width: 800px) { .ke-beranda-hp { display: inline-flex; margin: 0 0 12px; min-height: 44px; } }
     @media (max-width: 800px) { .samping { display: none; } .ciut .samping { display: none; } .isi { padding: 14px; } .grid2 { grid-template-columns: 1fr; } }
     .kaki-samping .jeda-sesi.nyala { color: #fde68a; }
     .sesi-idle-warning { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 200%); z-index: 2000; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px);
@@ -114,9 +120,11 @@
   @php($lencanaNms = \App\Nms\Dasbor::lencana())
   @php($lihatRouter = punyaIzin('nms.lihat', 'nms.kelola'))
   @php($lihatPelanggan = punyaIzin('nms.pelanggan.lihat', 'nms.pelanggan.kelola'))
+  @php($modulAktif = \App\Services\MenuModul::aktif())
   @php($adaTitik = config('nms.titik.aktif') && config('nms.pppoe.aktif') && \Illuminate\Support\Facades\Route::has('nms.peta-pelanggan'))
   <aside class="samping">
     <div class="merek"><i class="bx bx-radar"></i><div>NMS<small>Monitoring jaringan</small></div></div>
+    @if ($modulAktif)<a class="ke-beranda" href="{{ route('beranda-kerja') }}" title="Kembali ke Beranda"><i class="bx bx-arrow-back"></i><span class="teks">Kembali ke Beranda</span></a>@endif
     <div class="denyut-nms" id="denyut-nms" title="Halaman ini memperbarui datanya sendiri">
       <span class="bulat"></span><span class="teks-denyut" id="denyut-teks">@if (! empty($lencanaNms['putaran']))Putaran {{ \Illuminate\Support\Carbon::parse($lencanaNms['putaran'])->format('H:i') }}@else Belum ada putaran @endif</span>
     </div>
@@ -152,12 +160,13 @@
     </nav>
     <div class="kaki-samping">
       @if (punyaIzin('tiket'))<a href="{{ route('gangguan.index') }}" title="Gangguan pelanggan"><i class="bx bx-error-alt"></i><span class="teks">Gangguan pelanggan</span></a>@endif
-      <a href="{{ url(\App\Services\HakAkses::halamanAwal(session('user_role')) ?? '/') }}" title="Kembali ke panel"><i class="bx bx-arrow-back"></i><span class="teks">Kembali ke panel</span></a>
+      @if (! $modulAktif)<a href="{{ url(\App\Services\HakAkses::halamanAwal(session('user_role')) ?? '/') }}" title="Kembali ke panel"><i class="bx bx-arrow-back"></i><span class="teks">Kembali ke panel</span></a>@endif
       @if ((int) config('session.idle_timeout', 10) > 0)<button type="button" class="jeda-sesi" id="tombol-jeda-sesi" aria-pressed="false"><i class="bx bx-time-five"></i><span class="teks">Jeda logout otomatis</span></button>@endif
       <button type="button" id="tombol-ciut" title="Ciutkan / lebarkan menu"><i class="bx bx-chevrons-left"></i><span class="teks">Ciutkan menu</span></button>
     </div>
   </aside>
   <main class="isi" data-segar="@yield('segar')">
+    @if ($modulAktif)<a class="ke-beranda ke-beranda-hp" href="{{ route('beranda-kerja') }}"><i class="bx bx-arrow-back"></i>Kembali ke Beranda</a>@endif
     @if (session('success'))<div class="pesan ok">{{ session('success') }}</div>@endif
     @if (session('error'))<div class="pesan gagal">{{ session('error') }}</div>@endif
     @if ($errors->any())<div class="pesan gagal">{{ $errors->first() }}</div>@endif

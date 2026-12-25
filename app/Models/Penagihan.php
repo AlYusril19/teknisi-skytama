@@ -4,10 +4,13 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Penagihan extends Model
 {
     use HasFactory;
+    // tagihan yang dihapus = dibatalkan; barisnya tetap ada untuk web finance (App\Services\PembatalanTagihan)
+    use SoftDeletes;
     protected $table = 'penagihan';
     protected $fillable = [
         'customer_id',
@@ -18,8 +21,12 @@ class Penagihan extends Model
         'tanggal_lunas',
         'diskon',
         'status',
-        'keterangan'
+        'keterangan',
+        'pelanggan_nama', // salinan nama & akun mitra saat invoice dibuat
+        'pelanggan_mitra_id',
     ];
+
+    protected $casts = ['dibatalkan_at' => 'datetime'];
 
     public function laporan_kerja()
     {
@@ -45,6 +52,10 @@ class Penagihan extends Model
     /** Total tagihan = tagihan laporan kerja + penjualan barang (rumus sama dengan controller pembayaran). */
     public function totalNominal(): float
     {
+        if ($this->trashed()) { // batal: isinya sudah dilepas, pakai nilai yang dibekukan
+            return (float) $this->total_tagihan;
+        }
+
         return (float) $this->laporan_kerja->flatMap->tagihan->sum('total_biaya') + (float) $this->penjualan->sum('total_biaya');
     }
 
@@ -79,6 +90,10 @@ class Penagihan extends Model
     /** [label, warna] status tagihan untuk badge. */
     public function statusTampil(): array
     {
+        if ($this->trashed()) {
+            return ['Dibatalkan', 'secondary'];
+        }
+
         return match ($this->status) {
             'lunas' => ['Lunas', 'success'],
             'angsur' => ['Diangsur', 'warning'],

@@ -64,13 +64,14 @@
                     <form method="POST" action="{{ route('pembayaran-mitra.store') }}" enctype="multipart/form-data" id="form-bayar">
                         @csrf
                         <input type="hidden" name="penagihan_id" value="{{ $id }}">
+                        <input type="hidden" name="kunci_kirim" value="{{ old('kunci_kirim', (string) \Illuminate\Support\Str::uuid()) }}">
 
                         {{-- 1. cara bayar --}}
                         <div class="mb-3">
-                            <label class="form-label d-block">Cara pembayaran @if ($adaRekening)<span class="text-danger">*</span>@endif</label>
+                            <label class="form-label d-block">Cara pembayaran <span class="text-danger">*</span></label>
                             <div class="d-flex flex-wrap gap-2">
                                 @foreach (\App\Models\Pembayaran::METODE as $kode => $label)
-                                    <input type="radio" class="btn-check" name="metode" id="metode_{{ $kode }}" value="{{ $kode }}" autocomplete="off" @checked($metodeLama === $kode) @required($adaRekening)>
+                                    <input type="radio" class="btn-check" name="metode" id="metode_{{ $kode }}" value="{{ $kode }}" autocomplete="off" @checked($metodeLama === $kode) required>
                                     <label class="btn btn-outline-primary" for="metode_{{ $kode }}"><i class="bx {{ $kode === 'tunai' ? 'bx-money' : 'bx-transfer' }} me-1"></i> {{ $label }}</label>
                                 @endforeach
                             </div>
@@ -165,8 +166,8 @@
                         @php [$lbl, $wrn] = $data->statusTampil(); @endphp
                         <div class="list-group-item d-flex gap-3 align-items-start py-3" data-pembayaran="{{ $data->id }}">
                             @if ($data->bukti_bayar)
-                                <button type="button" class="btn p-0 border-0 flex-shrink-0" onclick="openImageModal('{{ asset('storage/' . $data->bukti_bayar) }}')" aria-label="Lihat bukti bayar">
-                                    <img src="{{ asset('storage/' . $data->bukti_bayar) }}" alt="Bukti bayar" class="rounded border" style="width: 48px; height: 48px; object-fit: cover">
+                                <button type="button" class="btn p-0 border-0 flex-shrink-0" onclick="openImageModal('{{ $data->urlBukti() }}')" aria-label="Lihat bukti bayar">
+                                    <img src="{{ $data->urlBukti() }}" alt="Bukti bayar" class="rounded border" style="width: 48px; height: 48px; object-fit: cover">
                                 </button>
                             @else
                                 <span class="avatar flex-shrink-0"><span class="avatar-initial rounded bg-label-secondary"><i class="bx bx-receipt"></i></span></span>

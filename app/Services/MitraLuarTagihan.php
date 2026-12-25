@@ -7,6 +7,7 @@ use App\Models\LaporanKerja;
 use App\Models\Penagihan;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 
 /**
@@ -53,6 +54,15 @@ class MitraLuarTagihan
         if (! $laporan->isMitraLuar() || $laporan->status !== 'selesai') {
             return null;
         }
+
+        return DB::transaction(fn () => self::terbitkanTerkunci($laporan, $userId));
+    }
+
+    private static function terbitkanTerkunci(LaporanKerja $laporan, $userId): Penagihan
+    {
+        // tombol tertekan dua kali: baca ulang dari baris terkunci supaya tidak terbit dua tagihan
+        $laporan->penagihan_id = LaporanKerja::whereKey($laporan->id)->lockForUpdate()->value('penagihan_id');
+        $laporan->syncOriginalAttribute('penagihan_id');
         if ($laporan->penagihan_id && Penagihan::whereKey($laporan->penagihan_id)->exists()) {
             return Penagihan::find($laporan->penagihan_id);
         }

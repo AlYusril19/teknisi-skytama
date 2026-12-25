@@ -68,6 +68,26 @@ class KomentarReimburse
         return $k;
     }
 
+    /** Simpan jejak pengajuan yang dihapus pemiliknya (dibaca tautan notifikasi lama). Tidak pernah menggagalkan hapus. */
+    public static function catatTerhapus(Reimburse $r): void
+    {
+        try {
+            if (! \Illuminate\Support\Facades\Schema::hasTable('reimburse_terhapus')) {
+                return;
+            }
+            \Illuminate\Support\Facades\DB::table('reimburse_terhapus')->updateOrInsert(['reimburse_id' => $r->id], [
+                'user_id' => $r->user_id,
+                'judul' => Str::limit($r->judul(), 250, ''),
+                'nominal' => $r->nominal,
+                'dihapus_oleh' => session('user_id'),
+                'dihapus_nama' => Str::limit((string) (session('user_name') ?: ''), 250, '') ?: null,
+                'dihapus_pada' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('Jejak hapus reimburse #' . $r->id . ' tidak tercatat: ' . $e->getMessage());
+        }
+    }
+
     /**
      * Kabari pihak lain lewat Telegram. Komentar/keputusan admin -> teknisi pemilik;
      * pengajuan baru / komentar teknisi -> admin. Tidak pernah menggagalkan proses utama.
@@ -84,7 +104,7 @@ class KomentarReimburse
                 . 'Pengajuan: ' . $esc($r->judul()) . ' · ' . $rp . "\n"
                 . 'Oleh: <b>' . $esc($pengirim) . "</b>\n"
                 . ($isi ? "\n<i>" . $esc(Str::limit($isi, 500)) . "</i>\n" : '')
-                . "\nBuka: " . $esc($kePemilik ? route('reimburse-saya.index') : route('reimburse-admin.index', ['status' => 'semua']));
+                . "\nBuka: " . $esc(route('notifikasi.reimburse', $r->id));
 
             if ($kePemilik) {
                 $chatId = UserApi::getUserById($r->user_id)['id_telegram'] ?? null;

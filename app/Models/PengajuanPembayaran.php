@@ -19,6 +19,7 @@ class PengajuanPembayaran extends Model
         'tanggal_bayar' => 'Tanggal bayar',
         'metode' => 'Cara bayar',
         'bank_id' => 'Rekening tujuan',
+        'kas_id' => 'Kas penerima',
         'nama_pengirim' => 'Nama pengirim',
         'bank_pengirim' => 'Bank pengirim',
         'rekening_pengirim' => 'Rekening pengirim',
@@ -33,7 +34,7 @@ class PengajuanPembayaran extends Model
 
     public function penagihan()
     {
-        return $this->belongsTo(Penagihan::class, 'penagihan_id');
+        return $this->belongsTo(Penagihan::class, 'penagihan_id')->withTrashed();
     }
 
     /** @return array<int, array{0: string, 1: string, 2: string}> [label, sebelum, diajukan] siap tampil */
@@ -60,6 +61,7 @@ class PengajuanPembayaran extends Model
             'tanggal_bayar' => \Carbon\Carbon::parse($nilai)->translatedFormat('d M Y'),
             'waktu_transfer' => \Carbon\Carbon::parse($nilai)->translatedFormat('d M Y H:i'),
             'metode' => Pembayaran::METODE[$nilai] ?? $nilai,
+            'kas_id' => KasTunai::find($nilai)?->nama ?? 'Kas #' . $nilai,
             'bank_id' => RekeningBank::find($nilai)?->label() ?? 'Rekening #' . $nilai,
             default => $nilai,
         };

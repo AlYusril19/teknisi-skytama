@@ -42,7 +42,8 @@ class PencairanReimburseLayanan
 
     /**
      * Cairkan draf satu teknisi. $idDraf = id reimburse yang dilihat admin; bila draf berubah sejak halaman dibuka, ditolak.
-     * $data: metode (transfer/tunai/sudah_dibayar), rekening_sumber_id, nomor_referensi, waktu_transfer, catatan.
+     * $data: metode (transfer/tunai/sudah_dibayar), rekening_sumber_id, kas_id, tanggal_bayar, nomor_referensi, waktu_transfer, catatan.
+     * Kelengkapan sumber uang & tanggal divalidasi di form (PencairanReimburseController).
      */
     public static function cairkan(int $userId, string $periode, array $idDraf, array $data, ?UploadedFile $bukti = null): PencairanReimburse
     {
@@ -54,7 +55,7 @@ class PencairanReimburseLayanan
         if ($metode === 'transfer' && ! $rekening) {
             throw new InvalidArgumentException('Teknisi belum mengisi rekening. Cairkan tunai atau minta teknisi mengisi rekening dulu.');
         }
-        $pathBukti = $bukti ? KendaraanLaporan::kompresGambar($bukti, 'bukti_pencairan') : null;
+        $pathBukti = $bukti ? KendaraanLaporan::kompresGambar($bukti, 'bukti_pencairan', BerkasBukti::DISK) : null;
 
         $pencairan = DB::transaction(function () use ($userId, $periode, $idDraf, $data, $metode, $rekening, $pathBukti) {
             $daftar = Reimburse::where('user_id', (string) $userId)->where('status', 'disetujui')->whereNull('pencairan_id')
@@ -72,6 +73,8 @@ class PencairanReimburseLayanan
                 'jumlah_reimburse' => $daftar->count(),
                 'total' => round(self::total($daftar)),
                 'rekening_sumber_id' => $transfer ? ($data['rekening_sumber_id'] ?? null) : null,
+                'kas_id' => $metode === 'tunai' ? ($data['kas_id'] ?? null) : null,
+                'tanggal_bayar' => $data['tanggal_bayar'] ?? ($transfer && ! empty($data['waktu_transfer']) ? $data['waktu_transfer'] : now()),
                 'bank_tujuan' => $transfer ? $rekening->nama_bank : null,
                 'rekening_tujuan' => $transfer ? $rekening->nomor_rekening : null,
                 'atas_nama_tujuan' => $transfer ? $rekening->atas_nama : null,

@@ -30,6 +30,7 @@ class ApiFinanceTest extends TestCase
     {
         parent::setUp();
         Storage::fake('public');
+        Storage::fake('local');
         $this->palsukanApi(['/api/get-customer' => Http::response([['id' => self::CUSTOMER, 'mitra_id' => 701, 'nama' => 'CV Maju Jaya']])]);
     }
 

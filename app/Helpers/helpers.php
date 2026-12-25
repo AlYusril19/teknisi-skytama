@@ -207,7 +207,7 @@ function getHelper($laporan) {
 function getInv($id){
     // invoice = SMU-cust-user-date-id
     // sama dengan rumus lama (customer + user + ym + id); mitra tidak terdaftar berawalan ML
-    return Penagihan::findOrFail($id)->nomorInvoice();
+    return Penagihan::withTrashed()->findOrFail($id)->nomorInvoice();
 }
 
 /** Admin dari daftar gudang: status kosong = perilaku lama (dikirim), selain "aktif" dilewati. */
@@ -353,7 +353,7 @@ function judulHalaman(): string
         'aduan' => 'Aduan Mitra', 'aduan-mitra' => 'Aduan', 'audit-log' => 'Audit Log', 'hari-libur' => 'Hari Libur',
         'jadwal-kerja' => 'Jadwal Kerja', 'shift-kerja' => 'Shift Kerja', 'jenis-pekerjaan' => 'Jenis Pekerjaan',
         'kpi' => 'KPI', 'kpi-skema' => 'Skema KPI', 'peran' => 'Peran & Izin', 'pelanggan-billing' => 'Pelanggan',
-        'pengaturan-tagihan' => 'Pengaturan Tagihan', 'pengajuan-izin' => 'Pengajuan Izin', 'notifikasi' => 'Notifikasi', 'status-server' => 'Status Server', 'rekening-bank' => 'Rekening Bank', 'mitra-luar' => 'Mitra Tidak Terdaftar',
+        'pengaturan-tagihan' => 'Pengaturan Tagihan', 'pengaturan-umum' => 'Pengaturan Umum', 'pengajuan-izin' => 'Pengajuan Izin', 'notifikasi' => 'Notifikasi', 'status-server' => 'Status Server', 'rekening-bank' => 'Rekening Bank', 'mitra-luar' => 'Mitra Tidak Terdaftar',
         'penagihan-show' => 'Tagihan', 'show-barang' => 'Barang', 'coming-soon' => 'Segera Hadir',
     ];
     if (isset($judul[$nama])) {

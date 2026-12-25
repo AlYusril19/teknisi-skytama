@@ -58,12 +58,22 @@ class PengaturanTagihan
         // C6 (keputusan owner K-4): Beranda Kerja jadi halaman awal admin setelah login. '0' = halaman awal lama.
         'beranda_kerja_awal' => '1',
 
+        // Menu admin per modul + Beranda Modul (MenuModul). '0' = satu sidebar panjang seperti dulu.
+        'menu_modul' => '0',
+        // tema tampilan per pengguna (App\Services\Tema): 0 = semua memakai tampilan bawaan
+        'tema_pengguna' => '0',
+        // tampilan baru untuk semua portal (public/css/tampilan-baru.css): 0 = tampilan lama
+        'tampilan_baru' => '0',
+
         // Keputusan owner 19 Des 2026: WO & tiket baru wajib pelanggan Billing (isi manual disembunyikan & ditolak).
         // Hanya berlaku bila Billing terkonfigurasi. '0' = isi manual tersedia lagi seperti dulu. Lihat WajibPelangganBilling.
         'fsm_wajib_pelanggan_billing' => '1',
 
         // Edit pembayaran & batal pada tagihan lunas lewat persetujuan superadmin (PersetujuanPembayaran). '0' = aturan lama.
         'pembayaran_perlu_persetujuan' => '0',
+
+        // Saldo mitra: kelebihan bayar, pencairan, transfer kembali (SaldoMitraLayanan). '0' = pembayaran di atas sisa tagihan ditolak.
+        'saldo_mitra' => '0',
 
         // Perubahan gaji oleh selain superadmin / owner menunggu persetujuan mereka (PersetujuanGaji). '0' = langsung berlaku.
         'gaji_perlu_persetujuan' => '0',

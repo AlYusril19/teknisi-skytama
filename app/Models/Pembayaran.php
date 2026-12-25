@@ -14,13 +14,15 @@ class Pembayaran extends Model
     protected $table = 'pembayaran';
     protected $fillable = [
         'bank_id',
+        'kas_id',
         'metode',
         'nama_pengirim',
         'penagihan_id',
         'customer_id',
         'tanggal_bayar',
         'tanggal_konfirmasi',
-        'jumlah_dibayar',
+        'jumlah_dibayar', // bagian untuk tagihan; uang yang diterima = diterima()
+        'kelebihan', // bagian yang masuk saldo mitra
         'status',
         'bukti_bayar',
         'catatan',
@@ -34,6 +36,7 @@ class Pembayaran extends Model
         'dibatalkan_oleh',
         'dibatalkan_at',
         'alasan_batal',
+        'kunci_kirim', // uuid per form: kiriman ulang tidak tercatat dua kali
     ];
 
     protected $casts = [
@@ -61,6 +64,7 @@ class Pembayaran extends Model
         return [
             'rekening_pengirim.regex' => 'Rekening pengirim hanya angka, boleh disamarkan dengan *, mis. ****1234.',
             'waktu_transfer.before_or_equal' => 'Waktu transfer tidak boleh di masa depan.',
+            'tanggal_bayar.before_or_equal' => 'Tanggal bayar tidak boleh setelah hari ini.',
         ];
     }
 
@@ -79,18 +83,39 @@ class Pembayaran extends Model
         return $hasil;
     }
 
+    /** Metode pembayaran yang diambil dari saldo mitra: bukan uang masuk baru, tidak bisa dipilih di form. */
+    public const SALDO = 'saldo';
+
+    public function dariSaldo(): bool
+    {
+        return $this->metode === self::SALDO;
+    }
+
+    /** Hanya uang yang benar-benar diterima (tanpa pembayaran dari saldo). */
+    public function scopeUangMasuk($q)
+    {
+        return $q->where(fn ($q) => $q->whereNull('metode')->orWhere('metode', '!=', self::SALDO));
+    }
+
+    /** Uang yang benar-benar diterima: bagian tagihan + kelebihan. */
+    public function diterima(): float
+    {
+        return $this->dariSaldo() ? 0.0 : (float) $this->jumlah_dibayar + (float) $this->kelebihan;
+    }
+
     public function sudahSah(): bool
     {
         return ! in_array($this->status, self::STATUS_BELUM_SAH, true);
     }
 
-    /** Ringkasan data pengirim untuk ditampilkan: "Ref 123 · BRI ****1234 · 14:05". */
+    /** Ringkasan data pengirim & kelebihan untuk ditampilkan: "Ref 123 · BRI ****1234 · 14:05". */
     public function ringkasanPengirim(): ?string
     {
         $bagian = array_filter([
             $this->nomor_referensi ? 'Ref ' . $this->nomor_referensi : null,
             trim(($this->bank_pengirim ?? '') . ' ' . ($this->rekening_pengirim ?? '')) ?: null,
             $this->waktu_transfer ? 'transfer ' . $this->waktu_transfer->translatedFormat('d M Y H:i') : null,
+            $this->kelebihan > 0 ? formatRupiah($this->kelebihan) . ' masuk saldo' : null,
         ]);
 
         return $bagian ? implode(' · ', $bagian) : null;
@@ -119,11 +144,35 @@ class Pembayaran extends Model
         return $this->belongsTo(RekeningBank::class, 'bank_id');
     }
 
-    /** Ringkasan cara bayar untuk ditampilkan: "Transfer · BCA 123..." / "Tunai" / null bila tidak dicatat. */
-    public function caraBayar(): ?string
+    /** Pengajuan edit yang sudah disetujui: riwayat perubahan pembayaran sah (dibaca API finance). */
+    public function perubahanDisetujui()
     {
+        return $this->hasMany(PengajuanPembayaran::class, 'pembayaran_id')->where('jenis', 'edit')->where('status', 'disetujui')->orderBy('id');
+    }
+
+    /** Alamat bukti bayar lewat rute berizin; null bila tanpa bukti. */
+    public function urlBukti(): ?string
+    {
+        return $this->bukti_bayar ? route('bukti.pembayaran', $this->id) : null;
+    }
+
+    /** Kas penerima uang tunai (kolom kas_id). */
+    public function kas()
+    {
+        return $this->belongsTo(KasTunai::class, 'kas_id');
+    }
+
+    /**
+     * Ringkasan cara bayar untuk ditampilkan: "Transfer · BCA 123..." / "Tunai" / null bila tidak dicatat.
+     * $untukAdmin = tampilkan nama kas (urusan dalam, tidak untuk mitra).
+     */
+    public function caraBayar(bool $untukAdmin = false): ?string
+    {
+        if ($this->dariSaldo()) {
+            return 'Dari saldo';
+        }
         if ($this->metode === 'tunai') {
-            return 'Tunai';
+            return 'Tunai' . ($untukAdmin && $this->kas ? " · {$this->kas->nama}" : '');
         }
         if ($this->metode === 'transfer' || $this->bank_id) {
             return 'Transfer' . ($this->rekening ? " · {$this->rekening->nama_bank} {$this->rekening->nomor_rekening}" : '');
@@ -146,9 +195,11 @@ class Pembayaran extends Model
 
         $grup = [
             ['judul' => 'Pembayaran', 'baris' => [
-                ['Invoice', $this->penagihan_id ? optional(Penagihan::find($this->penagihan_id))->nomorInvoice() : null],
+                ['Invoice', $this->penagihan_id ? optional(Penagihan::withTrashed()->find($this->penagihan_id))->nomorInvoice() : null],
                 ['Tanggal bayar', $fmt($this->tanggal_bayar, 'd M Y')],
-                ['Cara bayar', $this->metode === 'tunai' ? 'Tunai' : ($transfer ? 'Transfer' : 'Tidak dicatat')],
+                ['Cara bayar', $this->dariSaldo() ? 'Dari saldo' : ($this->metode === 'tunai' ? 'Tunai' : ($transfer ? 'Transfer' : 'Tidak dicatat'))],
+                ['Masuk saldo', $this->kelebihan > 0 ? formatRupiah($this->kelebihan) . ' dari ' . formatRupiah($this->diterima()) . ' yang diterima' : null],
+                ['Kas penerima', $untukAdmin && $this->metode === 'tunai' ? ($this->kas->nama ?? 'Tidak dicatat') : null],
                 ['Dikirim / dicatat', $fmt($this->created_at)],
                 ['Catatan', $this->catatan],
             ]],
@@ -191,7 +242,7 @@ class Pembayaran extends Model
             'status' => $label,
             'warna' => $warna,
             'grup' => $grup,
-            'bukti' => $this->bukti_bayar ? asset('storage/' . $this->bukti_bayar) : null,
+            'bukti' => $this->urlBukti(),
         ];
     }
 
@@ -208,6 +259,7 @@ class Pembayaran extends Model
 
     public function penagihan() {
         return $this->belongsTo(Penagihan::class, 'penagihan_id', 'id')
+            ->withTrashed() // tagihan batal tetap menjelaskan pembayaran batalnya
             ->with('laporan_kerja.tagihan');
     }
 }

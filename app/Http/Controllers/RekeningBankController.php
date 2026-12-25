@@ -61,14 +61,14 @@ class RekeningBankController extends Controller
         return redirect()->route('rekening-bank.index')->with('success', 'Rekening ' . $rekening_bank->nama_bank . ' diperbarui');
     }
 
-    /** Rekening yang sudah dipakai pembayaran tidak dihapus (riwayat & mutasi tetap tertaut): cukup dinonaktifkan. */
+    /** Rekening yang sudah dipakai pembayaran / pencairan tidak dihapus (riwayat & mutasi tetap tertaut): cukup dinonaktifkan. */
     public function destroy(RekeningBank $rekening_bank)
     {
-        if ($rekening_bank->pembayaran()->exists()) {
+        if ($rekening_bank->pembayaran()->withTrashed()->exists() || $rekening_bank->pencairan()->exists() || \App\Models\PencairanSaldo::where('rekening_sumber_id', $rekening_bank->id)->exists()) {
             $rekening_bank->update(['aktif' => false]);
             Audit::catat('rekening_bank.nonaktif', $rekening_bank, null, 'Nonaktifkan rekening ' . $rekening_bank->label());
 
-            return redirect()->route('rekening-bank.index')->with('success', 'Rekening sudah dipakai pembayaran, jadi dinonaktifkan (tidak dihapus) agar riwayat tetap utuh');
+            return redirect()->route('rekening-bank.index')->with('success', 'Rekening sudah dipakai, jadi dinonaktifkan (tidak dihapus) agar riwayat tetap utuh');
         }
         Audit::catat('rekening_bank.hapus', $rekening_bank, null, 'Hapus rekening ' . $rekening_bank->label());
         $rekening_bank->delete();

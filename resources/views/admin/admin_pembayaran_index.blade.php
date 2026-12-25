@@ -57,7 +57,7 @@
                             </td>
                             <td align="right">
                                 {{ formatRupiah($data->jumlah_dibayar) }}
-                                @if ($data->caraBayar())<div class="small text-muted">{{ $data->caraBayar() }}@if ($data->nama_pengirim) · dari {{ $data->nama_pengirim }}@endif</div>@endif
+                                @if ($data->caraBayar(true))<div class="small text-muted">{{ $data->caraBayar(true) }}@if ($data->nama_pengirim) · dari {{ $data->nama_pengirim }}@endif</div>@endif
                                 @if ($data->ringkasanPengirim())<div class="small text-muted">{{ $data->ringkasanPengirim() }}</div>@endif
                             </td>
                             <td align="center">

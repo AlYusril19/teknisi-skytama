@@ -36,7 +36,7 @@ class AduanMitra extends Model
 
     public function penagihan()
     {
-        return $this->belongsTo(Penagihan::class, 'penagihan_id');
+        return $this->belongsTo(Penagihan::class, 'penagihan_id')->withTrashed();
     }
 
     public function laporan()

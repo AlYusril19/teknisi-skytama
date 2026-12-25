@@ -19,7 +19,7 @@
   dir="ltr"
   data-theme="theme-default"
   data-assets-path="{{ asset('sneat') }}/assets/"
-  data-template="vertical-menu-template-free"
+  data-template="vertical-menu-template-free"{!! \App\Services\Tema::html() !!}
 >
   <head>
     <meta charset="utf-8" />
@@ -59,6 +59,7 @@
 
     <!-- Page CSS -->
     @include('assets.css.main_css')
+    @include('layouts.partials.tema_kepala')
 
     <!-- Helpers -->
     <script src="{{ asset('sneat') }}/assets/vendor/js/helpers.js"></script>
@@ -185,6 +186,12 @@
               <a href="{{ route('mitra.create') }}" class="menu-link">
                 <i class="menu-icon tf-icons bx bx-user"></i>
                 <div>Profil Akun</div>
+              </a>
+            </li>
+            <li class="menu-item {{ \Route::is('panduan.*') ? 'active' : '' }}">
+              <a href="{{ route('panduan.index') }}" class="menu-link" title="Cara memakai web ini">
+                <i class="menu-icon tf-icons bx bx-book-open"></i>
+                <div>Panduan</div>
               </a>
             </li>
           </ul>

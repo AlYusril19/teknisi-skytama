@@ -196,7 +196,7 @@ class KendaraanLaporan
      * Kecilkan gambar (sisi terpanjang 1280px, JPEG kualitas 70) agar hemat storage.
      * Jika GD tidak tersedia / gagal, file asli disimpan apa adanya.
      */
-    public static function kompresGambar(UploadedFile $file, string $folder): string
+    public static function kompresGambar(UploadedFile $file, string $folder, string $disk = 'public'): string
     {
         try {
             if (! function_exists('imagecreatefromstring')) {
@@ -231,13 +231,13 @@ class KendaraanLaporan
             imagedestroy($baru);
 
             $path = $folder . '/' . now()->format('Ym') . '/' . \Illuminate\Support\Str::random(32) . '.jpg';
-            Storage::disk('public')->put($path, $jpeg);
+            Storage::disk($disk)->put($path, $jpeg);
 
             return $path;
         } catch (\Throwable $e) {
             Log::warning('Kompres gambar gagal, file asli disimpan: ' . $e->getMessage());
 
-            return $file->store($folder, 'public');
+            return $file->store($folder, $disk);
         }
     }
 

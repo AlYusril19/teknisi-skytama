@@ -94,7 +94,11 @@ class ReimburseSayaController extends Controller
         if ($reimburse->foto_nota) {
             Storage::disk('public')->delete($reimburse->foto_nota);
         }
+        $reimburse->load('kendaraan');
         $reimburse->delete();
+        // jejak hapus: notifikasi lama yang menunjuk pengajuan ini akan menerangkan "sudah dihapus oleh ..."
+        KomentarReimburse::catatTerhapus($reimburse);
+        KomentarReimburse::kabari($reimburse, '🗑 Reimburse BBM dihapus', 'Pengajuan ini dihapus oleh teknisi yang mengajukan.');
 
         return redirect()->route('reimburse-saya.index')->with('success', 'Pengajuan reimburse dihapus.');
     }

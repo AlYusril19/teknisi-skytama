@@ -59,6 +59,12 @@ Route::get('/invoice/{penagihan}', [\App\Http\Controllers\MitraLuarController::c
 
 // foto absensi: pemiliknya sendiri, atau admin yang berwenang atas divisinya (dicek di controller)
 Route::get('/absensi-foto/{absensi}/{jenis}', [\App\Http\Controllers\AbsensiController::class, 'foto'])->whereIn('jenis', ['masuk', 'pulang'])->name('absensi.foto')->middleware('auth.api');
+// bukti bayar: admin berizin pembayaran / penagihan atau mitra pemiliknya; bukti pencairan: izin reimburse (dicek di controller)
+Route::middleware('auth.api')->prefix('bukti')->name('bukti.')->controller(\App\Http\Controllers\BuktiController::class)->group(function () {
+    Route::get('/pembayaran/{id}', 'pembayaran')->whereNumber('id')->name('pembayaran');
+    Route::get('/pencairan/{id}', 'pencairan')->whereNumber('id')->name('pencairan');
+    Route::get('/pencairan-saldo/{id}', 'pencairanSaldo')->whereNumber('id')->name('pencairan-saldo');
+});
 Route::get('/absensi-wajah-foto/{wajah}', [\App\Http\Controllers\AbsensiController::class, 'fotoWajah'])->name('absensi.foto-wajah')->middleware('auth.api');
 
 Route::middleware(['auth.api', 'portal:mitra'])->group(function () {
@@ -194,6 +200,8 @@ Route::middleware(['auth.api', 'portal:admin,teknisi'])->group(function () {
 Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     // C6: Beranda Kerja, semua role admin (kartu disaring per izin di AntreanKerja)
     Route::get('/beranda-kerja', [\App\Http\Controllers\BerandaKerjaController::class, 'index'])->name('beranda-kerja');
+    // pencarian data di navbar (JSON); tiap kelompok hasil dicek izinnya lagi di PencarianAdmin
+    Route::get('/cari', [\App\Http\Controllers\CariController::class, 'index'])->name('cari.index')->middleware('izin:' . implode(',', \App\Services\PencarianAdmin::IZIN));
     Route::get('/admin', [AdminBerandaController::class, 'index'])->name('admin.index')->middleware('izin:dashboard');
     Route::get('/dashboard-data', [AdminBerandaController::class, 'data'])->name('dashboard.data')->middleware('izin:dashboard'); // chart dashboard (JSON)
     Route::resource('/admin', AdminBerandaController::class)->except(['index']); // pengaturan akun: semua role admin
@@ -215,6 +223,18 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/pengajuan-pembayaran/{pengajuan}/tolak', 'tolak')->whereNumber('pengajuan')->name('tolak');
         Route::post('/pengajuan-pembayaran/{pengajuan}/tarik', 'tarik')->whereNumber('pengajuan')->name('tarik');
     });
+    // saldo mitra: kelebihan bayar, pencairan, transfer kembali (App\Services\SaldoMitraLayanan; saklar saldo_mitra)
+    Route::middleware('izin:pembayaran,penagihan')->prefix('saldo-mitra')->name('saldo-mitra.')->controller(\App\Http\Controllers\SaldoMitraController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/{saldo}', 'show')->whereNumber('saldo')->name('show');
+        Route::post('/{saldo}/ajukan', 'ajukan')->whereNumber('saldo')->name('ajukan');
+        Route::post('/pembayaran/{pembayaran}/pindahkan', 'pindahkan')->whereNumber('pembayaran')->name('pindahkan');
+        Route::post('/tagihan/{penagihan}/bayar', 'bayarTagihan')->whereNumber('penagihan')->name('bayar-tagihan');
+        Route::post('/pencairan/{pencairan}/setujui', 'setujui')->whereNumber('pencairan')->name('setujui');
+        Route::post('/pencairan/{pencairan}/tolak', 'tolak')->whereNumber('pencairan')->name('tolak');
+        Route::post('/pencairan/{pencairan}/cairkan', 'cairkan')->whereNumber('pencairan')->name('cairkan');
+        Route::post('/pencairan/{pencairan}/batal', 'batal')->whereNumber('pencairan')->name('batal');
+    });
     // mitra tidak terdaftar: tagihan per laporan (terbit saat Accept) + pembayaran dicatat admin
     Route::middleware('izin:penagihan')->prefix('mitra-tidak-terdaftar')->name('mitra-luar.')->controller(\App\Http\Controllers\MitraLuarController::class)->group(function () {
         Route::get('/', 'index')->name('index');
@@ -228,6 +248,12 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::resource('/rekening-bank', \App\Http\Controllers\RekeningBankController::class)->only(['index', 'store', 'update', 'destroy'])->middleware('izin:rekening_bank');
     Route::get('/reimburse-admin', [ReimburseController::class, 'index'])->name('reimburse-admin.index')->middleware('izin:reimburse');
     Route::put('/reimburse-admin/{reimburse}', [ReimburseController::class, 'update'])->name('reimburse-admin.update')->middleware('izin:reimburse');
+    // klaim reimburse per teknisi: total per orang, setujui / tolak sekaligus, lalu cairkan semua
+    Route::middleware('izin:reimburse')->prefix('reimburse-admin/teknisi')->name('reimburse-admin.teknisi')->controller(\App\Http\Controllers\ReimburseTeknisiController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::get('/{user}', 'show')->whereNumber('user')->name('.show');
+        Route::post('/{user}/putuskan', 'putuskan')->whereNumber('user')->name('.putuskan');
+    });
     // pencairan reimburse akhir bulan (integrasi finance tahap 4)
     Route::middleware('izin:reimburse')->prefix('pencairan-reimburse')->name('pencairan-reimburse.')->controller(\App\Http\Controllers\PencairanReimburseController::class)->group(function () {
         Route::get('/', 'index')->name('index');
@@ -371,6 +397,9 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
 
     Route::get('/pengaturan-tagihan', [PengaturanTagihanController::class, 'index'])->name('pengaturan-tagihan.index')->middleware('izin:pengaturan_tagihan');
     Route::put('/pengaturan-tagihan', [PengaturanTagihanController::class, 'update'])->name('pengaturan-tagihan.update')->middleware('izin:pengaturan_tagihan');
+    // saklar di luar tagihan (tampilan admin, work order, persetujuan); izin sama dengan sebelum dipisah
+    Route::get('/pengaturan-umum', [\App\Http\Controllers\PengaturanUmumController::class, 'index'])->name('pengaturan-umum.index')->middleware('izin:pengaturan_tagihan');
+    Route::put('/pengaturan-umum', [\App\Http\Controllers\PengaturanUmumController::class, 'update'])->name('pengaturan-umum.update')->middleware('izin:pengaturan_tagihan');
 
     // FSM Fase 0: pelanggan Billing (baca saja), master jenis pekerjaan, audit log
     Route::middleware('izin:pelanggan.lihat')->group(function () {
@@ -449,11 +478,17 @@ Route::middleware(['auth.api'])->group(function () {
     Route::get('/pengajuan-izin/{pengajuan}/bukti', [\App\Http\Controllers\JadwalSayaController::class, 'bukti'])->name('pengajuan-izin.bukti');
     Route::get('/notifikasi', [ChatLaporanController::class, 'notifikasi'])->name('notifikasi.index');
     Route::post('/notifikasi/baca-semua', [ChatLaporanController::class, 'bacaSemua'])->name('notifikasi.baca-semua');
+    // panduan pemakaian: isi disaring sesuai role & izin (config/panduan.php)
+    Route::get('/panduan', [\App\Http\Controllers\PanduanController::class, 'index'])->name('panduan.index');
     // pusat notifikasi: riwayat milik user yang login
+    // tema tampilan milik pengguna sendiri, semua portal (saklar tema_pengguna)
+    Route::put('/tema', [\App\Http\Controllers\TemaController::class, 'update'])->name('tema.update');
     Route::get('/notifikasi/pusat', [\App\Http\Controllers\PusatNotifikasiController::class, 'index'])->name('notifikasi.pusat');
     Route::post('/notifikasi/pusat/baca-semua', [\App\Http\Controllers\PusatNotifikasiController::class, 'bacaSemua'])->name('notifikasi.pusat.baca-semua');
     Route::get('/notifikasi/riwayat/{notifikasi}', [\App\Http\Controllers\PusatNotifikasiController::class, 'buka'])->whereNumber('notifikasi')->name('notifikasi.buka');
     Route::get('/notifikasi/laporan/{laporan}', [\App\Http\Controllers\PusatNotifikasiController::class, 'laporan'])->whereNumber('laporan')->name('notifikasi.laporan');
+    // tautan notifikasi reimburse: ke halaman sesuai portal; bila pengajuan sudah dihapus, terangkan siapa yang menghapus
+    Route::get('/notifikasi/reimburse/{id}', [\App\Http\Controllers\PusatNotifikasiController::class, 'reimburse'])->whereNumber('id')->name('notifikasi.reimburse');
     // popup profil rekan (klik foto/nama di komentar); data kerja saja, lihat ProfilRekanController
     Route::get('/profil-rekan/{user}', [\App\Http\Controllers\ProfilRekanController::class, 'show'])->whereNumber('user')->middleware('throttle:60,1')->name('profil-rekan.show');
     Route::get('/chat-laporan/show', [ChatLaporanController::class, 'show'])->name('chat-laporan.show');

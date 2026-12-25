@@ -3,13 +3,15 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\KasTunai;
 use App\Models\RekeningBank;
 use App\Services\ApiFinance;
+use App\Services\BerkasBukti;
+use App\Services\SaldoMitraLayanan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * API finance v1: hanya baca (GET). Setiap tarikan dicatat di log_api_finance.
@@ -25,14 +27,12 @@ class FinanceController extends Controller
 
     public function uangMasuk(Request $request): JsonResponse
     {
-        return $this->kirim($request, 'uang-masuk', ApiFinance::halaman(ApiFinance::queryUangMasuk(), $request, 'tanggal_bayar',
-            fn ($b) => ApiFinance::uangMasuk($b)));
+        return $this->kirim($request, 'uang-masuk', ApiFinance::daftar('uang-masuk', $request));
     }
 
     public function uangKeluar(Request $request): JsonResponse
     {
-        return $this->kirim($request, 'uang-keluar', ApiFinance::halaman(ApiFinance::queryUangKeluar(), $request, 'dicairkan_at',
-            fn ($c) => ApiFinance::uangKeluar($c)));
+        return $this->kirim($request, 'uang-keluar', ApiFinance::daftar('uang-keluar', $request));
     }
 
     public function rekening(Request $request): JsonResponse
@@ -42,6 +42,13 @@ class FinanceController extends Controller
         return $this->kirim($request, 'rekening', ['data' => $data, 'kursor_berikut' => null]);
     }
 
+    public function kas(Request $request): JsonResponse
+    {
+        $data = KasTunai::urut()->get()->map(fn ($k) => ApiFinance::kas($k))->values()->all();
+
+        return $this->kirim($request, 'kas', ['data' => $data, 'kursor_berikut' => null]);
+    }
+
     public function ringkasan(Request $request): JsonResponse
     {
         $p = ApiFinance::parameter($request);
@@ -49,12 +56,14 @@ class FinanceController extends Controller
         return $this->kirim($request, 'ringkasan', ['data' => ApiFinance::ringkasan($p['dari'], $p['sampai'])], 1);
     }
 
-    public function satu(Request $request, string $jenis, int $id): JsonResponse
+    public function satu(Request $request, string $jenis, string $id): JsonResponse
     {
-        $data = match ($jenis) {
-            'invoice' => ($m = ApiFinance::queryInvoice()->find($id)) ? ApiFinance::invoice($m, true) : null,
-            'uang-masuk' => ($m = ApiFinance::queryUangMasuk()->find($id)) ? ApiFinance::uangMasuk($m, true) : null,
-            'uang-keluar' => ($m = ApiFinance::queryUangKeluar()->find($id)) ? ApiFinance::uangKeluar($m, true) : null,
+        $saldo = str_starts_with($id, 'saldo-'); // pencairan saldo mitra di daftar uang keluar
+        $data = match (true) {
+            $saldo => $jenis === 'uang-keluar' && SaldoMitraLayanan::tersedia() && ($m = ApiFinance::queryPencairanSaldo()->find((int) substr($id, 6))) ? ApiFinance::uangKeluar($m, true) : null,
+            $jenis === 'invoice' => ($m = ApiFinance::queryInvoice()->find($id)) ? ApiFinance::invoice($m, true) : null,
+            $jenis === 'uang-masuk' => ($m = ApiFinance::queryUangMasuk()->find($id)) ? ApiFinance::uangMasuk($m, true) : null,
+            $jenis === 'uang-keluar' => ($m = ApiFinance::queryUangKeluar()->find($id)) ? ApiFinance::uangKeluar($m, true) : null,
             default => null,
         };
         if ($data === null) {
@@ -72,9 +81,8 @@ class FinanceController extends Controller
         $path = (string) $request->query('path');
         $folder = strtok($path, '/');
         abort_unless($path !== '' && ! str_contains($path, '..') && in_array($folder, ApiFinance::FOLDER_BERKAS, true), 404);
-        abort_unless(Storage::disk('public')->exists($path), 404);
 
-        return Storage::disk('public')->response($path);
+        return BerkasBukti::kirim($path);
     }
 
     private function kirim(Request $request, string $endpoint, array $hasil, ?int $jumlah = null): JsonResponse

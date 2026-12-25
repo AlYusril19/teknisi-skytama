@@ -79,7 +79,7 @@
             </div>
             <!-- Modal crop -->
             <div id="cropModal" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%, -50%);
-                background:#fff; padding:20px; z-index:9999; border-radius:10px; box-shadow:0 0 12px rgba(0,0,0,0.3);">
+                background:var(--tm-kartu, #fff); padding:20px; z-index:9999; border-radius:10px; box-shadow:0 0 12px rgba(0,0,0,0.3);">
                 <div id="cropContainer"></div>
                 <button id="cropSaveBtn">Simpan Crop & Upload</button>
                 <button id="cropCancelBtn">Batal</button>

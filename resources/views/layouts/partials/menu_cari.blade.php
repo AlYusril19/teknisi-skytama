@@ -9,8 +9,8 @@
 </div>
 @include('layouts.partials.menu_gaya')
 <style>
-  .menu-cari .input-group-text, .menu-cari .form-control { background-color: #f5f5f9; border-color: transparent; }
-  .menu-cari .form-control:focus { background-color: #fff; border-color: #696cff; }
+  .menu-cari .input-group-text, .menu-cari .form-control { background-color: var(--tm-latar, #f5f5f9); border-color: transparent; }
+  .menu-cari .form-control:focus { background-color: var(--tm-kartu, #fff); border-color: var(--bs-primary); }
   .menu-item.cari-sembunyi, .menu-header.cari-sembunyi { display: none !important; }
   .layout-menu-collapsed:not(.layout-menu-hover) .menu-cari { display: none; }
 </style>

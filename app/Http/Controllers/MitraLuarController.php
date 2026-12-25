@@ -8,12 +8,15 @@ use App\Models\Pembayaran;
 use App\Models\Penagihan;
 use App\Models\RekeningBank;
 use App\Services\Audit;
+use App\Services\CaraBayar;
 use App\Services\MitraLuarTagihan;
+use App\Services\PembatalanTagihan;
 use App\Services\PembayaranTagihan;
 use App\Services\PersetujuanPembayaran;
 use App\Services\PengaturanTagihan;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Histori tagihan mitra tidak terdaftar (terpisah dari daftar Penagihan mitra terdaftar).
@@ -62,7 +65,7 @@ class MitraLuarController extends Controller
 
     public function show(int $penagihan)
     {
-        $penagihan = $this->penagihan($penagihan);
+        $penagihan = $this->penagihan($penagihan, true);
         $penagihan->load(['laporan_kerja.teknisi', 'pembayaran' => fn ($q) => $q->with('rekening')->orderByDesc('id')]);
 
         return view('admin.mitra_luar_show', [
@@ -96,34 +99,24 @@ class MitraLuarController extends Controller
     public function bayar(Request $request, int $penagihan)
     {
         $penagihan = $this->penagihan($penagihan);
-        $adaRekening = RekeningBank::aktif()->exists();
         $data = $request->validate([
             'jumlah_dibayar' => 'required|numeric|min:1',
+            'kelebihan_ke' => 'nullable|in:saldo,kembali',
+            'kunci_kirim' => 'nullable|uuid',
             'tanggal_bayar' => 'required|date|before_or_equal:today',
-            'metode' => 'required|in:' . implode(',', array_keys(Pembayaran::METODE)),
-            'bank_id' => [
-                Rule::requiredIf(fn () => $request->input('metode') === 'transfer' && $adaRekening),
-                'nullable',
-                Rule::exists('rekening_bank', 'id')->where('aktif', true),
-            ],
             'nama_pengirim' => 'nullable|string|max:100',
             'catatan' => 'nullable|string|max:255',
-            'bukti' => 'nullable|file|mimes:jpg,jpeg,png,webp,gif,heic,heif|max:5120',
-        ] + Pembayaran::aturanPengirim(), Pembayaran::pesanPengirim() + [
-            'bank_id.required' => 'Pilih rekening tujuan transfer.',
-            'tanggal_bayar.before_or_equal' => 'Tanggal bayar tidak boleh setelah hari ini.',
+            'bukti' => 'required_if:metode,transfer|nullable|file|mimes:jpg,jpeg,png,webp,gif,heic,heif|max:5120',
+        ] + CaraBayar::aturan() + Pembayaran::aturanPengirim(), CaraBayar::pesan() + Pembayaran::pesanPengirim() + [
+            'bukti.required_if' => 'Unggah bukti transfer.',
+            'bukti.uploaded' => 'Bukti bayar gagal diunggah. Coba foto yang lebih kecil.',
+            'bukti.max' => 'Ukuran bukti bayar maksimal 5 MB.',
+            'bukti.mimes' => 'Bukti bayar harus berupa gambar (jpg, png, webp, heic).',
         ]);
-
-        $sisa = $penagihan->totalNominal() - $penagihan->totalDibayar();
-        if ((float) $data['jumlah_dibayar'] > $sisa) {
-            return back()->withInput()->with('error', 'Pembayaran melebihi sisa tagihan (' . formatRupiah(max(0, $sisa)) . ').');
-        }
 
         $transfer = $data['metode'] === 'transfer';
         $pengirim = Pembayaran::isianPengirim($data);
-        $pembayaran = Pembayaran::create(PembayaranTagihan::kolomDicatatAdmin() + [
-            'penagihan_id' => $penagihan->id,
-            'customer_id' => null,
+        $isi = PembayaranTagihan::kolomDicatatAdmin() + CaraBayar::tujuan($data['metode'], $data['bank_id'] ?? null, $data['kas_id'] ?? null) + [
             'tanggal_bayar' => $data['tanggal_bayar'],
             'nomor_referensi' => $pengirim['nomor_referensi'],
             'bank_pengirim' => $transfer ? $pengirim['bank_pengirim'] : null,
@@ -131,17 +124,27 @@ class MitraLuarController extends Controller
             'waktu_transfer' => $transfer ? $pengirim['waktu_transfer'] : null,
             'jumlah_dibayar' => $data['jumlah_dibayar'],
             'status' => 'manual',
-            'metode' => $data['metode'],
-            'bank_id' => $transfer ? ($data['bank_id'] ?? null) : null,
             'nama_pengirim' => $transfer ? ($data['nama_pengirim'] ?? null) : null,
             'catatan' => $data['catatan'] ?? null,
-            'bukti_bayar' => $request->hasFile('bukti') ? $request->file('bukti')->store('bukti_bayar', 'public') : null,
-        ]);
-        MitraLuarTagihan::perbaruiStatus($penagihan);
-        Audit::catat('mitra_luar.bayar', $pembayaran, null, 'Catat pembayaran ' . formatRupiah($pembayaran->jumlah_dibayar) . ' tagihan ' . $penagihan->nomorInvoice()
+        ];
+        try {
+            $pembayaran = PembayaranTagihan::simpan($penagihan, $isi, $data['kunci_kirim'] ?? null, $request->file('bukti'),
+                'Pembayaran melebihi sisa tagihan (:sisa).', ! empty($data['kelebihan_ke']));
+        } catch (ValidationException $e) {
+            return back()->withInput($request->except('kunci_kirim', 'bukti'))->with('error', $e->validator->errors()->first());
+        }
+        if (! $pembayaran->wasRecentlyCreated) {
+            return redirect()->route('mitra-luar.show', $penagihan->id)->with('success', 'Pembayaran ini sudah tercatat sebelumnya, tidak dicatat dua kali.');
+        }
+        Audit::catat('mitra_luar.bayar', $pembayaran, null, 'Catat pembayaran ' . formatRupiah($pembayaran->diterima()) . ' tagihan ' . $penagihan->nomorInvoice()
             . ' (' . ($penagihan->mitraLuar->nama ?? '-') . ')');
 
-        return redirect()->route('mitra-luar.show', $penagihan->id)->with('success', 'Pembayaran ' . formatRupiah($pembayaran->jumlah_dibayar) . ' tercatat.');
+        $pesan = 'Pembayaran ' . formatRupiah($pembayaran->diterima()) . ' tercatat';
+        if ($pembayaran->kelebihan > 0) {
+            return PembayaranController::setelahLebih($pembayaran, $request, $pesan);
+        }
+
+        return redirect()->route('mitra-luar.show', $penagihan->id)->with('success', $pesan . '.');
     }
 
     public function batalBayar(Request $request, int $pembayaran)
@@ -155,28 +158,31 @@ class MitraLuarController extends Controller
         if (PersetujuanPembayaran::aktif()) {
             try {
                 return back()->with('success', PersetujuanPembayaran::batal($pembayaran, $request->input('alasan_batal'), 'mitra_luar.batal_bayar'));
-            } catch (\Illuminate\Validation\ValidationException $e) {
+            } catch (ValidationException $e) {
                 return back()->with('error', $e->validator->errors()->first());
             }
         }
-        PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'), 'mitra_luar.batal_bayar');
+        try {
+            PembayaranTagihan::batalkan($pembayaran, $request->input('alasan_batal'), 'mitra_luar.batal_bayar');
+        } catch (ValidationException $e) {
+            return back()->with('error', $e->validator->errors()->first());
+        }
 
         return back()->with('success', 'Pembayaran dibatalkan.');
     }
 
-    /** Hapus tagihan yang belum dibayar: laporannya kembali ke "belum terbit" dan bisa diterbitkan ulang. */
-    public function hapus(int $penagihan)
+    /** Batalkan tagihan yang belum dibayar: laporannya kembali ke "belum terbit" dan bisa diterbitkan ulang. */
+    public function hapus(Request $request, int $penagihan)
     {
         $penagihan = $this->penagihan($penagihan);
-        if ($penagihan->pembayaran->where('status', '!=', 'cancel')->isNotEmpty()) {
-            return back()->with('error', 'Tagihan sudah punya pembayaran. Batalkan pembayarannya dulu.');
+        $request->validate(['alasan_batal' => 'nullable|string|max:255']);
+        try {
+            PembatalanTagihan::batalkan($penagihan, $request->input('alasan_batal'));
+        } catch (ValidationException $e) {
+            return back()->with('error', $e->validator->errors()->first());
         }
-        $nomor = $penagihan->nomorInvoice();
-        LaporanKerja::where('penagihan_id', $penagihan->id)->update(['penagihan_id' => null]);
-        $penagihan->delete();
-        Audit::catat('mitra_luar.hapus_tagihan', 'penagihan', $penagihan->id, 'Hapus tagihan ' . $nomor);
 
-        return redirect()->route('mitra-luar.index')->with('success', 'Tagihan ' . $nomor . ' dihapus. Laporannya bisa diterbitkan ulang.');
+        return redirect()->route('mitra-luar.index')->with('success', 'Tagihan ' . $penagihan->nomorInvoice() . ' dibatalkan. Laporannya bisa diterbitkan ulang.');
     }
 
     public function terbitkan(int $laporan)
@@ -211,8 +217,8 @@ class MitraLuarController extends Controller
     }
 
     /** Penagihan mitra tidak terdaftar saja; penagihan mitra terdaftar = 404 di halaman ini. */
-    private function penagihan($id): Penagihan
+    private function penagihan($id, bool $termasukBatal = false): Penagihan
     {
-        return Penagihan::with(self::RELASI)->whereNull('customer_id')->whereNotNull('mitra_luar_id')->findOrFail($id);
+        return Penagihan::with(self::RELASI)->when($termasukBatal, fn ($q) => $q->withTrashed())->whereNull('customer_id')->whereNotNull('mitra_luar_id')->findOrFail($id);
     }
 }

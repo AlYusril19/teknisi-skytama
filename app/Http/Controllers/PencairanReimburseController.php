@@ -20,7 +20,7 @@ class PencairanReimburseController extends Controller
     {
         $periode = $this->periode($request->input('periode'));
         $draf = PencairanReimburseLayanan::draf();
-        $pencairan = PencairanReimburse::with('rekeningSumber')->where('periode', $periode)->latest('id')->get();
+        $pencairan = PencairanReimburse::with('rekeningSumber', 'kas')->where('periode', $periode)->latest('id')->get();
         $nama = User::whereIn('id', $draf->keys()->merge($pencairan->pluck('user_id'))->unique())->pluck('name', 'id');
 
         return view('admin.pencairan_reimburse_index', [
@@ -40,7 +40,15 @@ class PencairanReimburseController extends Controller
             'reimburse_ids' => 'required|array|min:1',
             'reimburse_ids.*' => 'integer',
             'metode' => ['required', Rule::in(array_keys(PencairanReimburse::METODE))],
-            'rekening_sumber_id' => ['nullable', Rule::exists('rekening_bank', 'id')],
+            // setiap uang keluar punya sumber; "sudah dibayar sebelumnya" bukan uang keluar baru
+            'rekening_sumber_id' => ['required_if:metode,transfer', 'nullable', Rule::exists('rekening_bank', 'id')->where('aktif', true)],
+            'kas_id' => ['required_if:metode,tunai', 'nullable', Rule::exists('kas_tunai', 'id')->where('aktif', true)],
+            'tanggal_bayar' => ['required', 'date', 'before_or_equal:today', function ($kolom, $nilai, $gagal) use ($request) {
+                $jam = $request->input('metode') === 'transfer' ? strtotime((string) $request->input('waktu_transfer')) : false;
+                if ($jam && date('Y-m-d', $jam) !== date('Y-m-d', strtotime((string) $nilai))) {
+                    $gagal('Tanggal bayar harus sama dengan tanggal di waktu transfer.');
+                }
+            }],
             'nomor_referensi' => 'nullable|string|max:64',
             'waktu_transfer' => 'nullable|date|before_or_equal:' . now()->addDay()->toDateString(),
             'catatan' => [Rule::requiredIf(fn () => $request->input('metode') === 'sudah_dibayar'), 'nullable', 'string', 'max:255'],
@@ -48,6 +56,10 @@ class PencairanReimburseController extends Controller
         ], [
             'catatan.required' => 'Tulis keterangan kapan / bagaimana reimburse ini dibayar sebelumnya.',
             'waktu_transfer.before_or_equal' => 'Waktu transfer tidak boleh di masa depan.',
+            'rekening_sumber_id.required_if' => 'Pilih rekening yang dipakai mentransfer.',
+            'kas_id.required_if' => 'Pilih kas yang dipakai membayar.',
+            'tanggal_bayar.required' => 'Isi tanggal bayar.',
+            'tanggal_bayar.before_or_equal' => 'Tanggal bayar tidak boleh setelah hari ini.',
         ]);
 
         try {
@@ -56,7 +68,12 @@ class PencairanReimburseController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('pencairan-reimburse.index', ['periode' => $data['periode']])
+        // dicairkan dari halaman Klaim per Teknisi: kembali ke halaman teknisi itu
+        $tujuan = $request->input('kembali') === 'teknisi'
+            ? redirect()->route('reimburse-admin.teknisi.show', (int) $data['user_id'])
+            : redirect()->route('pencairan-reimburse.index', ['periode' => $data['periode']]);
+
+        return $tujuan
             ->with('success', ($p->metode === 'sudah_dibayar' ? 'Ditandai sudah dibayar: ' : 'Dicairkan: ') . formatRupiah($p->total) . '.');
     }
 

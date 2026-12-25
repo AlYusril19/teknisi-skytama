@@ -5,6 +5,8 @@
     $searchAction  URL tujuan form pencarian
     $searchTitle   placeholder pencarian (opsional)
     $showBilling   tampilkan menu Billing di dropdown user (admin)
+    $cariGlobal    true = pencarian global (admin), form laporan lama tidak dipakai
+    $menuModul     data tombol pindah modul (admin, saklar menu_modul), null = tidak tampil
 --}}
 @php
   $avatarUrl = $userProfil ? config('api.base_url').'/storage/'.$userProfil : asset('sneat/assets/img/avatars/1.png');
@@ -20,7 +22,11 @@
   </div>
 
   <div class="navbar-nav-right d-flex align-items-center" id="navbar-collapse">
+    @includeWhen(! empty($menuModul), 'layouts.partials.tombol_modul')
     <!-- Search -->
+    @if (! empty($cariGlobal))
+    @include('layouts.partials.cari_global')
+    @else
     <form action="{{ $searchAction }}" method="GET" class="flex-grow-1 me-2">
       <div class="navbar-nav align-items-center">
         <div class="nav-item d-flex align-items-center w-100">
@@ -36,9 +42,34 @@
         </div>
       </div>
     </form>
+    @endif
     <!-- /Search -->
 
     <ul class="navbar-nav flex-row align-items-center ms-auto">
+      <!-- Bantuan: membuka topik Panduan untuk halaman ini (config/panduan.php 'bantuan') -->
+      @php
+        try { $topikBantuan = \App\Services\Panduan::topikUntukRute(); } catch (\Throwable $e) { $topikBantuan = null; }
+      @endphp
+      <li class="nav-item me-1 me-xl-2">
+        <a class="nav-link px-2" id="panduan-bantuan"
+           href="{{ route('panduan.index') }}{{ $topikBantuan ? '#' . $topikBantuan : '' }}"
+           title="{{ $topikBantuan ? 'Panduan halaman ini' : 'Panduan' }}" aria-label="{{ $topikBantuan ? 'Panduan halaman ini' : 'Panduan' }}">
+          <i class="bx bx-help-circle bx-sm"></i>
+        </a>
+      </li>
+      @if (\App\Services\Tema::gayaBaru())
+        @if (\App\Services\Tema::aktif())
+        <li class="nav-item dropdown mode-cepat">
+          <a class="nav-link dropdown-toggle hide-arrow ikon-bulat" href="javascript:void(0);" data-bs-toggle="dropdown" aria-expanded="false" title="Mode terang / gelap" aria-label="Mode terang / gelap"><i class="bx bx-sun"></i></a>
+          <ul class="dropdown-menu dropdown-menu-end">
+            @foreach (['terang' => 'bx-sun', 'gelap' => 'bx-moon', 'sistem' => 'bx-desktop'] as $mode => $ikonMode)
+              <li><button type="button" class="dropdown-item" data-tema-mode="{{ $mode }}"><i class="bx {{ $ikonMode }} me-2"></i>{{ \App\Services\Tema::PILIHAN['tema'][$mode] }}</button></li>
+            @endforeach
+          </ul>
+        </li>
+        @endif
+        @includeWhen(! empty($cariGlobal), 'layouts.partials.pintasan')
+      @endif
       <!-- Notifikasi -->
       <li class="nav-item dropdown-notifications navbar-dropdown dropdown me-2 me-xl-3">
         <a class="nav-link dropdown-toggle hide-arrow px-2" href="javascript:void(0);"
@@ -99,6 +130,14 @@
               <span class="align-middle">My Profile</span>
             </a>
           </li>
+          @if (\App\Services\Tema::aktif())
+            <li>
+              <a class="dropdown-item" href="#" role="button" data-tema-buka>
+                <i class="bx bx-palette me-2"></i>
+                <span class="align-middle">Tampilan</span>
+              </a>
+            </li>
+          @endif
           @if (!empty($showBilling))
             <li>
               <a class="dropdown-item" href="{{ route('pembayaran-admin.index') }}">
@@ -129,3 +168,10 @@
     </ul>
   </div>
 </nav>
+@if (\App\Services\Tema::gayaBaru())
+<button type="button" class="sisi-tombol" id="sisiTombol" aria-controls="layout-menu" aria-label="Ciutkan menu samping"><i class="bx bx-chevron-left"></i></button>
+<script src="{{ asset('js/tampilan-baru.js') }}?v={{ filemtime(public_path('js/tampilan-baru.js')) }}" defer></script>
+@endif
+@includeWhen(\App\Services\Tema::aktif(), 'layouts.partials.tema_panel')
+{{-- tur Panduan: berjalan hanya bila dimulai dari halaman Panduan (sessionStorage) --}}
+<script src="{{ asset('js/panduan-tur.js') }}?v=1" defer></script>

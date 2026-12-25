@@ -31,6 +31,7 @@ class MitraTidakTerdaftarTest extends TestCase
     {
         parent::setUp();
         Storage::fake('public');
+        Storage::fake('local');
         $this->palsukanApi(['/api/get-customer' => Http::response([['id' => 7, 'mitra_id' => 700, 'nama' => 'Mitra Terdaftar', 'hp' => '0811']])]);
         $this->penggunaGudang[self::TEKNISI] = ['name' => 'Teknisi A', 'role' => 'staff'];
         $item = DB::table('item_gaji')->insertGetId(['nama' => 'Gaji pokok', 'jenis' => 'tambah', 'jumlah' => 0, 'aktif' => 1]);
@@ -145,8 +146,10 @@ class MitraTidakTerdaftarTest extends TestCase
 
         $bayar = fn (array $isi) => $this->admin()->from(route('mitra-luar.show', $p->id))->post(route('mitra-luar.bayar', $p->id), $isi + [
             'jumlah_dibayar' => 40000, 'tanggal_bayar' => now()->toDateString(), 'metode' => 'transfer',
+            'bukti' => UploadedFile::fake()->image('tf.jpg'),
         ]);
         $bayar([])->assertSessionHasErrors('bank_id');
+        $bayar(['bank_id' => $rek->id, 'bukti' => null])->assertSessionHasErrors(['bukti' => 'Unggah bukti transfer.']);
         $bayar(['jumlah_dibayar' => 70000, 'bank_id' => $rek->id])->assertSessionHas('error');
         $bayar(['bank_id' => $rek->id, 'nama_pengirim' => 'Budi'])->assertSessionHas('success');
         $this->assertSame('angsur', $p->fresh()->status);
@@ -158,14 +161,14 @@ class MitraTidakTerdaftarTest extends TestCase
         $this->admin()->delete(route('mitra-luar.hapus', $p->id))->assertSessionHas('error');
         $this->admin()->get(route('tagihan-laporan.edit', $l->id))->assertRedirect();
 
-        $bayar(['jumlah_dibayar' => 25000, 'metode' => 'tunai', 'bank_id' => $rek->id])->assertSessionHas('success');
+        $bayar(['jumlah_dibayar' => 25000, 'metode' => 'tunai', 'bank_id' => $rek->id, 'kas_id' => 1, 'bukti' => null])->assertSessionHas('success');
         $p->refresh();
         $this->assertSame('lunas', $p->status);
         $this->assertNotNull($p->tanggal_lunas);
         $this->assertNull(Pembayaran::latest('id')->first()->bank_id);
 
         // batalkan pembayaran: status kembali diangsur
-        $this->admin()->post(route('mitra-luar.batal-bayar', Pembayaran::latest('id')->first()->id))->assertSessionHas('success');
+        $this->admin()->post(route('mitra-luar.batal-bayar', Pembayaran::latest('id')->first()->id), ['alasan_batal' => 'salah'])->assertSessionHas('success');
         $this->assertSame('angsur', $p->fresh()->status);
 
         // daftar Pembayaran admin tetap terbuka dan menunjuk ke halaman mitra tidak terdaftar

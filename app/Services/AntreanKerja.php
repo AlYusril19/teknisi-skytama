@@ -32,13 +32,14 @@ class AntreanKerja
     }
 
     /**
+     * @param  string[]|null  $hanya  kunci kartu yang dihitung; null = semua (dipakai App\Services\MenuModul)
      * @return array<int, array{kunci: string, grup: string, judul: string, jumlah: int, ikon: string, warna: string, url: ?string, ket: ?string, daftar: array}>
      */
-    public static function kartu(): array
+    public static function kartu(?array $hanya = null): array
     {
         $hasil = [];
         foreach (self::definisi() as $k) {
-            if (! HakAkses::punya($k['izin'])) {
+            if (($hanya !== null && ! in_array($k['kunci'], $hanya, true)) || ! HakAkses::punya($k['izin'])) {
                 continue;
             }
             try {
@@ -139,7 +140,15 @@ class AntreanKerja
             ['kunci' => 'persetujuan_pembayaran', 'grup' => 'Keuangan', 'izin' => 'pembayaran', 'judul' => 'Ubah / batal pembayaran perlu persetujuan', 'ikon' => 'bx-edit', 'warna' => 'warning',
                 'url' => route('pembayaran-admin.index'),
                 'hitung' => fn () => ['jumlah' => PersetujuanPembayaran::jumlahMenunggu()]],
-        ] : [], PersetujuanGaji::pemutus() && PersetujuanGaji::aktif() ? [
+        ] : [], SaldoMitraLayanan::aktif() ? array_merge(PersetujuanPembayaran::superadmin() ? [
+            ['kunci' => 'persetujuan_saldo', 'grup' => 'Keuangan', 'izin' => 'pembayaran', 'judul' => 'Pencairan saldo mitra perlu persetujuan', 'ikon' => 'bx-coin-stack', 'warna' => 'warning',
+                'url' => route('saldo-mitra.index'),
+                'hitung' => fn () => ['jumlah' => SaldoMitraLayanan::jumlahStatus('menunggu')]],
+        ] : [], [
+            ['kunci' => 'saldo_belum_dibayar', 'grup' => 'Keuangan', 'izin' => 'pembayaran', 'judul' => 'Pencairan saldo mitra disetujui, belum dibayar', 'ikon' => 'bx-coin-stack', 'warna' => 'info',
+                'url' => route('saldo-mitra.index'),
+                'hitung' => fn () => ['jumlah' => SaldoMitraLayanan::jumlahStatus('disetujui')]],
+        ]) : [], PersetujuanGaji::pemutus() && PersetujuanGaji::aktif() ? [
             ['kunci' => 'persetujuan_gaji', 'grup' => 'Keuangan', 'izin' => 'gaji', 'judul' => 'Perubahan gaji perlu persetujuan', 'ikon' => 'bx-money', 'warna' => 'warning',
                 'url' => route('gaji-default.index'),
                 'hitung' => fn () => ['jumlah' => PersetujuanGaji::jumlahMenunggu()]],

@@ -56,7 +56,7 @@ class HakAkses
         ],
         'Sensitif' => [
             'gaji' => 'Gaji (item gaji, gaji staff)',
-            'pengaturan_tagihan' => 'Pengaturan tagihan (rumus, lembur, markup)',
+            'pengaturan_tagihan' => 'Pengaturan tagihan (rumus, lembur, markup) & pengaturan umum (tampilan admin, work order, persetujuan)',
             'sistem.status' => 'Status server (PHP, paket, penyimpanan, cron, API: hanya baca)',
         ],
         'Monitoring jaringan (NMS)' => [
@@ -220,6 +220,10 @@ class HakAkses
                 // admin magang (hanya izin divisi magang): langsung ke halaman Divisi Magang
                 if ($kode !== self::SUPERADMIN && self::punya('magang.divisi', $kode) && ! array_diff(self::peran($kode)['izin'] ?? [], ['magang.divisi', 'magang.setujui', 'magang.user'])) {
                     return route('divisi-magang.index');
+                }
+                // tampilan menu per modul: halaman awal selalu Beranda Modul (alamat sama dengan Beranda Kerja)
+                if (MenuModul::aktif($kode)) {
+                    return route('beranda-kerja');
                 }
                 // C6 (K-4): Beranda Kerja jadi halaman awal bila saklar aktif dan role punya akses admin apa pun
                 if (AntreanKerja::jadiHalamanAwal() && ($kode === self::SUPERADMIN || ! empty(self::peran($kode)['izin']))) {

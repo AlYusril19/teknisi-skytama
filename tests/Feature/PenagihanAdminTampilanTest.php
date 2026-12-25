@@ -61,7 +61,7 @@ class PenagihanAdminTampilanTest extends TestCase
         $this->assertSame($p->id, (int) $lap->fresh()->penagihan_id);
 
         // catat pembayaran sebagian lewat form lama, lalu pembayaran mitra pending disetujui
-        $this->admin()->post(route('pembayaran-admin.store'), ['penagihan_id' => $p->id, 'tanggal_bayar' => now()->toDateString(), 'jumlah_dibayar' => 100000, 'metode' => 'tunai'])
+        $this->admin()->post(route('pembayaran-admin.store'), ['penagihan_id' => $p->id, 'tanggal_bayar' => now()->toDateString(), 'jumlah_dibayar' => 100000, 'metode' => 'tunai', 'kas_id' => 1])
             ->assertSessionHas('success');
         $pending = Pembayaran::create(['penagihan_id' => $p->id, 'customer_id' => 7, 'tanggal_bayar' => now()->toDateString(), 'jumlah_dibayar' => 200000, 'status' => 'pending']);
 
@@ -71,7 +71,7 @@ class PenagihanAdminTampilanTest extends TestCase
         $this->assertStringContainsString('name="action" value="accept"', $html);
         $this->assertStringContainsString(route('penagihan-show.index', $p->id), $html);
 
-        $this->admin()->put(route('pembayaran-admin.update', $pending->id), ['action' => 'accept'])->assertSessionHas('success');
+        $this->admin()->put(route('pembayaran-admin.update', $pending->id), ['action' => 'accept', 'metode' => 'tunai', 'kas_id' => 1])->assertSessionHas('success');
         $this->assertSame(['transfer', 'lunas'], [$pending->fresh()->status, $p->fresh()->status]);
 
         $this->admin()->get(route('penagihan-admin.index'))->assertOk();

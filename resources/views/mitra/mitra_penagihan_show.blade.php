@@ -11,9 +11,11 @@
         ->sum(fn ($d) => $d->tagihan->filter(fn ($i) => $i['nama_biaya'] === 'Biaya Barang')->sum('total_biaya'));
     $totalLaporan = $penagihan->laporan_kerja->sum(fn ($d) => $d->tagihan->sum('total_biaya'));
     $totalPenjualan = $penagihan->penjualan->sum('total_biaya');
-    $totalSemua = $totalLaporan + $totalPenjualan;
+    $batal = $penagihan->trashed();
+    // tagihan batal: laporannya sudah dilepas, jadi pakai total yang disimpan saat dibatalkan
+    $totalSemua = $batal ? $penagihan->totalNominal() : $totalLaporan + $totalPenjualan;
     $dibayar = $penagihan->totalDibayar();
-    $sisa = max(0, $totalSemua - $dibayar);
+    $sisa = $batal ? 0 : max(0, $totalSemua - $dibayar);
     [$labelStatus, $warnaStatus] = $penagihan->statusTampil();
     $portalMitra = \Route::is('penagihan-mitra.*');
 @endphp
@@ -39,6 +41,28 @@
         </div>
     @endif
 </div>
+
+@include('admin.partials.tagihan_dibatalkan')
+{{-- hanya admin ($barangGudang tidak dikirim ke portal mitra): salinan barang dibandingkan dengan web gudang --}}
+@if ($barangGudang['gagal'] ?? false)
+    <div class="alert alert-secondary" role="status"><i class="bx bx-info-circle me-1"></i> Barang di tagihan ini tidak bisa dibandingkan dengan web gudang saat ini. Muat ulang halaman beberapa saat lagi.</div>
+@elseif (! empty($barangGudang['beda']))
+    <div class="alert alert-warning" role="alert">
+        <strong>Barang di tagihan ini berbeda dengan web gudang.</strong> Tagihan tidak diubah otomatis. Periksa penjualannya di web gudang sebelum menagih.
+        <ul class="mb-0 mt-2">
+            @foreach ($barangGudang['beda'] as $b)
+                <li>Penjualan #{{ $b['id'] }}:
+                    @if ($b['hilang'])
+                        sudah tidak ada di web gudang (di tagihan {{ formatRupiah($b['tagihan']) }})
+                    @else
+                        di tagihan {{ formatRupiah($b['tagihan']) }}, {{ \Carbon\Carbon::parse($b['tanggal_tagihan'])->translatedFormat('d M Y') }};
+                        di web gudang {{ formatRupiah($b['gudang']) }}, {{ $b['tanggal_gudang'] ? \Carbon\Carbon::parse($b['tanggal_gudang'])->translatedFormat('d M Y') : '-' }}
+                    @endif
+                </li>
+            @endforeach
+        </ul>
+    </div>
+@endif
 
 <div class="row g-3 mb-4">
     @foreach ([

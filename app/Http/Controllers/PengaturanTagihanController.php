@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Services\BatasTransport;
 use App\Services\PengaturanTagihan;
-use App\Services\PersetujuanGaji;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -65,23 +64,8 @@ class PengaturanTagihanController extends Controller
         $data = $request->only(array_keys(self::ANGKA));
         $data['tagihan_baru_aktif'] = $request->boolean('tagihan_baru_aktif') ? '1' : '0';
         $data['tagihan_baru_mulai'] = $request->input('tagihan_baru_mulai') ?: null;
-        if ($request->has('beranda_kerja_awal')) { // C6; form lama tanpa kotak ini tidak mengubah saklar
-            $data['beranda_kerja_awal'] = $request->boolean('beranda_kerja_awal') ? '1' : '0';
-        }
-        if ($request->has('fsm_wajib_pelanggan_billing')) { // form lama tanpa kotak ini tidak mengubah saklar
-            $data['fsm_wajib_pelanggan_billing'] = $request->boolean('fsm_wajib_pelanggan_billing') ? '1' : '0';
-        }
-        if ($request->has('laporan_draf_otomatis_wo')) { // C4; form lama tanpa kotak ini tidak mengubah saklar
-            $data['laporan_draf_otomatis_wo'] = $request->boolean('laporan_draf_otomatis_wo') ? '1' : '0';
-        }
-        // persetujuan pembayaran: hanya superadmin, agar admin tidak bisa mematikan pemeriksaan atas dirinya
-        if ($request->has('pembayaran_perlu_persetujuan') && session('user_role') === 'superadmin') {
-            $data['pembayaran_perlu_persetujuan'] = $request->boolean('pembayaran_perlu_persetujuan') ? '1' : '0';
-        }
-        // persetujuan gaji: hanya yang memutuskan (superadmin / owner)
-        if ($request->has('gaji_perlu_persetujuan') && PersetujuanGaji::pemutus()) {
-            $data['gaji_perlu_persetujuan'] = $request->boolean('gaji_perlu_persetujuan') ? '1' : '0';
-        }
+        // saklar umum pindah ke halaman Pengaturan Umum; form lama yang masih terbuka tetap tersimpan
+        $data += PengaturanUmumController::saklar($request);
         // mitra tidak terdaftar; form lama tanpa kotak ini tidak mengubah nilainya
         if ($request->has('mitra_luar_markup_persen')) {
             $data['mitra_luar_markup_persen'] = $request->filled('mitra_luar_markup_persen') ? $request->input('mitra_luar_markup_persen') : null;

@@ -22,6 +22,7 @@
 
 @include('mitra.navbar_penagihan')
 @include('mitra.keterangan_pelanggan')
+@include('mitra.saldo_kartu')
 
 <div class="row g-3 mb-4">
     @foreach ([

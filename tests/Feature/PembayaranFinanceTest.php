@@ -28,6 +28,7 @@ class PembayaranFinanceTest extends TestCase
     {
         parent::setUp();
         Storage::fake('public');
+        Storage::fake('local');
         $this->palsukanApi(['/api/get-customer' => Http::response([
             ['id' => self::CUSTOMER, 'mitra_id' => self::MITRA, 'nama' => 'Pelanggan Mitra'],
         ])]);
@@ -58,14 +59,15 @@ class PembayaranFinanceTest extends TestCase
     private function catatManual(int $penagihan, array $isi = [])
     {
         return $this->su()->from(route('penagihan-show.index', $penagihan))->post(route('pembayaran-admin.store'), $isi + [
-            'penagihan_id' => $penagihan, 'jumlah_dibayar' => 200000, 'tanggal_bayar' => now()->toDateString(),
+            'penagihan_id' => $penagihan, 'jumlah_dibayar' => 200000, 'tanggal_bayar' => now()->toDateString(), 'metode' => 'tunai', 'kas_id' => 1, // Cash Finance
+            'bukti_bayar' => UploadedFile::fake()->image('tf.jpg'), // wajib untuk transfer, diabaikan untuk tunai
         ]);
     }
 
     private function kirimMitra(int $penagihan, array $isi = [])
     {
         return $this->mitra()->from(route('pembayaran-mitra.show', $penagihan))->post(route('pembayaran-mitra.store'), $isi + [
-            'penagihan_id' => $penagihan, 'jumlah_dibayar' => 200000, 'tanggal_bayar' => now()->toDateString(),
+            'penagihan_id' => $penagihan, 'jumlah_dibayar' => 200000, 'tanggal_bayar' => now()->toDateString(), 'metode' => 'tunai',
             'foto' => UploadedFile::fake()->image('bukti.jpg'),
         ]);
     }
@@ -144,7 +146,8 @@ class PembayaranFinanceTest extends TestCase
             ->assertSee('Ref REF123 · BRI ****1234')->assertSee('data-nomor_referensi="REF123"', false);
 
         // konfirmasi: admin melengkapi yang kosong, yang sudah diisi mitra tetap
-        $this->su()->put(route('pembayaran-admin.update', $p->id), ['action' => 'accept', 'nomor_referensi' => 'REF123', 'bank_pengirim' => ''])
+        $rek = \App\Models\RekeningBank::create(['nama_bank' => 'BCA', 'nomor_rekening' => '123', 'atas_nama' => 'PT Uji', 'aktif' => true]);
+        $this->su()->put(route('pembayaran-admin.update', $p->id), ['action' => 'accept', 'nomor_referensi' => 'REF123', 'bank_pengirim' => '', 'bank_id' => $rek->id])
             ->assertSessionHas('success');
         $p = $p->fresh();
         $this->assertSame(['transfer', 1, 'BRI'], [$p->status, (int) $p->dikonfirmasi_oleh, $p->bank_pengirim]);
@@ -155,7 +158,7 @@ class PembayaranFinanceTest extends TestCase
         $this->assertSame(1, DB::table('audit_log')->where('aksi', 'pembayaran.konfirmasi')->count());
 
         // tidak bisa dikonfirmasi dua kali
-        $this->su()->put(route('pembayaran-admin.update', $p->id), ['action' => 'accept'])->assertSessionHas('error');
+        $this->su()->put(route('pembayaran-admin.update', $p->id), ['action' => 'accept', 'kas_id' => 1])->assertSessionHas('error');
     }
 
     public function test_status_tagihan_hanya_dari_pembayaran_sah(): void
@@ -165,10 +168,10 @@ class PembayaranFinanceTest extends TestCase
         $this->kirimMitra($id, ['jumlah_dibayar' => 200000])->assertSessionHas('success');
         [$a, $b] = Pembayaran::orderBy('id')->get()->all();
 
-        $this->su()->put(route('pembayaran-admin.update', $a->id), ['action' => 'accept'])->assertSessionHas('success');
+        $this->su()->put(route('pembayaran-admin.update', $a->id), ['action' => 'accept', 'kas_id' => 1])->assertSessionHas('success');
         $this->assertSame('angsur', $this->statusTagihan($id)); // dulu: langsung "lunas" karena ikut menghitung yang masih menunggu
 
-        $this->su()->put(route('pembayaran-admin.update', $b->id), ['action' => 'accept'])->assertSessionHas('success');
+        $this->su()->put(route('pembayaran-admin.update', $b->id), ['action' => 'accept', 'kas_id' => 1])->assertSessionHas('success');
         $this->assertSame('lunas', $this->statusTagihan($id));
         $this->assertNotNull(DB::table('penagihan')->where('id', $id)->value('tanggal_lunas'));
 
@@ -192,7 +195,7 @@ class PembayaranFinanceTest extends TestCase
         $this->mitra()->delete(route('pembayaran-mitra.destroy', $p->id))->assertSessionHas('success');
         $p = Pembayaran::firstOrFail();
         $this->assertSame(['cancel', self::MITRA], [$p->status, (int) $p->dibatalkan_oleh]);
-        Storage::disk('public')->assertExists($p->bukti_bayar);
+        Storage::disk('local')->assertExists($p->bukti_bayar);
         $this->assertSame(1, DB::table('audit_log')->where('aksi', 'pembayaran.batal_mitra')->count());
         $this->assertSame('baru', $this->statusTagihan($id));
 
@@ -200,7 +203,7 @@ class PembayaranFinanceTest extends TestCase
         $this->mitra()->delete(route('pembayaran-mitra.destroy', $p->id))->assertSessionHas('error');
         $this->kirimMitra($id)->assertSessionHas('success');
         $q = Pembayaran::latest('id')->first();
-        $this->su()->put(route('pembayaran-admin.update', $q->id), ['action' => 'accept']);
+        $this->su()->put(route('pembayaran-admin.update', $q->id), ['action' => 'accept', 'kas_id' => 1]);
         $this->mitra()->delete(route('pembayaran-mitra.destroy', $q->id))->assertSessionHas('error');
         $this->assertSame('transfer', $q->fresh()->status);
 
@@ -219,7 +222,7 @@ class PembayaranFinanceTest extends TestCase
         $this->su()->get(route('pembayaran-admin.index'))->assertOk();
         $this->mitra()->get(route('pembayaran-mitra.show', $id))->assertOk();
 
-        $this->su()->delete(route('pembayaran-admin.destroy', $lama->id))->assertSessionHas('success');
+        $this->su()->delete(route('pembayaran-admin.destroy', $lama->id), ['alasan_batal' => 'salah'])->assertSessionHas('success');
         $this->assertSame('cancel', $lama->fresh()->status);
         $this->assertSame('baru', $this->statusTagihan($id));
     }
@@ -279,7 +282,7 @@ class PembayaranFinanceTest extends TestCase
         $this->kirimMitra($id)->assertSessionHasNoErrors();
         $this->palsukanApi(['/api/get-customer' => fn () => throw new \Illuminate\Http\Client\ConnectionException('mati')]);
         $this->su()->from(route('penagihan-show.index', $id))
-            ->put(route('pembayaran-admin.update', Pembayaran::firstOrFail()->id), ['action' => 'accept'])
+            ->put(route('pembayaran-admin.update', Pembayaran::firstOrFail()->id), ['action' => 'accept', 'kas_id' => 1])
             ->assertRedirect()->assertSessionHas('success');
         $this->assertSame('transfer', Pembayaran::firstOrFail()->status);
     }

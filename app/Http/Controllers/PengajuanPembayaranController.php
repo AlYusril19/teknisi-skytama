@@ -26,11 +26,11 @@ class PengajuanPembayaranController extends Controller
                 'tanggal_bayar' => 'required|date|before_or_equal:' . $batasTanggal,
                 'metode' => 'nullable|in:' . implode(',', array_keys(Pembayaran::METODE)),
                 'bank_id' => ['nullable', Rule::exists('rekening_bank', 'id')],
+                'kas_id' => ['nullable', Rule::exists('kas_tunai', 'id')],
                 'nama_pengirim' => 'nullable|string|max:100',
                 'alasan' => 'required|string|max:255',
             ] + Pembayaran::aturanPengirim(), Pembayaran::pesanPengirim() + [
                 'alasan.required' => 'Alasan perubahan wajib diisi.',
-                'tanggal_bayar.before_or_equal' => 'Tanggal bayar tidak boleh setelah hari ini.',
             ])->validate();
 
             return PersetujuanPembayaran::edit($pembayaran, $data, $data['alasan']);

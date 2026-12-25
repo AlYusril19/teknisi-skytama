@@ -6,7 +6,8 @@
     $menungguIds = $pengajuan->where('status', 'menunggu')->pluck('pembayaran_id');
     $total = $penagihan->totalNominal();
     $dibayar = $penagihan->totalDibayar();
-    $sisa = max(0, $total - $dibayar);
+    $batal = $penagihan->trashed();
+    $sisa = $batal ? 0 : max(0, $total - $dibayar);
     [$labelStatus, $warnaStatus] = $penagihan->statusTampil();
     $adaBayar = $penagihan->pembayaran->where('status', '!=', 'cancel')->isNotEmpty();
     $markup = $penagihan->laporan_kerja->flatMap->tagihan->map(fn ($t) => $t->rincian['markup_persen'] ?? null)->filter(fn ($v) => $v !== null)->first();
@@ -21,15 +22,13 @@
             <span class="badge bg-label-{{ $warnaStatus }} ms-1">{{ $labelStatus }}</span>
         </p>
     </div>
-    @unless ($adaBayar)
-        <form method="POST" action="{{ route('mitra-luar.hapus', $penagihan->id) }}" class="m-0"
-              onsubmit="return confirm('Hapus tagihan {{ $penagihan->nomorInvoice() }}? Laporannya kembali ke daftar \'tagihan belum terbit\' dan bisa diterbitkan ulang.');">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bx bx-trash me-1"></i> Hapus tagihan</button>
-        </form>
+    @unless ($adaBayar || $batal)
+        <button type="button" class="btn btn-sm btn-outline-danger" data-batal-tagihan data-action="{{ route('mitra-luar.hapus', $penagihan->id) }}"
+            data-nama="{{ $penagihan->nomorInvoice() }}"><i class="bx bx-trash me-1"></i> Batalkan tagihan</button>
     @endunless
 </div>
+
+@include('admin.partials.tagihan_dibatalkan')
 
 @include('admin.partials.pengajuan_pembayaran')
 
@@ -121,6 +120,7 @@
 
     <div class="col-xl-5">
         {{-- invoice untuk mitra: tautan tanpa login, dikirim lewat WhatsApp --}}
+        @unless ($batal)
         <div class="card mb-4" id="kirim-invoice">
             <h5 class="card-header">Invoice untuk mitra</h5>
             <div class="card-body">
@@ -150,7 +150,12 @@
             </div>
         </div>
 
-        @if ($sisa > 0)
+        @endunless
+
+        @php $saldoAktif = ! $penagihan->trashed() && \App\Services\SaldoMitraLayanan::aktif(); @endphp
+        @include('admin.partials.saldo_bayar', ['saldo' => $saldoAktif ? \App\Services\SaldoMitraLayanan::milik($penagihan) : null,
+            'tagihanBelum' => $sisa > 0 ? [['id' => $penagihan->id, 'teks' => $penagihan->nomorInvoice(), 'sisa' => (int) round($sisa)]] : []])
+        @if ($sisa > 0 || $saldoAktif)
             <div class="card mb-4">
                 <h5 class="card-header">Catat pembayaran</h5>
                 <div class="card-body">
@@ -159,6 +164,7 @@
                     @endif
                     <form method="POST" action="{{ route('mitra-luar.bayar', $penagihan->id) }}" enctype="multipart/form-data" data-form-bayar>
                         @csrf
+                        <input type="hidden" name="kunci_kirim" value="{{ old('kunci_kirim', (string) \Illuminate\Support\Str::uuid()) }}">
                         <div class="mb-3">
                             <span class="form-label d-block">Cara bayar</span>
                             <div class="btn-group w-100" role="group" aria-label="Cara bayar">
@@ -171,7 +177,7 @@
                         <div class="mb-3" data-khusus-transfer>
                             <label class="form-label" for="bank_id">Rekening tujuan</label>
                             @if ($rekening->isEmpty())
-                                <div class="form-text mt-0">Belum ada rekening aktif. Transfer tetap bisa dicatat tanpa rekening tujuan.</div>
+                                <div class="form-text mt-0">Belum ada rekening aktif. Tambahkan di menu Rekening Bank sebelum mencatat transfer.</div>
                             @else
                                 <select class="form-select" id="bank_id" name="bank_id">
                                     <option value="">Pilih rekening</option>
@@ -180,6 +186,14 @@
                                     @endforeach
                                 </select>
                             @endif
+                        </div>
+                        <div class="mb-3" data-khusus-tunai>
+                            <label class="form-label" for="kas_id">Kas penerima</label>
+                            <select class="form-select" id="kas_id" name="kas_id">
+                                <option value="">Pilih kas</option>
+                                @foreach (\App\Models\KasTunai::aktif()->urut()->get() as $kas)<option value="{{ $kas->id }}" @selected((string) old('kas_id') === (string) $kas->id)>{{ $kas->nama }}</option>@endforeach
+
+                            </select>
                         </div>
                         <div class="mb-3" data-khusus-transfer>
                             <label class="form-label" for="nama_pengirim">Nama pengirim <span class="text-muted">(opsional)</span></label>
@@ -194,7 +208,7 @@
                                 <label class="form-label" for="jumlah_dibayar">Jumlah</label>
                                 <div class="input-group">
                                     <span class="input-group-text">Rp</span>
-                                    <input type="number" class="form-control" id="jumlah_dibayar" name="jumlah_dibayar" min="1" max="{{ (int) ceil($sisa) }}" value="{{ old('jumlah_dibayar', (int) round($sisa)) }}" required>
+                                    <input type="number" class="form-control" id="jumlah_dibayar" name="jumlah_dibayar" min="1" @unless ($saldoAktif) max="{{ (int) ceil($sisa) }}" @endunless value="{{ old('jumlah_dibayar', (int) round($sisa) ?: '') }}" required>
                                 </div>
                                 <div class="form-text">Sisa {{ formatRupiah($sisa) }}</div>
                             </div>
@@ -203,9 +217,12 @@
                                 <input type="date" class="form-control" id="tanggal_bayar" name="tanggal_bayar" max="{{ date('Y-m-d') }}" value="{{ old('tanggal_bayar', date('Y-m-d')) }}" required>
                             </div>
                         </div>
+                        @include('admin.partials.pilih_kelebihan', ['nominal' => 'jumlah_dibayar', 'batas' => (int) round($sisa)])
                         <div class="mb-3">
-                            <label class="form-label" for="bukti">Bukti bayar <span class="text-muted">(opsional)</span></label>
-                            <input type="file" class="form-control" id="bukti" name="bukti" accept="image/*">
+                            <label class="form-label" for="bukti">Bukti bayar <span class="text-danger d-none" data-tanda-wajib>*</span><span class="text-muted" data-tanda-opsional>(opsional)</span></label>
+                            <input type="file" class="form-control" id="bukti" name="bukti" accept="image/*" aria-describedby="ket_bukti">
+                            <div class="form-text" id="ket_bukti">Foto atau tangkapan layar, maks. 5 MB. Wajib untuk transfer.</div>
+                            @error('bukti')<div class="text-danger small mt-1">{{ $message }}</div>@enderror
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="catatan">Catatan <span class="text-muted">(opsional)</span></label>
@@ -227,8 +244,8 @@
                         @php [$labelBayar, $warnaBayar] = $bayar->statusTampil(); @endphp
                         <div class="list-group-item d-flex flex-wrap gap-3 align-items-start py-3 {{ $bayar->status === 'cancel' ? 'opacity-50' : '' }}">
                             @if ($bayar->bukti_bayar)
-                                <a href="{{ asset('storage/' . $bayar->bukti_bayar) }}" target="_blank" rel="noopener" class="flex-shrink-0">
-                                    <img src="{{ asset('storage/' . $bayar->bukti_bayar) }}" alt="Bukti bayar" class="rounded" width="44" height="44" style="object-fit: cover" loading="lazy">
+                                <a href="{{ $bayar->urlBukti() }}" target="_blank" rel="noopener" class="flex-shrink-0">
+                                    <img src="{{ $bayar->urlBukti() }}" alt="Bukti bayar" class="rounded" width="44" height="44" style="object-fit: cover" loading="lazy">
                                 </a>
                             @else
                                 <span class="avatar flex-shrink-0"><span class="avatar-initial rounded bg-label-{{ $warnaBayar }}"><i class="bx {{ $bayar->metode === 'transfer' ? 'bx-transfer' : 'bx-money' }}"></i></span></span>
@@ -240,7 +257,7 @@
                                 </div>
                                 <small class="text-muted d-block">
                                     {{ \Carbon\Carbon::parse($bayar->tanggal_bayar)->translatedFormat('d M Y') }}
-                                    @if ($bayar->caraBayar()) · {{ $bayar->caraBayar() }}@endif
+                                    @if ($bayar->caraBayar(true)) · {{ $bayar->caraBayar(true) }}@endif
                                     @if ($bayar->nama_pengirim) · dari {{ $bayar->nama_pengirim }}@endif
                                 </small>
                                 @if ($bayar->ringkasanPengirim())<small class="text-muted d-block">{{ $bayar->ringkasanPengirim() }}</small>@endif
@@ -260,10 +277,12 @@
 </div>
 @include('admin.partials.pembayaran_konfirmasi_batal')
 @include('admin.partials.pembayaran_edit')
+@include('admin.partials.tagihan_batal')
 @include('partials.pembayaran_detail')
 @endsection
 
 @section('js')
+<script src="{{ asset('js/kompres-foto.js') }}?v={{ filemtime(public_path('js/kompres-foto.js')) }}"></script>
 <script>
     document.querySelectorAll('[data-salin]').forEach((tombol) => tombol.addEventListener('click', async () => {
         const asli = tombol.innerHTML;
@@ -277,8 +296,16 @@
         const sinkron = () => {
             const transfer = form.querySelector('input[name="metode"]:checked')?.value === 'transfer';
             form.querySelectorAll('[data-khusus-transfer]').forEach((el) => el.classList.toggle('d-none', !transfer));
+            form.querySelector('[data-khusus-tunai]').classList.toggle('d-none', transfer);
+            form.querySelector('[name="kas_id"]').required = !transfer;
+            const bank = form.querySelector('[name="bank_id"]');
+            if (bank) bank.required = transfer;
+            form.querySelector('[name="bukti"]').required = transfer;
+            form.querySelector('[data-tanda-wajib]').classList.toggle('d-none', !transfer);
+            form.querySelector('[data-tanda-opsional]').classList.toggle('d-none', transfer);
         };
         form.addEventListener('change', sinkron);
+        form.querySelector('[name="bukti"]').addEventListener('change', (e) => KompresFoto.ganti(e.target));
         sinkron();
         form.addEventListener('submit', () => { const b = form.querySelector('[type="submit"]'); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan…'; });
     })();

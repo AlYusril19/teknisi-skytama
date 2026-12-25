@@ -8,7 +8,8 @@
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
         <h4 class="fw-bold mb-1">Pengaturan Tagihan</h4>
-        <p class="text-muted mb-0">Aturan hitung biaya kerja, lembur, hari libur, dan transport untuk tagihan mitra.</p>
+        <p class="text-muted mb-0">Aturan hitung biaya kerja, lembur, hari libur, dan transport untuk tagihan mitra.
+            Tampilan, work order, dan persetujuan ada di <a href="{{ route('pengaturan-umum.index') }}">Pengaturan Umum</a>.</p>
     </div>
     <span class="badge {{ $mesinAktif ? 'bg-success' : 'bg-label-secondary' }} fs-6">
         {{ $mesinAktif ? 'Mesin baru aktif' : 'Memakai rumus lama' }}
@@ -53,93 +54,6 @@
             </div>
         </div>
     </div>
-
-    {{-- C6: saklar halaman awal admin --}}
-    <div class="card mb-4">
-        <h5 class="card-header">Halaman awal admin</h5>
-        <div class="card-body">
-            <div class="form-check form-switch mb-2">
-                <input type="hidden" name="beranda_kerja_awal" value="0">
-                <input class="form-check-input" type="checkbox" name="beranda_kerja_awal" value="1" id="beranda_kerja_awal"
-                    {{ (string) $v('beranda_kerja_awal') === '1' ? 'checked' : '' }}>
-                <label class="form-check-label" for="beranda_kerja_awal">Buka <strong>Beranda Kerja</strong> setelah login</label>
-            </div>
-            <div class="form-text">Dimatikan = setelah login langsung ke halaman lama (Dashboard untuk yang punya izinnya). Beranda Kerja tetap ada di menu.</div>
-        </div>
-    </div>
-
-    {{-- C4: saklar draf laporan otomatis dari work order --}}
-    <div class="card mb-4">
-        <h5 class="card-header">Laporan dari work order</h5>
-        <div class="card-body">
-            <div class="form-check form-switch mb-2">
-                <input type="hidden" name="laporan_draf_otomatis_wo" value="0">
-                <input class="form-check-input" type="checkbox" name="laporan_draf_otomatis_wo" value="1" id="laporan_draf_otomatis_wo"
-                    {{ (string) $v('laporan_draf_otomatis_wo') === '1' ? 'checked' : '' }}>
-                <label class="form-check-label" for="laporan_draf_otomatis_wo">Buat draf laporan kerja otomatis saat teknisi menyelesaikan work order</label>
-            </div>
-            <div class="form-text">
-                Draf berisi jam, keterangan, alamat, dan rekan dari work order, dan tetap berstatus <strong>draft</strong> sampai teknisi memeriksa lalu mengirimnya.
-                Tidak memengaruhi tagihan atau stok Gudang. Dimatikan = teknisi memakai tombol "Buat laporan kerja" seperti dulu; draf yang sudah ada tetap ada.
-            </div>
-        </div>
-    </div>
-
-    {{-- Pelanggan WO & tiket wajib dari Billing (WajibPelangganBilling) --}}
-    <div class="card mb-4" id="wajib-billing">
-        <h5 class="card-header">Pelanggan work order &amp; tiket</h5>
-        <div class="card-body">
-            <div class="form-check form-switch mb-2">
-                <input type="hidden" name="fsm_wajib_pelanggan_billing" value="0">
-                <input class="form-check-input" type="checkbox" name="fsm_wajib_pelanggan_billing" value="1" id="fsm_wajib_pelanggan_billing"
-                    {{ (string) $v('fsm_wajib_pelanggan_billing') === '1' ? 'checked' : '' }}>
-                <label class="form-check-label" for="fsm_wajib_pelanggan_billing">Wajib pelanggan Billing (sembunyikan "isi manual" / pelanggan tidak terdaftar)</label>
-            </div>
-            <div class="form-text">
-                Aktif: tiket dan work order baru hanya bisa memakai pelanggan dari Billing, sehingga riwayat dan masa garansi pelanggan selalu tercatat.
-                Tiket/WO lama yang memakai pelanggan isi manual tetap tampil dan tetap bisa diproses.
-                Matikan sementara bila Billing tidak bisa dihubungi dan tiket harus tetap dicatat. Hanya berlaku bila koneksi Billing sudah diatur.
-            </div>
-        </div>
-    </div>
-
-    {{-- Persetujuan superadmin untuk ubah / batal pembayaran (PersetujuanPembayaran) --}}
-    @if (session('user_role') === 'superadmin')
-    <div class="card mb-4" id="persetujuan-pembayaran">
-        <h5 class="card-header">Persetujuan pembayaran</h5>
-        <div class="card-body">
-            <div class="form-check form-switch mb-2">
-                <input type="hidden" name="pembayaran_perlu_persetujuan" value="0">
-                <input class="form-check-input" type="checkbox" name="pembayaran_perlu_persetujuan" value="1" id="pembayaran_perlu_persetujuan"
-                    {{ (string) $v('pembayaran_perlu_persetujuan') === '1' ? 'checked' : '' }}>
-                <label class="form-check-label" for="pembayaran_perlu_persetujuan">Edit pembayaran dan pembatalan pada tagihan lunas perlu persetujuan superadmin</label>
-            </div>
-            <div class="form-text">
-                Aktif: admin mengajukan perubahan beserta alasannya, dan data lama tetap berlaku sampai superadmin menyetujui.
-                Dimatikan = aturan lama, tanpa tombol Edit. Pengajuan yang sudah masuk tetap bisa diputus.
-            </div>
-        </div>
-    </div>
-    @endif
-
-    {{-- Persetujuan superadmin / owner untuk perubahan gaji (PersetujuanGaji) --}}
-    @if (\App\Services\PersetujuanGaji::pemutus())
-    <div class="card mb-4" id="persetujuan-gaji">
-        <h5 class="card-header">Persetujuan gaji</h5>
-        <div class="card-body">
-            <div class="form-check form-switch mb-2">
-                <input type="hidden" name="gaji_perlu_persetujuan" value="0">
-                <input class="form-check-input" type="checkbox" name="gaji_perlu_persetujuan" value="1" id="gaji_perlu_persetujuan"
-                    {{ (string) $v('gaji_perlu_persetujuan') === '1' ? 'checked' : '' }}>
-                <label class="form-check-label" for="gaji_perlu_persetujuan">Perubahan gaji oleh admin perlu persetujuan superadmin / owner</label>
-            </div>
-            <div class="form-text">
-                Aktif: admin mengajukan perubahan beserta alasannya, dan gaji lama tetap dipakai menghitung tagihan sampai disetujui.
-                Superadmin dan owner tetap bisa mengubah langsung. Pengajuan yang sudah masuk tetap bisa diputus walau dimatikan.
-            </div>
-        </div>
-    </div>
-    @endif
 
     {{-- Mitra tidak terdaftar --}}
     <div class="card mb-4" id="mitra-luar">

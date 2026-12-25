@@ -8,7 +8,7 @@ use App\Services\Billing\BillingClient;
  * Saklar: WO & tiket baru wajib memakai pelanggan Billing (pelanggan "isi manual" disembunyikan dan ditolak server),
  * agar setiap pekerjaan terikat ke pelanggan Billing dan riwayat/garansi tercatat tanpa celah.
  *
- * - Keputusan owner (19 Des 2026): bawaan AKTIF. Bisa dimatikan di Pengaturan Tagihan → "Pelanggan work order & tiket".
+ * - Keputusan owner (19 Des 2026): bawaan AKTIF. Bisa dimatikan di Pengaturan Umum → "Pelanggan work order & tiket".
  * - Hanya berlaku bila koneksi Billing sudah diatur (.env). Tanpa Billing, isi manual tetap tersedia seperti dulu.
  * - Data lama (tiket/WO dengan pelanggan manual) tetap tampil dan tetap bisa diproses: hanya input BARU yang ditolak.
  */

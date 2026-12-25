@@ -69,7 +69,7 @@ class PersetujuanPembayaran
     {
         $alasan = trim((string) $alasan);
         $pengajuan = DB::transaction(function () use ($pembayaran, $alasan, $aksi) {
-            $pembayaran = self::kunci($pembayaran->id);
+            $pembayaran = PembayaranTagihan::kunci($pembayaran->id);
             self::pastikan($pembayaran->status !== 'cancel', 'Pembayaran ini sudah dibatalkan.');
             // menolak kiriman mitra yang masih pending: alur lama, alasan opsional
             self::pastikan($alasan !== '' || ! $pembayaran->sudahSah(), 'Alasan pembatalan wajib diisi.');
@@ -97,14 +97,18 @@ class PersetujuanPembayaran
         self::pastikan($alasan !== '', 'Alasan perubahan wajib diisi.');
         $langsung = self::superadmin();
         $pengajuan = DB::transaction(function () use ($pembayaran, $isian, $alasan, $langsung) {
-            $pembayaran = self::kunci($pembayaran->id);
+            $pembayaran = PembayaranTagihan::kunci($pembayaran->id);
             self::pastikan($pembayaran->sudahSah(), 'Hanya pembayaran yang sudah dikonfirmasi yang bisa diubah.');
+            self::pastikan(! $pembayaran->dariSaldo(), 'Pembayaran dari saldo tidak bisa diubah. Batalkan lalu catat ulang.');
             self::pastikanTidakMenunggu($pembayaran);
 
             $lama = self::nilai($pembayaran);
             $baru = self::rapikan($isian);
             $sesudah = array_filter($baru, fn ($v, $k) => (string) $v !== (string) $lama[$k], ARRAY_FILTER_USE_BOTH);
             self::pastikan($sesudah !== [], 'Tidak ada data yang diubah.');
+            // data lama boleh tetap kosong, tetapi yang sudah lengkap tidak boleh dikosongkan
+            $kurang = CaraBayar::kurang($baru);
+            self::pastikan($kurang === null || ($kurang === CaraBayar::kurang($lama) && $baru['metode'] === $lama['metode']), (string) $kurang);
             $sebelum = array_intersect_key($lama, $sesudah);
             self::pastikanNominal($pembayaran, $sesudah);
 
@@ -126,7 +130,7 @@ class PersetujuanPembayaran
     public static function setujui(PengajuanPembayaran $pengajuan): void
     {
         $pengajuan = DB::transaction(function () use ($pengajuan) {
-            [$p, $pembayaran] = self::kunciPengajuan($pengajuan->id);
+            [$p, $pembayaran] = self::kunciPengajuan($pengajuan);
             self::pastikan($pembayaran->sudahSah(), 'Pembayaran ini sudah dibatalkan. Tolak saja pengajuannya.');
             if ($p->jenis === 'batal') {
                 PembayaranTagihan::batalkan($pembayaran, $p->alasan);
@@ -147,7 +151,7 @@ class PersetujuanPembayaran
     public static function tolak(PengajuanPembayaran $pengajuan, string $catatan): void
     {
         self::pastikan(trim($catatan) !== '', 'Alasan penolakan wajib diisi.');
-        $pengajuan = DB::transaction(fn () => self::putuskan(self::kunciPengajuan($pengajuan->id)[0], 'ditolak', trim($catatan)));
+        $pengajuan = DB::transaction(fn () => self::putuskan(self::kunciPengajuan($pengajuan)[0], 'ditolak', trim($catatan)));
         self::kabariPengaju($pengajuan);
     }
 
@@ -155,7 +159,7 @@ class PersetujuanPembayaran
     public static function tarik(PengajuanPembayaran $pengajuan): void
     {
         DB::transaction(function () use ($pengajuan) {
-            $p = self::kunciPengajuan($pengajuan->id)[0];
+            $p = self::kunciPengajuan($pengajuan)[0];
             self::pastikan((int) $p->diajukan_oleh === (int) session('user_id'), 'Hanya pengaju yang bisa menarik pengajuan ini.');
             self::putuskan($p, 'ditarik');
         });
@@ -208,7 +212,7 @@ class PersetujuanPembayaran
             $v = $d[$k] ?? null;
             $v = is_string($v) ? trim($v) : $v;
             $hasil[$k] = $v === '' || $v === null ? null : match ($k) {
-                'jumlah_dibayar', 'bank_id' => (int) $v,
+                'jumlah_dibayar', 'bank_id', 'kas_id' => (int) $v,
                 'tanggal_bayar' => Carbon::parse($v)->format('Y-m-d'),
                 'waktu_transfer' => Carbon::parse($v)->format('Y-m-d H:i'),
                 'rekening_pengirim' => preg_replace('/[\s.\-]+/', '', $v),
@@ -219,6 +223,8 @@ class PersetujuanPembayaran
             foreach (['bank_id', 'nama_pengirim', 'bank_pengirim', 'rekening_pengirim', 'waktu_transfer'] as $k) {
                 $hasil[$k] = null;
             }
+        } else {
+            $hasil['kas_id'] = null;
         }
 
         return $hasil;
@@ -230,6 +236,7 @@ class PersetujuanPembayaran
         if (! isset($sesudah['jumlah_dibayar'])) {
             return;
         }
+        self::pastikan($pembayaran->kelebihan <= 0, 'Sebagian uangnya sudah masuk saldo mitra, jadi nominalnya tidak bisa diubah. Batalkan lalu catat ulang.');
         $tagihan = Penagihan::with('laporan_kerja.tagihan', 'penjualan', 'pembayaran')->findOrFail($pembayaran->penagihan_id);
         $maks = $tagihan->totalNominal() - $tagihan->pembayaran->where('status', '!=', 'cancel')->where('id', '!=', $pembayaran->id)->sum('jumlah_dibayar');
         self::pastikan($sesudah['jumlah_dibayar'] <= $maks, 'Nominal melebihi tagihan. Maksimal ' . formatRupiah(max(0, $maks)) . '.');
@@ -277,16 +284,11 @@ class PersetujuanPembayaran
         return $p;
     }
 
-    private static function kunci(int $id): Pembayaran
-    {
-        return Pembayaran::whereKey($id)->lockForUpdate()->firstOrFail();
-    }
-
     /** @return array{0: PengajuanPembayaran, 1: Pembayaran} terkunci; hanya yang masih menunggu */
-    private static function kunciPengajuan(int $id): array
+    private static function kunciPengajuan(PengajuanPembayaran $pengajuan): array
     {
-        $pembayaran = self::kunci(PengajuanPembayaran::findOrFail($id)->pembayaran_id);
-        $p = PengajuanPembayaran::whereKey($id)->lockForUpdate()->firstOrFail();
+        $pembayaran = PembayaranTagihan::kunci($pengajuan->pembayaran_id);
+        $p = PengajuanPembayaran::whereKey($pengajuan->id)->lockForUpdate()->firstOrFail();
         self::pastikan($p->status === 'menunggu', 'Pengajuan ini sudah diputus sebelumnya.');
 
         return [$p, $pembayaran];

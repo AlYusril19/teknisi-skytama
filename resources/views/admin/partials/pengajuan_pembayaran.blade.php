@@ -19,7 +19,7 @@
                 </div>
                 <small class="text-muted d-block">
                     Inv {{ $p->penagihan?->nomorInvoice() }} · dibayar {{ \Carbon\Carbon::parse($p->pembayaran->tanggal_bayar)->translatedFormat('d M Y') }}
-                    @if ($p->pembayaran->caraBayar()) · {{ $p->pembayaran->caraBayar() }}@endif
+                    @if ($p->pembayaran->caraBayar(true)) · {{ $p->pembayaran->caraBayar(true) }}@endif
                     · diajukan {{ $p->diajukan_nama ?? '-' }}
                 </small>
                 @if ($p->jenis === 'edit')

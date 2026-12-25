@@ -1,0 +1,60 @@
+/* Bagian tulisan tangan dari public/css/tema.css. Setelah mengubah: php artisan tema:css
+   Atribut di <html> diisi App\Services\Tema::atribut(): data-tema, data-kulit, data-sisi, data-bar, data-isi, dan --tm-u*. */
+
+/* ---- variabel ---- */
+html {
+  --tm-kartu: #fff; --tm-latar: #f5f5f9; --tm-garis: #e4e6e8; --tm-teks: #697a8d; --tm-judul: #566a7f; --tm-redup: #7c8b9d;
+  --tm-utama-teks: var(--tm-ut);
+  /*TERANG*/
+}
+html[data-tema=gelap], html[data-sisi=gelap] #layout-menu {
+  --tm-kartu: #2b2f42; --tm-latar: #202434; --tm-garis: #434960; --tm-teks: #b4bed0; --tm-judul: #d9dfec; --tm-redup: #95a1b7;
+  --tm-utama-teks: var(--tm-utg);
+  /*GELAP*/
+}
+@media (prefers-color-scheme: dark) {
+  html[data-tema=sistem] {
+    --tm-kartu: #2b2f42; --tm-latar: #202434; --tm-garis: #434960; --tm-teks: #b4bed0; --tm-judul: #d9dfec; --tm-redup: #95a1b7;
+    --tm-utama-teks: var(--tm-utg); --tm-gelap: 1; color-scheme: dark;
+    /*GELAP*/
+  }
+}
+html[data-tema=gelap] { color-scheme: dark; }
+@pisah;
+
+/* ---- kelas bantu yang nilainya lewat --bs-*-rgb ---- */
+html { --bs-body-color: var(--tm-teks); --bs-body-bg: var(--tm-latar); --bs-primary: rgb(var(--tm-u)); --bs-border-color: var(--tm-garis);
+  --app-primary: rgb(var(--tm-u)); --app-primary-soft: rgba(var(--tm-u), .14); --app-border: var(--tm-garis); --app-bg-soft: var(--tm-latar); --app-muted: var(--tm-redup); }
+body { background-color: var(--tm-latar); color: var(--tm-teks); }
+.bg-white { background-color: var(--tm-kartu) !important; }
+.bg-body, .bg-light { background-color: var(--tm-latar) !important; }
+.text-primary, a.text-primary:hover { color: var(--tm-utama-teks) !important; }
+.text-dark, .text-black, .text-body { color: var(--tm-judul) !important; }
+.btn-primary, .btn-primary:hover, .bg-primary .text-white { color: #fff; }
+.badge.bg-white { background-color: #fff !important; }
+.alert-primary, .bg-label-primary { color: var(--tm-utama-teks) !important; }
+.menu-vertical .menu-header .menu-header-text { color: var(--tm-redup); }
+.app-brand-text, .modal-title { color: var(--tm-judul) !important; }
+.pt-kartu { background: var(--tm-kartu) !important; color: var(--tm-teks) !important; }
+.apexcharts-text, .apexcharts-legend-text { fill: var(--tm-teks) !important; color: var(--tm-teks) !important; }
+.apexcharts-gridline, .apexcharts-xaxis line { stroke: var(--tm-garis); }
+.apexcharts-tooltip.apexcharts-theme-light, .apexcharts-tooltip.apexcharts-theme-light .apexcharts-tooltip-title, .apexcharts-menu { background: var(--tm-kartu) !important; border-color: var(--tm-garis) !important; color: var(--tm-judul); }
+.apexcharts-canvas path[stroke="#fff"], .apexcharts-canvas path[stroke="#ffffff"] { stroke: var(--tm-kartu); }
+::selection { background: rgba(var(--tm-u), .3); }
+
+/* ikon bawaan Bootstrap berupa gambar gelap */
+html[data-tema=gelap] :is(.btn-close:not(.btn-close-white), .accordion-button::after) { filter: invert(1) grayscale(1) brightness(1.6); }
+html[data-tema=gelap] ::-webkit-calendar-picker-indicator { filter: none; }
+@media (prefers-color-scheme: dark) {
+  html[data-tema=sistem] :is(.btn-close:not(.btn-close-white), .accordion-button::after) { filter: invert(1) grayscale(1) brightness(1.6); }
+}
+
+/* ---- sidebar gelap ---- */
+html[data-sisi=gelap] #layout-menu { color: var(--tm-teks); }
+
+/* ---- kartu bergaris, lebar isi ---- */
+html[data-kulit=garis] :is(.card, #layout-menu), html[data-kulit=garis] .layout-navbar.navbar-detached { box-shadow: none; }
+html[data-kulit=garis] :is(.card, .layout-navbar.navbar-detached) { border: 1px solid var(--tm-garis); }
+html[data-kulit=garis] #layout-menu { border-right: 1px solid var(--tm-garis); }
+html[data-isi=lebar] .container-xxl { max-width: 100%; }
+html[data-isi=lebar] .layout-navbar.navbar-detached { width: calc(100% - 2 * 1.625rem); max-width: none; }

@@ -21,7 +21,7 @@ class PencairanReimburse extends Model
     ];
 
     protected $fillable = [
-        'periode', 'user_id', 'jumlah_reimburse', 'total', 'rekening_sumber_id',
+        'periode', 'user_id', 'jumlah_reimburse', 'total', 'rekening_sumber_id', 'kas_id', 'tanggal_bayar',
         'bank_tujuan', 'rekening_tujuan', 'atas_nama_tujuan', 'metode', 'nomor_referensi', 'waktu_transfer',
         'bukti_transfer', 'catatan', 'rincian', 'status', 'dicairkan_oleh', 'dicairkan_at',
         'dibatalkan_oleh', 'dibatalkan_at', 'alasan_batal',
@@ -30,12 +30,21 @@ class PencairanReimburse extends Model
     protected $casts = [
         'rekening_tujuan' => TeksTerenkripsi::class,
         'rincian' => 'array',
+        'tanggal_bayar' => 'date',
         'waktu_transfer' => 'datetime',
         'dicairkan_at' => 'datetime',
         'dibatalkan_at' => 'datetime',
     ];
 
     protected $hidden = ['rekening_tujuan'];
+
+    /** Tanggal uang keluar. Data lama belum punya tanggal_bayar: pakai jam transfer, lalu saat dicatat. */
+    public const TANGGAL_BAYAR = 'COALESCE(pencairan_reimburse.tanggal_bayar, DATE(pencairan_reimburse.waktu_transfer), DATE(pencairan_reimburse.dicairkan_at))';
+
+    public function tanggalBayar(): ?\Carbon\Carbon
+    {
+        return $this->tanggal_bayar ?? $this->waktu_transfer ?? $this->dicairkan_at;
+    }
 
     public function reimburse()
     {
@@ -45,6 +54,11 @@ class PencairanReimburse extends Model
     public function rekeningSumber()
     {
         return $this->belongsTo(RekeningBank::class, 'rekening_sumber_id');
+    }
+
+    public function kas()
+    {
+        return $this->belongsTo(KasTunai::class, 'kas_id');
     }
 
     /** "BRI ****8812 a.n. BUDI" atau null bila tanpa rekening (tunai / sudah dibayar). */
@@ -59,7 +73,7 @@ class PencairanReimburse extends Model
 
     public function urlBukti(): ?string
     {
-        return $this->bukti_transfer ? asset('storage/' . $this->bukti_transfer) : null;
+        return $this->bukti_transfer ? route('bukti.pencairan', $this->id) : null;
     }
 
     /** Nama bulan periode, mis. "Desember 2026". */

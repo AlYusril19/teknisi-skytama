@@ -6,8 +6,11 @@ use ApiResponse;
 use App\Models\LaporanKerja;
 use App\Models\Penagihan;
 use App\Models\Penjualan;
+use App\Models\SaldoMitra;
 use App\Models\UserApi;
 use App\Services\PelangganMitra;
+use App\Services\PembuatanTagihan;
+use App\Services\SaldoMitraLayanan;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -36,7 +39,9 @@ class PenagihanMitraController extends Controller
             ->orderByRaw("FIELD(status, 'baru', 'angsur', 'lunas')")
             ->orderBy('tanggal_tagihan', 'desc')
             ->get();
-        return view('mitra.mitra_penagihan_index', compact('penagihans', 'tahunDipilih', 'keteranganPelanggan'));
+        $saldoMitra = SaldoMitraLayanan::aktif() ? SaldoMitra::whereIn('customer_id', $customerIds)->get() : collect();
+
+        return view('mitra.mitra_penagihan_index', compact('penagihans', 'tahunDipilih', 'saldoMitra', 'keteranganPelanggan'));
     }
 
     public function indexComingSoon(Request $request)
@@ -82,6 +87,9 @@ class PenagihanMitraController extends Controller
         }
         $tagihanBarang = [];
         foreach ($tagihansBarang as $tagihanBaru) {
+            if (PembuatanTagihan::milikGudang($tagihanBaru)) {
+                continue;
+            }
             $existingRecord = Penjualan::where('penjualan_id', $tagihanBaru['id'])->first();
             if (!$existingRecord) {
                 $tagihanBarang[] = $tagihanBaru;

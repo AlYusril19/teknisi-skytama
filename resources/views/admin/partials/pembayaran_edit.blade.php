@@ -33,6 +33,13 @@
                         <input type="text" class="form-control" id="edit_referensi" name="nomor_referensi" maxlength="64">
                     </div>
                 </div>
+                <div class="mb-3" data-khusus-tunai>
+                    <label class="form-label" for="edit_kas">Kas penerima</label>
+                    <select class="form-select" id="edit_kas" name="kas_id">
+                        <option value="">Tidak dicatat</option>
+                        @foreach (\App\Models\KasTunai::urut()->get() as $kas)<option value="{{ $kas->id }}">{{ $kas->nama }}{{ $kas->aktif ? '' : ' (nonaktif)' }}</option>@endforeach
+                    </select>
+                </div>
                 <div class="row g-2 mb-3" data-khusus-transfer>
                     <div class="col-12">
                         <label class="form-label" for="edit_bank">Rekening tujuan</label>
@@ -71,7 +78,8 @@
 <script>
     (function () {
         var m = document.getElementById('modalEditBayar'), f = m.querySelector('form'), metode = f.querySelector('[name="metode"]');
-        function aturTransfer() { m.querySelector('[data-khusus-transfer]').classList.toggle('d-none', metode.value === 'tunai'); }
+        function aturTransfer() { m.querySelector('[data-khusus-transfer]').classList.toggle('d-none', metode.value === 'tunai');
+            m.querySelector('[data-khusus-tunai]').classList.toggle('d-none', metode.value !== 'tunai'); }
         metode.addEventListener('change', aturTransfer);
         document.addEventListener('click', function (e) {
             var t = e.target.closest('[data-edit-bayar]');

@@ -1,6 +1,6 @@
 {{--
     Modal konfirmasi & pembatalan pembayaran (admin). Dipicu tombol:
-    - [data-konfirmasi-bayar] data-action, data-nominal, data-nomor_referensi / bank_pengirim / rekening_pengirim / waktu_transfer (isi awal dari mitra);
+    - [data-konfirmasi-bayar] data-action, data-nominal, data-metode & data-bank (yang kosong harus dipilih admin), data-nomor_referensi / bank_pengirim / rekening_pengirim / waktu_transfer (isi awal dari mitra);
     - [data-batal-bayar] data-action, data-method (PUT = action cancel, DELETE = destroy, POST), data-nominal,
       data-ajukan (diajukan ke superadmin), data-wajib-alasan.
 --}}
@@ -15,6 +15,36 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
             </div>
             <div class="modal-body">
+                <div class="mb-3" data-lengkapi="metode">
+                    <label class="form-label" for="konfirmasi_metode">Cara bayar</label>
+                    <select class="form-select" id="konfirmasi_metode" name="metode">
+                        <option value="">Pilih cara bayar</option>
+                        @foreach (\App\Models\Pembayaran::METODE as $k => $v)<option value="{{ $k }}">{{ $v }}</option>@endforeach
+                    </select>
+                </div>
+                <div class="mb-3" data-lengkapi="bank">
+                    <label class="form-label" for="konfirmasi_bank">Uang masuk ke rekening</label>
+                    <select class="form-select" id="konfirmasi_bank" name="bank_id">
+                        <option value="">Pilih rekening</option>
+                        @foreach (\App\Models\RekeningBank::aktif()->urut()->get() as $rek)<option value="{{ $rek->id }}">{{ $rek->label() }}</option>@endforeach
+                    </select>
+                </div>
+                <div class="mb-3" data-lengkapi="kas">
+                    <label class="form-label" for="konfirmasi_kas">Uang tunai masuk ke kas</label>
+                    <select class="form-select" id="konfirmasi_kas" name="kas_id">
+                        <option value="">Pilih kas</option>
+                        @foreach (\App\Models\KasTunai::aktif()->urut()->get() as $kas)<option value="{{ $kas->id }}">{{ $kas->nama }}</option>@endforeach
+
+                    </select>
+                </div>
+                @if (\App\Services\SaldoMitraLayanan::aktif())
+                    <div class="mb-3">
+                        <label class="form-label" for="konfirmasi_diterima">Uang yang diterima</label>
+                        <div class="input-group"><span class="input-group-text">Rp</span><input type="number" class="form-control" id="konfirmasi_diterima" name="jumlah_diterima" min="1" required></div>
+                        <div class="form-text">Ubah bila mitra mengirim lebih dari yang ditulisnya. Sisa tagihan dipenuhi dulu, kelebihannya masuk saldo atau ditransfer kembali.</div>
+                    </div>
+                    @include('admin.partials.pilih_kelebihan', ['nominal' => 'konfirmasi_diterima', 'batas' => 0])
+                @endif
                 <p class="small text-muted">Cocokkan dengan mutasi bank. Lengkapi data transfer bila ada; boleh dikosongkan.</p>
                 @include('partials.isian_pengirim', ['awalan' => 'konfirmasi', 'ringkas' => true])
             </div>
@@ -53,6 +83,19 @@
 
 <script>
     (function () {
+        // tampilkan hanya yang belum diisi mitra: cara bayar, rekening tujuan (transfer), kas (tunai)
+        var konfirmasi = document.getElementById('modalKonfirmasiBayar'), kiriman = {};
+        function aturLengkapi() {
+            var metode = kiriman.metode || konfirmasi.querySelector('[name="metode"]').value;
+            var perlu = { metode: !kiriman.metode, bank: metode === 'transfer' && !kiriman.bank, kas: metode === 'tunai' };
+            konfirmasi.querySelectorAll('[data-lengkapi]').forEach(function (el) {
+                var ya = perlu[el.dataset.lengkapi], pilih = el.querySelector('select');
+                el.classList.toggle('d-none', !ya);
+                pilih.required = ya;
+                pilih.disabled = !ya;
+            });
+        }
+        konfirmasi.querySelector('[name="metode"]').addEventListener('change', aturLengkapi);
         var kolom = ['nomor_referensi', 'bank_pengirim', 'rekening_pengirim', 'waktu_transfer'];
         document.addEventListener('click', function (e) {
             var t = e.target.closest('[data-konfirmasi-bayar]');
@@ -61,6 +104,16 @@
                 var f = m.querySelector('form');
                 f.setAttribute('action', t.dataset.action); // bukan f.action: tertutup input bernama "action"
                 m.querySelector('[data-isi-nominal]').textContent = t.dataset.nominal || '';
+                kiriman = { metode: t.dataset.metode, bank: t.dataset.bank };
+                ['metode', 'bank_id', 'kas_id'].forEach(function (k) { f.querySelector('[name="' + k + '"]').value = ''; });
+                aturLengkapi();
+                var diterima = f.querySelector('[name="jumlah_diterima"]');
+                if (diterima) {
+                    var kotak = f.querySelector('[data-kelebihan]');
+                    diterima.value = diterima.min = t.dataset.jumlah;
+                    kotak.dataset.batas = t.dataset.maks;
+                    kotak.dispatchEvent(new Event('atur'));
+                }
                 kolom.forEach(function (k) { f.querySelector('[name="' + k + '"]').value = t.dataset[k] || ''; });
                 bootstrap.Modal.getOrCreateInstance(m).show();
                 return;
@@ -86,3 +139,4 @@
         });
     })();
 </script>
+@include('admin.partials.saldo_pindah')

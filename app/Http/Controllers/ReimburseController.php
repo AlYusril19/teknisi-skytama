@@ -63,20 +63,8 @@ class ReimburseController extends Controller
             return back()->with('error', 'Reimburse ini sudah diproses. Batalkan keputusan dulu bila ingin mengubah.');
         }
 
-        $reimburse->update([
-            'status' => $data['aksi'] === 'setujui' ? 'disetujui' : 'ditolak',
-            'nominal_disetujui' => $data['aksi'] === 'setujui' ? ($data['nominal_disetujui'] ?? $reimburse->nominal) : null,
-            'catatan_admin' => $data['catatan_admin'] ?? null,
-            'diproses_oleh' => session('user_name'),
-            'diproses_pada' => now(),
-        ]);
-
         // keputusan + alasan tercatat di komentar pengajuan, teknisi dikabari lewat Telegram
-        $rp = fn ($n) => 'Rp' . number_format((float) $n, 0, ',', '.');
-        $isi = $data['aksi'] === 'setujui'
-            ? 'Disetujui ' . $rp($reimburse->nominal_disetujui) . (filled($data['catatan_admin'] ?? null) ? '. Catatan: ' . $data['catatan_admin'] : '.')
-            : 'Ditolak. Alasan: ' . $data['catatan_admin'];
-        \App\Services\KomentarReimburse::tambah($reimburse, $isi);
+        $isi = \App\Services\KeputusanReimburse::putuskan($reimburse, $data['aksi'], $data['nominal_disetujui'] ?? null, $data['catatan_admin'] ?? null);
         \App\Services\KomentarReimburse::kabari($reimburse->load('kendaraan'), $data['aksi'] === 'setujui' ? '✅ Reimburse BBM disetujui' : '❌ Reimburse BBM ditolak', $isi);
 
         return back()->with('success', 'Reimburse ' . ($data['aksi'] === 'setujui' ? 'disetujui' : 'ditolak') . '.');

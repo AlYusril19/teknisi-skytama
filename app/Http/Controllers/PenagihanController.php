@@ -7,10 +7,15 @@ use App\Models\LaporanKerja;
 use App\Models\Pembayaran;
 use App\Models\Penagihan;
 use App\Models\Penjualan;
-use App\Models\Tagihan;
+use App\Services\PembatalanTagihan;
+use App\Services\PembuatanTagihan;
 use Carbon\Carbon;
 use Illuminate\Contracts\Database\Eloquent\Builder;
+use App\Models\SaldoMitra;
+use App\Services\SaldoMitraLayanan;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 
 class PenagihanController extends Controller
 {
@@ -72,77 +77,36 @@ class PenagihanController extends Controller
      */
     public function store(Request $request)
     {
-        $userId = session('user_id');
         $now = Carbon::now();
-        // Jika ada filter bulan dan tahun dari request, gunakan itu
-        $bulanDipilih = $request->input('bulan', $now->month); // Default bulan sekarang
-        $tahunDipilih = $request->input('tahun', $now->year); // Default tahun sekarang
-        
-        $request->validate([
+        $data = $request->validate([
             'customer_id' => 'required',
+            'bulan' => 'nullable|integer|between:1,12',
+            'tahun' => 'nullable|integer|between:2000,2100',
             'tanggal_tagihan' => 'required|date',
             'tanggal_jatuh_tempo' => 'nullable|date',
             'tanggal_lunas' => 'nullable|date',
             'diskon' => 'nullable',
             'keterangan' => 'nullable'
         ]);
-        $customerId = $request->customer_id;
+        $kembali = redirect()->route('penagihan-admin.show', $request->customer_id);
 
-        $tagihan = LaporanKerja::with('tagihan')
-            ->whereMonth('tanggal_kegiatan', $bulanDipilih)
-            ->whereYear('tanggal_kegiatan', $tahunDipilih)
-            ->where('status', 'selesai')
-            ->where('customer_id', $request->customer_id)
-            ->whereNull('penagihan_id');
-        
-        $tagihanCount = $tagihan->count();
-        if ($tagihanCount > 0) {
-            $diskon = $tagihan->sum('diskon') / $tagihanCount;
-        } else {
-            $diskon = 0;
+        try {
+            $customer = collect(ApiResponse::get('/api/get-customer')->json())->firstWhere('id', $request->customer_id);
+        } catch (\Throwable $e) {
+            $customer = null;
+        }
+        if (! is_array($customer)) {
+            return $kembali->with('error', 'Data customer dari web gudang tidak bisa dibaca. Tagihan belum dibuat, coba lagi beberapa saat.');
         }
 
-        $tagihansBarang = ApiResponse::get('/api/get-penjualan-mitra/'. $customerId . '?bulan='. $bulanDipilih .'&tahun=' . $tahunDipilih)->json();
-
-        if ($tagihan->count() > null || $tagihansBarang > null) {
-            $Datapenagihan = [
-                'customer_id' => $customerId,
-                'user_id' => $userId,
-                'tanggal_tagihan' => $request->tanggal_tagihan,
-                'status' => 'baru',
-                'diskon' => $diskon,
-                'keterangan' => $request->keterangan
-            ];
-            $penagihan = Penagihan::create($Datapenagihan);
-
-            if($tagihan->count() > null) {
-                $tagihan->update(['penagihan_id' => $penagihan->id]);
-            }
-            if($tagihansBarang != null) {
-                // Iterasi data dan simpan ke database lokal
-                foreach ($tagihansBarang as $penjualan) {
-                    $penjualanId = $penjualan['id'];
-                    $totalBiaya = $penjualan['total_harga'];
-                    $tanggalPenjualan = $penjualan['tanggal_penjualan'];
-
-                    // Cek apakah penjualan_id sudah ada di database
-                    $existingRecord = Penjualan::where('penjualan_id', $penjualanId)->first();
-                    if (!$existingRecord) {
-                        // Simpan ke database
-                        Penjualan::create([
-                            'penjualan_id' => $penjualanId,
-                            'penagihan_id' => $penagihan->id,
-                            'total_biaya' => $totalBiaya,
-                            'tanggal_penjualan' => $tanggalPenjualan,
-                        ]);
-                    }
-                }
-            }
-
-            \App\Services\DiskonTagihan::bekukan($penagihan->refresh()); // total invoice dibekukan untuk finance
-            return redirect()->route('penagihan-admin.show', $request->customer_id)->with('success', 'Tagihan Berhasil di Generate');
+        try {
+            PembuatanTagihan::buat($customer, (int) ($data['bulan'] ?? $now->month), (int) ($data['tahun'] ?? $now->year),
+                $data['tanggal_tagihan'], $data['keterangan'] ?? null);
+        } catch (InvalidArgumentException $e) {
+            return $kembali->with('error', $e->getMessage());
         }
-        return redirect()->route('penagihan-admin.show', $request->customer_id)->with('error', 'Tidak ada data tagihan');
+
+        return $kembali->with('success', 'Tagihan Berhasil di Generate');
     }
 
     /**
@@ -170,11 +134,22 @@ class PenagihanController extends Controller
             ->whereNull('penagihan_id')
             ->get();
         
-        $penjualans = ApiResponse::get('/api/get-penjualan-mitra/'. $id . '?bulan='. $bulanDipilih .'&tahun=' . $tahunDipilih)->json();
+        // barang customer non-mitra ditagih di web gudang; laporan kerjanya tetap ditagih di sini
+        $barangDiGudang = PembuatanTagihan::barangDitagihGudang($customer);
+        $gudangGagal = false;
+        $dilewatiGudang = 0; // sudah dibayar di web gudang
+        $penjualans = [];
+        if (! $barangDiGudang) {
+            try {
+                $penjualans = PembuatanTagihan::penjualanGudang($id, $bulanDipilih, $tahunDipilih, $dilewatiGudang);
+            } catch (InvalidArgumentException $e) {
+                $gudangGagal = true;
+            }
+        }
         $tagihansBarang = [];
         // penjualan yang sudah masuk penagihan dicek sekali (dulu 1 query per penjualan),
         // detail sisanya diambil sekaligus dari Gudang (dulu 1 request HTTP per penjualan)
-        $idGudang = collect(is_iterable($penjualans) ? $penjualans : [])->pluck('id');
+        $idGudang = collect($penjualans)->pluck('id');
         $sudahDitagih = Penjualan::whereIn('penjualan_id', $idGudang)->pluck('penjualan_id')->map(fn ($id) => (string) $id)->flip();
         $detailGudang = \App\Services\PenjualanGudang::ambilBanyak($idGudang->reject(fn ($id) => isset($sudahDitagih[(string) $id])));
         foreach ($penjualans as $penjualan) {
@@ -204,12 +179,12 @@ class PenagihanController extends Controller
             })->sum('jumlah_dibayar');
         }
 
-        $pembayaranTahunan = Pembayaran::with('rekening')->whereYear('tanggal_bayar', $tahunDipilih)
+        $pembayaranTahunan = Pembayaran::with('rekening', 'kas')->whereYear('tanggal_bayar', $tahunDipilih)
             ->where('customer_id', $id)
             ->where('status', '<>', 'cancel')
             ->get();
             
-        $pembayaran = Pembayaran::with('rekening')->whereYear('tanggal_bayar', $tahunDipilih)
+        $pembayaran = Pembayaran::with('rekening', 'kas')->whereYear('tanggal_bayar', $tahunDipilih)
             ->whereMonth('tanggal_bayar', $bulanDipilih)
             ->where('customer_id', $id)
             ->where('status', '<>', 'cancel')
@@ -221,8 +196,14 @@ class PenagihanController extends Controller
 
         $pengajuan = \App\Services\PersetujuanPembayaran::untukTagihan(Penagihan::where('customer_id', $id)->pluck('id'));
 
+        $saldoMitra = SaldoMitraLayanan::aktif() ? SaldoMitra::where('customer_id', $id)->first() : null;
+
         return view('admin.admin_penagihan_show', compact([
+            'saldoMitra',
             'pengajuan',
+            'barangDiGudang',
+            'gudangGagal',
+            'dilewatiGudang',
             'rekeningBank',
             'customer',
             'tagihans',
@@ -256,23 +237,16 @@ class PenagihanController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(string $id)
+    /** "Hapus" = batal: tagihan & pembayaran batalnya tetap tersimpan untuk web finance, isinya bisa ditagih ulang. */
+    public function destroy(Request $request, string $id)
     {
-        $penagihans = Penagihan::with('laporan_kerja', 'pembayaran', 'penjualan')
-            ->findOrFail($id);
-        $validate = $penagihans->pembayaran?->filter(function ($pembayaran) {
-            return $pembayaran->status !== 'cancel'; // Ganti 'cancel' dengan nilai status yang sesuai
-        });
-        
-        if ($validate->isNotEmpty()) {
-            return redirect()->back()->with('error', 'Tagihan sudah dibayar');
+        $request->validate(['alasan_batal' => 'nullable|string|max:255']);
+        try {
+            PembatalanTagihan::batalkan(Penagihan::findOrFail($id), $request->input('alasan_batal'));
+        } catch (ValidationException $e) {
+            return redirect()->back()->with('error', $e->validator->errors()->first());
         }
-        // ubah status penagihan_id di laporan Kerja
-        foreach ($penagihans->laporan_kerja as $laporanKerja) {
-            $laporanKerja->penagihan_id = null;
-            $laporanKerja->save();
-        }
-        $penagihans->delete();
-        return redirect()->back()->with('success', 'Data Penagihan berhasil dihapus');
+
+        return redirect()->back()->with('success', 'Tagihan dibatalkan. Laporan dan barangnya bisa ditagih ulang.');
     }
 }

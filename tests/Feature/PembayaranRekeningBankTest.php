@@ -27,6 +27,7 @@ class PembayaranRekeningBankTest extends TestCase
     {
         parent::setUp();
         Storage::fake('public');
+        Storage::fake('local');
         $this->palsukanApi(['/api/get-customer' => Http::response([
             ['id' => self::CUSTOMER, 'mitra_id' => self::MITRA, 'nama' => 'Pelanggan Mitra'],
             ['id' => 92, 'mitra_id' => 799, 'nama' => 'Pelanggan Lain'],
@@ -117,7 +118,7 @@ class PembayaranRekeningBankTest extends TestCase
         $p = Pembayaran::firstOrFail();
         $this->assertSame(['transfer', $rek->id, 'Budi', 'pending', 200000.0],
             [$p->metode, (int) $p->bank_id, $p->nama_pengirim, $p->status, (float) $p->jumlah_dibayar]);
-        Storage::disk('public')->assertExists($p->bukti_bayar);
+        Storage::disk('local')->assertExists($p->bukti_bayar);
 
         // tunai tidak perlu rekening
         $this->bayar($id, ['metode' => 'tunai', 'bank_id' => $rek->id, 'nama_pengirim' => 'X', 'jumlah_dibayar' => 100000])->assertSessionHas('success');
@@ -133,19 +134,19 @@ class PembayaranRekeningBankTest extends TestCase
     {
         $id = $this->tagihan();
         $this->mitra()->get(route('pembayaran-mitra.show', $id))->assertOk()->assertSee('Rekening tujuan belum diatur admin');
-        $this->bayar($id)->assertSessionHas('success');
+        $this->bayar($id, ['metode' => 'transfer'])->assertSessionHas('success'); // rekening dilengkapi admin saat konfirmasi
         $this->assertNull(Pembayaran::first()->bank_id);
 
         // bukti wajib & nominal tidak boleh melebihi sisa (dulu: error 500 tanpa foto)
         $this->bayar($id, ['foto' => null])->assertSessionHasErrors('foto');
-        $this->bayar($id, ['jumlah_dibayar' => 400000])->assertSessionHas('error', 'pembayaran melebihi tagihan');
+        $this->bayar($id, ['metode' => 'transfer', 'jumlah_dibayar' => 400000])->assertSessionHas('error', 'pembayaran melebihi tagihan');
     }
 
     public function test_mitra_tidak_bisa_membuka_atau_membayar_tagihan_pelanggan_lain(): void
     {
         $lain = $this->tagihan(92);
         $this->mitra()->get(route('pembayaran-mitra.show', $lain))->assertNotFound();
-        $this->bayar($lain)->assertNotFound();
+        $this->bayar($lain, ['metode' => 'transfer'])->assertNotFound();
         $this->assertSame(0, Pembayaran::count());
     }
 
