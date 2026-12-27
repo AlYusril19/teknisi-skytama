@@ -343,7 +343,7 @@ function judulHalaman(): string
     $judul = [
         'teknisi.index' => 'Dashboard', 'mitra.index' => 'Dashboard', 'index' => 'Dashboard', 'beranda-kerja' => 'Beranda Kerja',
         'teknisi.create' => 'Akun Saya', 'admin.create' => 'Akun Saya', 'mitra.create' => 'Akun Saya',
-        'laporan' => 'Laporan Kegiatan', 'laporan-all' => 'Riwayat Laporan', 'laporan-gabung' => 'Gabung Laporan Tim',
+        'laporan' => 'Laporan Kegiatan', 'laporan-all' => 'Riwayat Laporan', 'laporan-gabung' => 'Gabung Laporan Tim', 'laporan-jam-saya' => 'Isi Jam Saya',
         'tugas' => 'Tugas', 'kpi-saya' => 'KPI Saya', 'kpi-saya-admin' => 'KPI Saya', 'jadwal-saya' => 'Jadwal Saya',
         'jadwal-saya-admin' => 'Jadwal Saya', 'laporan-admin' => 'Laporan Kerja', 'tagihan-laporan' => 'Tagihan Laporan',
         'laporan-mitra' => 'Laporan Kerja', 'penagihan-mitra' => 'Tagihan', 'pembayaran-mitra' => 'Pembayaran',

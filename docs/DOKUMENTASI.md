@@ -392,6 +392,27 @@ Aturan (`KehadiranLaporan`):
 - **Barang per orang**: tiap baris barang boleh membawa `user_id` (dikeluarkan oleh). Stok dicek terhadap pemiliknya (`cekStok`), ke Gudang dikirim per pemilik (`barangUntukGudang`).
 - Tagihan & KPI memakai jam masing-masing (`jamUntuk`, `LaporanKerja::terapkanJamUntuk`).
 - Garis waktu siapa datang/pulang tampil di detail laporan (`garisWaktu`).
+- **Laporan utama hanya bisa diubah PIC** (keputusan owner 26 Des 2026). Rekan yang di-tag mendapat tombol **Jam & barang saya** (`/laporan-jam-saya/{laporan}`): jam, tunda, dan barang miliknya, juga tanpa dicentang PIC, selama laporan belum Accept. `laporan.edit` milik orang lain dialihkan ke sana, `update` & hapus foto ditolak. Alasan pulang lebih awal hanya tampil dan tersimpan bila pulangnya sebelum PIC. Pilihan "sama dengan PIC" = kembali mengikuti jam & tunda PIC (`KehadiranLaporan::ikutPic`).
+- **Rekap jam bersih per orang** (`KehadiranLaporan::rekapJam` / `garisWaktu`): kolom Jam Kerja Riwayat Laporan, kartu approval, halaman & modal detail (admin dan teknisi). Detail & approval juga menulis jam lembur (`ShiftOrang::lembur`: batas sama dengan tagihan, dikurangi tunda, belum dibulatkan). Tidak dikirim ke portal mitra. Nama pencatat barang (`namaiBarang`) dicocokkan dari JSON barang laporan karena Gudang tidak menyimpan nama orangnya.
+- Popup barang keluar/kembali satu partial `teknisi/partials/modal_barang.blade.php` untuk form PIC, Gabung, dan Jam & barang saya.
+- Total jam dashboard admin (`DashboardAnalitik::jamPerOrang`) dan teknisi: hanya laporan selesai, jam masing-masing orang dikurangi tundanya, durasi dari tanggal + jam (kegiatan > 24 jam terhitung penuh).
+- Jam yang diisi rekan (`sendiri`) **tidak mengubah jam laporan**; hanya tim Gabung yang melebarkannya (`TIDAK_MELEBARKAN`).
+- Form PIC yang terlanjur terbuka tidak menimpa isian baru rekan: jam lewat `jam_orang[uid][tahu]`, barang lewat `barang_rekan_versi`.
+- **Rekan mengisi jamnya sendiri** (keputusan owner 26 Des 2026): PIC hanya mencentang **Beda jam**. Baris rekan dibuat dengan `sumber = menunggu` (jam sementara = jam laporan), rekan dikabari Telegram, lalu mengisi di `/laporan-jam-saya/{laporan}` (`JamSayaController`, `sumber = sendiri`). Selama masih ada yang `menunggu`, **Post ditahan sebagai draft** (`LaporanKerjaController::tahanPost`). Melepas centang = rekan kembali ikut jam laporan (jalan keluar bila rekan tidak bisa mengisi). Jam PIC sendiri tetap diisi di form laporan.
+
+### 6.4 Waktu tunda / break (`JedaLaporan`, keputusan owner 26 Des 2026)
+
+Jam kerja = mulai s/d selesai **dikurangi waktu tunda**, bisa beberapa kali per laporan. Tabel `laporan_jeda`; laporan tanpa baris dihitung persis seperti sebelumnya.
+
+- `user_id = null` = tunda PIC (diisi di form laporan). Rekan yang tidak mengisi jamnya sendiri mengikuti jam **dan** tunda PIC. Orang dengan jam `sendiri` / `gabung` **hanya** memakai tundanya sendiri.
+- Dipotong di tempatnya: di jam normal mengurangi jam normal, di jam lembur mengurangi lembur, **sebelum** dibulatkan ke atas per jam. Tumpang tindih dihitung sekali; tunda di luar jam hadir seseorang tidak memotongnya.
+- Dipakai kedua mesin tagihan, statistik beranda teknisi, dashboard admin, dan rekap jam mitra (`LaporanKerja::durasiBersihDetik`). Transport & perjalanan tidak berubah.
+- Isian di luar jam kerja, tidak lengkap, atau menghabiskan seluruh jam kerja ditolak (`bacaForm`). Portal mitra melihat jam dan alasan tunda, tanpa nama orang dan catatan.
+
+### 6.5 Form laporan ringkas (HP)
+
+- Isian yang jarang dipakai baru muncul bila perlu: **Tambah rekan** membuka pilihan Teknisi & Helper (langsung terbuka bila sudah ada yang di-tag), **Jam per orang** hanya tampil bila ada rekan, tanggal selesai muncul bila beda hari atau lewat "Selesai beda hari?".
+- Laporan dari work order: alamat mengikuti WO (`WorkOrder::alamatLaporan`, dibaca ulang saat simpan selama `alamat_ikut_wo=1`). Tombol **Ubah** membuka kolom ketik. WO tanpa alamat atau laporan tanpa WO: teknisi mengisi sendiri.
 
 ---
 

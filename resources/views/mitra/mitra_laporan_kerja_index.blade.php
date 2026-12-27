@@ -205,6 +205,7 @@
             <p><strong>Keterangan Kegiatan:</strong> <span id="laporanKeterangan"></span></p>
             <p><strong>Jam Mulai:</strong> <span id="laporanJamMulai"></span></p>
             <p><strong>Jam Selesai:</strong> <span id="laporanJamSelesai"></span></p>
+            <div class="mb-3 d-none" id="laporanTunda"></div>
             <p><strong>Alamat:</strong> <span id="laporanAlamat"></span></p>
 
             <!-- Daftar Barang -->
@@ -341,6 +342,12 @@
                     document.getElementById('laporanKeterangan').textContent = data.laporan.keterangan_kegiatan;
                     document.getElementById('laporanJamMulai').textContent = timeFormat(data.laporan.jam_mulai);
                     document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai) + ((data.laporan.tanggal_selesai && String(data.laporan.tanggal_selesai).slice(0, 10) !== String(data.laporan.tanggal_kegiatan).slice(0, 10)) ? ' (selesai ' + String(data.laporan.tanggal_selesai).slice(0, 10) + ')' : '');
+                    const tunda = document.getElementById('laporanTunda');
+                    const daftarTunda = (data.jeda && data.jeda.daftar) || [];
+                    tunda.innerHTML = '<strong>Waktu tunda (tidak dihitung jam kerja):</strong>';
+                    daftarTunda.forEach((t) => { const d = document.createElement('div'); d.textContent = t.jam + ' · ' + t.alasan + (t.catatan ? ': ' + t.catatan : '') + (t.nama ? ' (' + t.nama + ')' : '') + ' · ' + t.lama; tunda.appendChild(d); });
+                    if (data.jeda && data.jeda.bersih) { const d = document.createElement('div'); d.className = 'fw-semibold'; d.textContent = 'Jam kerja bersih: ' + data.jeda.bersih; tunda.appendChild(d); }
+                    tunda.classList.toggle('d-none', !daftarTunda.length);
                     document.getElementById('laporanAlamat').textContent = data.laporan.alamat_kegiatan;
                     document.getElementById('laporanAduan').href = @json(route('aduan-mitra.index')) + '?laporan=' + encodeURIComponent(data.laporan.id);
 

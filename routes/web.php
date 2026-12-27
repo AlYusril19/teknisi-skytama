@@ -92,6 +92,9 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::get('/laporan-gabung', [\App\Http\Controllers\GabungLaporanController::class, 'index'])->name('laporan-gabung.index');
     Route::get('/laporan-gabung/{laporan}', [\App\Http\Controllers\GabungLaporanController::class, 'create'])->name('laporan-gabung.create');
     Route::post('/laporan-gabung/{laporan}', [\App\Http\Controllers\GabungLaporanController::class, 'store'])->name('laporan-gabung.store');
+    // rekan yang dicentang "Beda jam" mengisi jam & waktu tundanya sendiri
+    Route::get('/laporan-jam-saya/{laporan}', [\App\Http\Controllers\JamSayaController::class, 'edit'])->name('laporan-jam-saya.edit');
+    Route::post('/laporan-jam-saya/{laporan}', [\App\Http\Controllers\JamSayaController::class, 'update'])->name('laporan-jam-saya.update');
     Route::delete('/delete-image/{id}', [LaporanKerjaController::class, 'deleteImage'])->name('delete-image');
 
     // Work order yang ditugaskan ke teknisi yang login (dicek di controller)

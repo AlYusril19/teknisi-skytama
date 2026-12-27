@@ -32,19 +32,20 @@
             <div class="card-body">
                 <h6 class="text-muted text-uppercase small mb-2">Kegiatan</h6>
                 <div class="mb-3" style="white-space: pre-line">{{ $laporan->keterangan_kegiatan }}</div>
+                <div class="mb-3">@include('admin.partials.daftar_tunda', ['laporan' => $laporan])</div>
                 <h6 class="text-muted text-uppercase small mb-2">Alamat</h6>
                 <p class="mb-3">{{ $laporan->alamat_kegiatan ?: '-' }}</p>
 
                 @if (count($barangKeluarView))
                     <h6 class="text-muted text-uppercase small mb-2">Barang keluar</h6>
                     <ul class="mb-3">
-                        @foreach ($barangKeluarView as $b)<li>{{ $b['nama'] }} · x{{ $b['jumlah'] }} {{ $b['satuan'] }}</li>@endforeach
+                        @foreach ($barangKeluarView as $b)<li>{{ $b['nama'] }} · x{{ $b['jumlah'] }} {{ $b['satuan'] }}@if (! empty($b['oleh_nama'])) <small class="text-muted">· {{ $b['oleh_nama'] }}</small>@endif</li>@endforeach
                     </ul>
                 @endif
                 @if (count($barangKembaliView))
                     <h6 class="text-muted text-uppercase small mb-2">Barang kembali</h6>
                     <ul class="mb-3">
-                        @foreach ($barangKembaliView as $b)<li>{{ $b['nama'] }} · x{{ $b['jumlah'] }} {{ $b['satuan'] }}</li>@endforeach
+                        @foreach ($barangKembaliView as $b)<li>{{ $b['nama'] }} · x{{ $b['jumlah'] }} {{ $b['satuan'] }}@if (! empty($b['oleh_nama'])) <small class="text-muted">· {{ $b['oleh_nama'] }}</small>@endif</li>@endforeach
                     </ul>
                 @endif
 
@@ -71,6 +72,7 @@
                         <li><i class="bx bx-user me-1"></i> {{ $t['nama'] }} <span class="text-muted small">{{ $t['helper'] ? 'helper' : 'teknisi' }}</span></li>
                     @endforeach
                 </ul>
+                @include('admin.partials.garis_waktu_tim')
             </div>
         </div>
         {{-- Diskusi: live chat komentar laporan (layouts.partials.chat_laporan), juga untuk laporan yang sudah selesai --}}

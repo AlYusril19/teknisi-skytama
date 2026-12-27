@@ -18,14 +18,20 @@ use Illuminate\Support\Facades\Schema;
  *
  * - Orang tanpa baris di laporan_kehadiran = ikut jam laporan (laporan lama tidak berubah).
  * - Pembuat laporan (PIC) cukup men-tag rekan; yang jamnya berbeda dicentang "Beda jam".
+ *   Rekan yang dicentang mengisi jam & waktu tundanya SENDIRI (simpanSendiri); selama belum, barisnya bersumber
+ *   'menunggu' (jam sementara = jam laporan) dan laporan belum bisa dikirim (Post).
+ *   Rekan yang di-tag juga boleh mengisi tanpa dicentang. Jam laporan (milik PIC) tidak ikut berubah.
  * - Tim susulan / pengganti "Gabung" ke laporan dan mengisi jamnya sendiri.
- * - Jam laporan = mulai paling awal s/d selesai paling akhir dari semua orang.
+ * - Jam laporan = jam PIC; melebar hanya bila ada tim yang Gabung (mulai paling awal s/d selesai paling akhir).
  * - Barang: tiap baris JSON boleh membawa user_id (dikeluarkan oleh); tanpa user_id = pembuat laporan.
  */
 class KehadiranLaporan
 {
     /** Status laporan yang masih boleh digabungi tim lain. */
     public const STATUS_TERBUKA = ['draft', 'pending', 'reject'];
+
+    /** Sumber jam yang tidak mengubah jam laporan (milik PIC). */
+    public const TIDAK_MELEBARKAN = ['sendiri', 'menunggu'];
 
     /** Batas hari ke belakang laporan yang tampil di daftar "Gabung laporan". */
     public const HARI_GABUNG = 3;
@@ -153,9 +159,100 @@ class KehadiranLaporan
         return $terbaik;
     }
 
+    /** Rekan mengisi jamnya sendiri (true sejak tabel laporan_jeda ada; sebelum migrate: PIC yang mengisi seperti dulu). */
+    public static function konfirmasiAktif(): bool
+    {
+        return self::tersedia() && JedaLaporan::tersedia();
+    }
+
+    /** user_id rekan yang dicentang "Beda jam" tetapi belum mengisi jamnya. */
+    public static function menunggu(LaporanKerja $laporan): array
+    {
+        return self::baris($laporan)->where('sumber', 'menunggu')->pluck('user_id')->map(fn ($id) => (string) $id)->values()->all();
+    }
+
+    /**
+     * Rekan yang masih harus mengisi jam bila form ini disimpan (untuk menahan Post).
+     * $laporan null = laporan baru.
+     */
+    public static function akanMenunggu(Request $request, ?LaporanKerja $laporan, string $pelaporId): array
+    {
+        if (! self::konfirmasiAktif()) {
+            return [];
+        }
+        $baris = $laporan ? self::baris($laporan) : collect();
+        $tag = array_map('strval', array_merge((array) $request->input('teknisi_ids', []), (array) $request->input('helper_ids', [])));
+        $hasil = [];
+        foreach (array_unique($tag) as $uid) {
+            if ($uid === '' || $uid === $pelaporId) {
+                continue;
+            }
+            $sumber = $baris->get($uid)->sumber ?? null;
+            // form lama tanpa jam_orang: keadaan tersimpan dibiarkan
+            $dicentang = $request->has('jam_orang') ? ! empty($request->input('jam_orang')[$uid]['beda']) : $sumber !== null;
+            if ($dicentang && ($sumber === null || $sumber === 'menunggu')) {
+                $hasil[] = $uid;
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Rekan mengisi jam dan waktu tundanya sendiri. Jam laporan milik PIC tidak berubah; hanya jam tim yang
+     * masuk lewat Gabung yang tetap ikut menentukan jam laporan.
+     *
+     * @param array $jeda baris dari JedaLaporan::bacaForm
+     */
+    public static function simpanSendiri(LaporanKerja $laporan, string $userId, Carbon $mulai, Carbon $selesai, ?string $alasan, array $jeda): void
+    {
+        DB::transaction(function () use ($laporan, $userId, $mulai, $selesai, $alasan, $jeda) {
+            $laporan = LaporanKerja::whereKey($laporan->id)->lockForUpdate()->firstOrFail();
+            [$awal, $akhir] = self::jendela($laporan);
+            $gabung = (self::baris($laporan)->get($userId)->sumber ?? null) === 'gabung';
+            if ($gabung && ($mulai->lt($awal) || $selesai->gt($akhir))) {
+                // jam laporan akan melebar: orang lain dikunci di jamnya sekarang
+                foreach (self::peserta($laporan) as $p) {
+                    if (! $p['khusus'] && $p['user_id'] !== $userId) {
+                        LaporanKehadiran::create(['laporan_id' => $laporan->id, 'user_id' => $p['user_id'], 'mulai' => $p['mulai'],
+                            'selesai' => $p['selesai'], 'sumber' => 'otomatis', 'diinput_oleh' => $userId]);
+                    }
+                }
+            }
+            LaporanKehadiran::updateOrCreate(
+                ['laporan_id' => $laporan->id, 'user_id' => $userId],
+                ['mulai' => $mulai, 'selesai' => $selesai, 'sumber' => $gabung ? 'gabung' : 'sendiri', 'diinput_oleh' => $userId, 'alasan_keluar' => self::teks($alasan)]
+            );
+            JedaLaporan::simpan($laporan, $userId, $jeda, $userId);
+            if ($gabung) {
+                self::terapkanRentang($laporan);
+            }
+        });
+    }
+
+    /** Rekan memilih "sama dengan PIC": jam dan tundanya sendiri dibuang, kembali mengikuti jam & tunda PIC. */
+    public static function ikutPic(LaporanKerja $laporan, string $userId): void
+    {
+        DB::transaction(function () use ($laporan, $userId) {
+            $laporan = LaporanKerja::whereKey($laporan->id)->lockForUpdate()->firstOrFail();
+            $pic = self::baris($laporan)->get((string) $laporan->user_id);
+            JedaLaporan::simpan($laporan, $userId, [], $userId);
+            if ($pic) { // jam laporan lebih lebar dari jam PIC (ada tim gabung): salin jam PIC
+                LaporanKehadiran::updateOrCreate(
+                    ['laporan_id' => $laporan->id, 'user_id' => $userId],
+                    ['mulai' => $pic->mulai, 'selesai' => $pic->selesai, 'sumber' => 'otomatis', 'diinput_oleh' => $userId, 'alasan_keluar' => null]
+                );
+            } else {
+                LaporanKehadiran::where('laporan_id', $laporan->id)->where('user_id', $userId)->delete();
+            }
+            self::terapkanRentang($laporan);
+        });
+    }
+
     /**
      * Simpan "Beda jam" dari form laporan (pembuat/rekan). Input: jam_orang[uid][beda|datang|pulang|alasan].
-     * Form adalah sumber kebenaran: orang yang tidak dicentang kembali ikut jam laporan.
+     * Form adalah sumber kebenaran untuk SIAPA yang beda jam: yang tidak dicentang kembali ikut jam laporan.
+     * datang/pulang hanya dipakai untuk pembuat laporan; jam rekan diisi rekan itu sendiri (yang sudah mengisi tetap dipakai).
      *
      * @return string[] peringatan untuk ditampilkan ke teknisi
      */
@@ -170,11 +267,22 @@ class KehadiranLaporan
         $laporan->unsetRelation('kehadiran');
         $peserta = self::peserta($laporan);
         [$mulaiLap, $selesaiLap] = self::jendela($laporan);
+        $konfirmasi = self::konfirmasiAktif();
+        $lama = self::baris($laporan);
 
         $baru = [];
         foreach ($peserta as $p) {
             $isi = $input[$p['user_id']] ?? null;
-            if (! is_array($isi) || empty($isi['beda'])) {
+            // rekan mengisi jamnya sementara form PIC terbuka (form belum tahu): isiannya jangan hilang
+            $baruDiisi = $konfirmasi && in_array($lama->get($p['user_id'])->sumber ?? null, JedaLaporan::SUMBER_SENDIRI, true) && empty($isi['tahu']);
+            if (! $baruDiisi && (! is_array($isi) || empty($isi['beda']))) {
+                continue;
+            }
+            if ($konfirmasi && $p['user_id'] !== (string) $laporan->user_id) {
+                $b = $lama->get($p['user_id']);
+                $baru[$p['user_id']] = $b && $b->sumber !== 'menunggu'
+                    ? $b->only(['mulai', 'selesai', 'alasan_keluar', 'sumber', 'diinput_oleh'])
+                    : ['mulai' => $mulaiLap, 'selesai' => $selesaiLap, 'alasan_keluar' => null, 'sumber' => 'menunggu'];
                 continue;
             }
             $datang = self::petakan($isi['datang'] ?? null, $mulaiLap, $selesaiLap);
@@ -193,12 +301,16 @@ class KehadiranLaporan
 
         DB::transaction(function () use ($laporan, $peserta, $baru, $mulaiLap, $selesaiLap, $olehId) {
             LaporanKehadiran::where('laporan_id', $laporan->id)->delete();
+            if (JedaLaporan::tersedia()) { // tunda milik orang yang tidak lagi beda jam / tidak di-tag
+                \App\Models\LaporanJeda::where('laporan_id', $laporan->id)->whereNotNull('user_id')->whereNotIn('user_id', array_map('strval', array_keys($baru)))->delete();
+                $laporan->unsetRelation('jeda');
+            }
             if (! $baru) {
                 return;
             }
-            $awal = collect($baru)->min('mulai');
-            $akhir = collect($baru)->max('selesai');
-            $melebar = $awal->lt($mulaiLap) || $akhir->gt($selesaiLap);
+            // jam yang diisi rekan sendiri tidak mengubah jam laporan
+            $penentu = collect($baru)->whereNotIn('sumber', self::TIDAK_MELEBARKAN);
+            $melebar = $penentu->isNotEmpty() && ($penentu->min('mulai')->lt($mulaiLap) || $penentu->max('selesai')->gt($selesaiLap));
             foreach ($peserta as $p) {
                 $data = $baru[$p['user_id']] ?? null;
                 if (! $data && $melebar) {
@@ -220,9 +332,9 @@ class KehadiranLaporan
      *
      * @param array<int, array{id: string, helper: bool}> $rekan anggota tim yang ikut bersama penggabung
      */
-    public static function gabung(LaporanKerja $laporan, string $olehId, bool $olehHelper, array $rekan, Carbon $mulai, Carbon $selesai, ?string $alasanSerahTerima, ?string $kendaraanId = null): void
+    public static function gabung(LaporanKerja $laporan, string $olehId, bool $olehHelper, array $rekan, Carbon $mulai, Carbon $selesai, ?string $alasanSerahTerima, ?string $kendaraanId = null, array $jeda = []): void
     {
-        DB::transaction(function () use ($laporan, $olehId, $olehHelper, $rekan, $mulai, $selesai, $alasanSerahTerima, $kendaraanId) {
+        DB::transaction(function () use ($laporan, $olehId, $olehHelper, $rekan, $mulai, $selesai, $alasanSerahTerima, $kendaraanId, $jeda) {
             $laporan = LaporanKerja::whereKey($laporan->id)->lockForUpdate()->firstOrFail();
             $peserta = self::peserta($laporan);
 
@@ -263,6 +375,7 @@ class KehadiranLaporan
                     ['laporan_id' => $laporan->id, 'user_id' => $uid],
                     ['mulai' => $mulai, 'selesai' => $selesai, 'sumber' => 'gabung', 'diinput_oleh' => $olehId, 'alasan_keluar' => null]
                 );
+                JedaLaporan::simpan($laporan, $uid, $jeda, $olehId); // tunda tim yang bergabung
                 // kendaraan per orang (laporan mitra baru): penggabung membawa kendaraan sendiri, rekannya bersama
                 if ($laporan->kendaraan_per_orang && KendaraanLaporan::tersedia()) {
                     $kid = $uid === $olehId && $kendaraanId ? (int) $kendaraanId : null;
@@ -282,12 +395,12 @@ class KehadiranLaporan
         });
     }
 
-    /** Jam laporan = mulai paling awal s/d selesai paling akhir dari semua orang. */
+    /** Jam laporan = mulai paling awal s/d selesai paling akhir dari PIC dan tim gabung (bukan jam yang diisi rekan sendiri). */
     public static function terapkanRentang(LaporanKerja $laporan): void
     {
         $laporan->unsetRelation('teknisi');
         $laporan->unsetRelation('kehadiran');
-        $peserta = self::peserta($laporan);
+        $peserta = self::peserta($laporan)->whereNotIn('sumber', self::TIDAK_MELEBARKAN);
         if (! $peserta->contains('khusus', true)) {
             return;
         }
@@ -313,6 +426,52 @@ class KehadiranLaporan
     }
 
     // ===================== barang per orang =====================
+
+    /**
+     * Baris barang milik satu orang (penggabung / rekan yang mengisi sendiri). Saklar api.kondisi_barang (Gudang v1.8): id "second:ID" (barang keluar dari daftar
+     * barang second) atau $kondisi[] sejajar (barang kembali) → `kondisi`; normal tidak ditulis (format lama).
+     * Saklar mati = kondisi diabaikan, hasil persis seperti dulu.
+     */
+    public static function barangOrang($ids, $jumlah, string $userId, ?array $kondisi = null, array $kondisiBoleh = []): array
+    {
+        $hasil = [];
+        $aktif = (bool) config('api.kondisi_barang');
+        $jumlah = array_values((array) $jumlah);
+        $kondisi = array_values((array) $kondisi);
+        foreach (array_values((array) $ids) as $i => $id) {
+            if ($id === null || $id === '') {
+                continue;
+            }
+            $k = strtolower(trim((string) ($kondisi[$i] ?? '')));
+            if (str_starts_with((string) $id, 'second:')) {
+                $id = substr((string) $id, 7);
+                $k = 'second';
+            }
+            $baris = ['id' => $id, 'jumlah' => (int) ($jumlah[$i] ?? 1) ?: 1, 'user_id' => $userId];
+            if ($aktif && $k !== '' && $k !== 'normal' && array_key_exists($k, $kondisiBoleh)) {
+                $baris['kondisi'] = $k;
+            }
+            $hasil[] = $baris;
+        }
+
+        return $hasil;
+    }
+
+    /** Baris barang milik orang selain $userId (baris tanpa user_id = milik pembuat laporan). */
+    public static function barangSelain($json, string $userId, $pembuatId): array
+    {
+        $daftar = is_array($json) ? $json : (json_decode((string) $json, true) ?: []);
+
+        return array_values(array_filter($daftar, fn ($b) => is_array($b) && isset($b['id']) && (string) ($b['user_id'] ?? $pembuatId) !== $userId));
+    }
+
+    /** Sidik barang milik rekan: form PIC memakainya untuk tahu apakah rekan mengubah barangnya sementara form terbuka. */
+    public static function versiBarangRekan(LaporanKerja $laporan): string
+    {
+        $pic = (string) $laporan->user_id;
+
+        return md5(json_encode([self::barangSelain($laporan->barang, $pic, $pic), self::barangSelain($laporan->barang_kembali, $pic, $pic)]));
+    }
 
     /** Barang JSON dengan pemilik terisi (default pembuat laporan). */
     public static function barangDenganPemilik($json, $pembuatId): array
@@ -473,31 +632,110 @@ class KehadiranLaporan
 
     // ===================== tampilan =====================
 
-    /** Garis waktu tim untuk halaman approval. */
-    public static function garisWaktu(LaporanKerja $laporan): array
+    /**
+     * Jam per orang beserta jam bersihnya (sudah dikurangi tunda). Bawaan: kosong bila hanya ada satu orang tanpa
+     * tunda (tidak ada yang perlu dirinci); $selalu = tetap diisi, untuk rekap. $lembur = ikut menghitung jam lembur (membaca jadwal tiap orang).
+     */
+    public static function garisWaktu(LaporanKerja $laporan, bool $selalu = false, bool $lembur = true): array
     {
         try {
             $peserta = self::peserta($laporan);
         } catch (\Throwable $e) {
             return [];
         }
-        if (! $peserta->contains('khusus', true)) {
+        if (! $selalu && $peserta->count() < 2 && ! $peserta->contains('khusus', true) && JedaLaporan::milik($laporan, $laporan->user_id)->isEmpty()) {
             return [];
         }
         $awal = $peserta->min('mulai');
         $total = max(1, $peserta->max('selesai')->getTimestamp() - $awal->getTimestamp());
 
         return $peserta->sortBy(fn ($p) => $p['mulai']->getTimestamp())->values()->map(fn ($p) => [
+            'id' => $p['user_id'],
             'nama' => self::nama($p['user_id']),
             'peran' => $p['peran'],
             'mulai' => $p['mulai'],
             'selesai' => $p['selesai'],
-            'jam' => round(($p['selesai']->getTimestamp() - $p['mulai']->getTimestamp()) / 3600, 1),
+            'bersih_detik' => $bersih = $p['selesai']->getTimestamp() - $p['mulai']->getTimestamp() - ($tunda = JedaLaporan::detik($laporan, $p['user_id'], $p['mulai'], $p['selesai'])),
+            'bersih' => JedaLaporan::teksDurasi($bersih),
+            'tunda' => $tunda ? JedaLaporan::teksDurasi($tunda) : null,
+            'lembur_detik' => $l = $lembur ? ShiftOrang::lembur($laporan, $p['user_id']) : null, // null = tidak dihitung
+            'lembur' => $l === null ? null : ($l > 0 ? 'lembur ' . JedaLaporan::teksDurasi($l) : 'tanpa lembur'),
             'alasan' => $p['alasan'],
             'sumber' => $p['sumber'],
             'kiri' => round(($p['mulai']->getTimestamp() - $awal->getTimestamp()) / $total * 100, 1),
             'lebar' => max(2, round(($p['selesai']->getTimestamp() - $p['mulai']->getTimestamp()) / $total * 100, 1)),
         ])->all();
+    }
+
+    /**
+     * Rekap jam bersih semua orang untuk daftar & modal detail (JSON). Hanya untuk portal internal, jangan ke mitra.
+     * $lembur = sertakan jam lembur (untuk detail; daftar tidak memakainya).
+     *
+     * @return array{orang: array<int, array{nama: string, peran: string, jam: string, tunda: ?string, bersih: string, lembur: ?string, alasan: ?string, menunggu: bool}>, total: ?string, total_lembur: ?string}
+     */
+    public static function rekapJam(LaporanKerja $laporan, bool $lembur = false): array
+    {
+        try {
+            $garis = self::garisWaktu($laporan, true, $lembur);
+            $tanggal = Carbon::parse($laporan->tanggal_kegiatan)->toDateString();
+
+            return [
+                'orang' => array_map(fn ($g) => [
+                    'nama' => $g['nama'],
+                    'peran' => $g['peran'] === 'pelapor' ? 'PIC' : $g['peran'],
+                    'jam' => $g['mulai']->format($g['mulai']->toDateString() === $tanggal ? 'H:i' : 'd/m H:i') . '–'
+                        . $g['selesai']->format($g['selesai']->toDateString() === $g['mulai']->toDateString() ? 'H:i' : 'd/m H:i'),
+                    'tunda' => $g['tunda'],
+                    'bersih' => $g['bersih'],
+                    'lembur' => $g['lembur'],
+                    'alasan' => $g['alasan'],
+                    'menunggu' => $g['sumber'] === 'menunggu',
+                ], $garis),
+                'total' => count($garis) > 1 ? JedaLaporan::teksDurasi(array_sum(array_column($garis, 'bersih_detik'))) : null,
+                'total_lembur' => self::totalLembur($garis),
+            ];
+        } catch (\Throwable $e) {
+            Log::info('Rekap jam laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+
+            return ['orang' => [], 'total' => null, 'total_lembur' => null];
+        }
+    }
+
+    /** Total lembur tim dari garisWaktu; null bila tidak ada lembur. */
+    public static function totalLembur(array $garis): ?string
+    {
+        $detik = array_sum(array_column($garis, 'lembur_detik'));
+
+        return $detik > 0 ? JedaLaporan::teksDurasi($detik) : null;
+    }
+
+    /**
+     * Tambahkan 'oleh_nama' (siapa yang mencatat barang itu) ke daftar barang tampilan. $json = kolom barang /
+     * barang_kembali laporan; dipakai untuk daftar dari Gudang yang tidak menyimpan nama orangnya.
+     */
+    public static function namaiBarang(array $daftar, $json, $pembuatId): array
+    {
+        $catatan = self::barangDenganPemilik($json, $pembuatId);
+        $sisa = $catatan;
+        foreach ($daftar as &$b) {
+            if (array_key_exists('oleh', $b)) { // daftar dari laporan sendiri: pemiliknya sudah ada
+                $b['oleh_nama'] = self::nama($b['oleh'] ?? $pembuatId);
+                continue;
+            }
+            $b['oleh_nama'] = null;
+            foreach ($sisa as $i => $c) {
+                if ((string) $c['id'] === (string) $b['id'] && (int) $c['jumlah'] === (int) $b['jumlah']) {
+                    $b['oleh_nama'] = self::nama($c['user_id']);
+                    unset($sisa[$i]);
+                    continue 2;
+                }
+            }
+            // jumlah di Gudang berbeda (digabung / dikoreksi): sebut semua yang mencatat barang ini
+            $orang = collect($catatan)->filter(fn ($c) => (string) $c['id'] === (string) $b['id'])->pluck('user_id')->unique();
+            $b['oleh_nama'] = $orang->isEmpty() ? null : $orang->map(fn ($id) => self::nama($id))->implode(', ');
+        }
+
+        return $daftar;
     }
 
     public static function nama($id): string

@@ -37,7 +37,7 @@ class KalkulatorTagihan
         // ---------- jam kerja ----------
         // jam normal per orang dari jadwal shift-nya (ShiftOrang); ringkasan memakai pembuat laporan
         $jam = $this->hitungJam($laporan, $opsi['shift'] ?? null, $opsi['shift_kerja'] ?? null, null,
-            $this->shiftOrang($laporan, (int) $laporan->user_id, null));
+            $this->shiftOrang($laporan, (int) $laporan->user_id, null), JedaLaporan::bingkai($laporan, $laporan->user_id, ...KehadiranLaporan::jendela($laporan)));
 
         $libur = HariLibur::pada($laporan->tanggal_kegiatan);
         $centangLibur = ! empty($opsi['libur_nasional']);
@@ -101,8 +101,9 @@ class KalkulatorTagihan
 
             // jam per orang (tim susulan / pulang lebih awal); tanpa data khusus = jam laporan
             $rentang = $this->rentangOrang($laporan, $o['id']);
+            $jeda = JedaLaporan::bingkai($laporan, $o['id'], ...($rentang ?? KehadiranLaporan::jendela($laporan))); // waktu tunda / break
             $jamO = $this->hitungJam($laporan, $opsi['shift'] ?? null, $opsi['shift_kerja'] ?? null, $rentang,
-                $this->shiftOrang($laporan, $o['id'], $rentang));
+                $this->shiftOrang($laporan, $o['id'], $rentang), $jeda);
             if ($rentang) {
                 $jamKhusus = true;
             }
@@ -146,7 +147,7 @@ class KalkulatorTagihan
                 'biaya_lembur' => round($lembur),
                 'transport' => round($transport),
                 'sumber_transport' => $sumberTransport,
-            ];
+            ] + ($jeda ? ['tunda_menit' => intdiv(JedaLaporan::jumlah($jeda), 60)] : []);
         }
 
         // ---------- markup & diskon ----------
@@ -259,9 +260,11 @@ class KalkulatorTagihan
         }
     }
 
-    private function hitungJam(LaporanKerja $laporan, ?string $shift, ?ShiftKerja $shiftKerja = null, ?array $rentang = null, ?array $so = null): array
+    private function hitungJam(LaporanKerja $laporan, ?string $shift, ?ShiftKerja $shiftKerja = null, ?array $rentang = null, ?array $so = null, array $jeda = []): array
     {
         // $rentang = [mulai, selesai] milik satu orang; null = jam laporan
+        // $jeda = waktu tunda (JedaLaporan::bingkai), dipotong dari jam normal / lembur tempat ia terjadi, sebelum dibulatkan ke atas
+        $jam = fn ($a, $b) => (int) ceil(JedaLaporan::bersih($a, $b, $jeda) / 3600);
         $mulaiKerja = strtotime($rentang ? $rentang[0]->format('H:i:s') : $laporan->jam_mulai);
         $batasMulai = strtotime(PengaturanTagihan::get('jam_normal_mulai') . ':00');
         $batasSelesai = $shift
@@ -280,25 +283,25 @@ class KalkulatorTagihan
 
         if ($so && $so['batas'] === null && $so['jenis'] !== 'tanpa_jadwal') {
             // masuk saat hari liburnya sendiri / tidak ada jam kerja hari itu: semua jam lembur
-            return ['normal' => 0, 'lembur' => max(0, (int) ceil(($selesaiKerja - $mulaiKerja) / 3600)), 'batas' => $so['label']];
+            return ['normal' => 0, 'lembur' => max(0, $jam($mulaiKerja, $selesaiKerja)), 'batas' => $so['label']];
         }
         if ($so && $so['jenis'] === 'luar') { // datang sebelum shift-nya: di dalam shift = normal, di luar = lembur
-            [$dalam, $luar] = ShiftOrang::pisah($mulaiKerja, $selesaiKerja, $so['batas']);
+            [$dalam, $luar] = ShiftOrang::pisah($mulaiKerja, $selesaiKerja, $so['batas'], $jeda);
 
             return ['normal' => (int) ceil($dalam / 3600), 'lembur' => (int) ceil($luar / 3600), 'batas' => $so['label']];
         }
 
         if ($mulaiKerja >= $batasMulai && $mulaiKerja <= $batasSelesai) {
             if ($selesaiKerja <= $batasSelesai && $selesaiKerja >= $batasMulai) {
-                $normal = (int) ceil(($selesaiKerja - $mulaiKerja) / 3600);
+                $normal = $jam($mulaiKerja, $selesaiKerja);
                 $lembur = 0;
             } else {
-                $normal = (int) ceil(($batasSelesai - $mulaiKerja) / 3600);
-                $lembur = (int) ceil(($selesaiKerja - $batasSelesai) / 3600);
+                $normal = $jam($mulaiKerja, $batasSelesai);
+                $lembur = $jam($batasSelesai, $selesaiKerja);
             }
         } else {
             $normal = 0;
-            $lembur = (int) ceil(($selesaiKerja - $mulaiKerja) / 3600);
+            $lembur = $jam($mulaiKerja, $selesaiKerja);
         }
 
         return [

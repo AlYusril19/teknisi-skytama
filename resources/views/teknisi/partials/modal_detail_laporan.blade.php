@@ -41,6 +41,11 @@
             <small class="text-muted d-block mb-1"><i class="bx bx-detail me-1"></i>Keterangan</small>
             <div class="border rounded p-3 bg-lighter" style="white-space: pre-line" data-dl="keterangan">-</div>
           </div>
+          <div class="mb-3" data-dl="rekap"></div>
+          <div class="mb-3 d-none" data-dl-blok="tunda">
+            <small class="text-muted d-block mb-1"><i class="bx bx-pause-circle me-1"></i>Waktu tunda / break (tidak dihitung jam kerja)</small>
+            <div data-dl="tunda"></div>
+          </div>
           <div class="mb-3 d-none" data-dl-blok="tim">
             <small class="text-muted d-block mb-1"><i class="bx bx-group me-1"></i>Tim support</small>
             <div class="d-flex flex-wrap gap-1" data-dl="tim"></div>
@@ -92,6 +97,7 @@
   </div>
 </div>
 
+@include('teknisi.partials.rekap_jam_js')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const modal = document.getElementById('laporanModal');
@@ -114,7 +120,9 @@ document.addEventListener('DOMContentLoaded', function () {
         ul.innerHTML = '';
         (daftar || []).forEach((b) => {
             const li = el('li', 'list-group-item d-flex justify-content-between gap-2 py-2');
-            li.appendChild(el('span', '', b.nama));
+            const nama = el('span', '', b.nama);
+            tandaiOleh(nama, b);
+            li.appendChild(nama);
             li.appendChild(el('span', 'text-muted text-nowrap', 'x' + b.jumlah + (b.satuan ? ' ' + b.satuan : '')));
             ul.appendChild(li);
         });
@@ -147,6 +155,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 const status = q('status');
                 status.className = 'badge bg-label-' + (warna[l.status] || 'secondary') + ' text-capitalize';
                 status.textContent = l.status || '';
+
+                const tunda = q('tunda');
+                tunda.innerHTML = '';
+                const daftarTunda = (data.jeda && data.jeda.daftar) || [];
+                daftarTunda.forEach((t) => tunda.appendChild(el('div', '', t.jam + ' · ' + t.alasan + (t.catatan ? ': ' + t.catatan : '') + ' (' + (t.nama || 'tim') + ') · ' + t.lama)));
+                isiRekapJam(q('rekap'), data.rekapJam);
+                blok('tunda', daftarTunda.length > 0);
 
                 const tim = q('tim');
                 tim.innerHTML = '';

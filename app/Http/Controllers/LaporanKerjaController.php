@@ -9,6 +9,7 @@ use App\Models\LaporanKerja;
 use App\Models\Teknisi;
 use App\Models\UserApi;
 use App\Models\Kendaraan;
+use App\Services\JedaLaporan;
 use App\Services\KendaraanLaporan;
 use App\Services\NotifikasiService;
 use BarangHelper;
@@ -62,6 +63,16 @@ class LaporanKerjaController extends Controller
         // Ambil data laporan
         $laporan = $laporanQuery->paginate($perPage);
 
+        // rekan yang belum mengisi jam ("Beda jam"): badge di daftar + permintaan untuk user ini di atas daftar
+        $konfirmasiJam = \App\Services\KehadiranLaporan::konfirmasiAktif();
+        $mintaJam = $konfirmasiJam ? LaporanKerja::whereIn('status', ['draft', 'reject'])
+            ->whereHas('teknisi', fn ($q) => $q->where('teknisi_id', $userId))
+            ->whereHas('kehadiran', fn ($q) => $q->where('user_id', (string) $userId)->where('sumber', 'menunggu'))
+            ->orderBy('tanggal_kegiatan')->get() : collect();
+        if ($konfirmasiJam) {
+            $laporan->load('kehadiran', 'jeda');
+        }
+
         // jumlah komentar belum dibaca per laporan (per user), satu query untuk semua laporan
         $unreadChat = NotifikasiService::unreadPerLaporan()->pluck('jumlah', 'laporan_id');
 
@@ -78,6 +89,7 @@ class LaporanKerjaController extends Controller
         return view('teknisi.laporan_kerja_index', [
             'laporan' => $laporan,
             'woAsal' => $woAsal,
+            'mintaJam' => $mintaJam,
             'jumlahStatus' => $jumlahStatus,
         ]);
     }
@@ -179,8 +191,11 @@ class LaporanKerjaController extends Controller
     {
         $response = ApiResponse::get('/api/get-barang');
         $barangs = $response->json();
+        $this->alamatDariWo($request, $this->workOrderUntukLaporan($request->input('work_order_id')));
         // Validasi input web baru
         $this->validateRequest($request);
+
+        $menungguJam = $this->tahanPost($request, null, (string) session('user_id'));
 
         $userId = session('user_id');
         $userName = session('user_name');
@@ -303,7 +318,7 @@ class LaporanKerjaController extends Controller
             $peringatanKendaraan[] = 'Data kendaraan/reimburse gagal disimpan, silakan edit laporan atau hubungi admin.';
         }
         $peringatanKendaraan = $peringatanKendaraan ? ' ' . implode(' ', array_unique($peringatanKendaraan)) : '';
-        $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request);
+        $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request) . $menungguJam;
 
         // laporan dibuat dari work order selesai: simpan tautannya di work order (tabel laporan tidak diubah)
         if ($request->filled('work_order_id')) {
@@ -352,14 +367,22 @@ class LaporanKerjaController extends Controller
             json_decode($laporan->barang_kembali, true)
         );
 
+        // penanda siapa yang mencatat barangnya
+        $barangKeluarView = \App\Services\KehadiranLaporan::namaiBarang($barangKeluarView, $laporan->barang, $laporan->user_id);
+        $barangKembaliView = \App\Services\KehadiranLaporan::namaiBarang($barangKembaliView, $laporan->barang_kembali, $laporan->user_id);
+
         // teknisi support (tag)
         $teknisi = getTeknisi($laporan);
 
         // Ambil galeri foto
         $galeri = $laporan->galeri; // Ambil galeri terkait
 
+        $ringkasJeda = ['daftar' => JedaLaporan::daftar($laporan), 'bersih' => JedaLaporan::teksBersih($laporan)];
+
         // Return sebagai JSON
         return response()->json([
+            'jeda' => $ringkasJeda,
+            'rekapJam' => \App\Services\KehadiranLaporan::rekapJam($laporan, true),
             'laporan' => $laporan,
             'barangKeluarView' => $barangKeluarView,
             'barangKembaliView' => $barangKembaliView,
@@ -377,6 +400,10 @@ class LaporanKerjaController extends Controller
         $laporan = LaporanKerja::with('teknisi','kendaraan','galeri')->findOrFail($id);
         if (! $this->terlibat($laporan)) {
             return redirect()->route('laporan.index')->with('error', 'Anda hanya dapat mengubah laporan sendiri atau laporan yang melibatkan Anda.');
+        }
+        // laporan utama milik PIC; rekan yang di-tag hanya mengubah jam, tunda, dan barangnya sendiri
+        if ((string) $laporan->user_id !== (string) $userId) {
+            return redirect()->route('laporan-jam-saya.edit', $laporan->id);
         }
 
         // validasi status laporan (dicek sebelum memanggil API agar penolakan cepat)
@@ -443,20 +470,18 @@ class LaporanKerjaController extends Controller
     public function update(Request $request, string $id)
     {
         $laporan = LaporanKerja::with('teknisi')->findOrFail($id);
-        if (! $this->terlibat($laporan)) {
-            return redirect()->route('laporan.index')->with('error', 'Anda hanya dapat mengubah laporan sendiri atau laporan yang melibatkan Anda.');
+        if ((string) $laporan->user_id !== (string) session('user_id')) {
+            return redirect()->route('laporan.index')->with('error', $this->terlibat($laporan)
+                ? 'Laporan ini milik ' . \App\Services\KehadiranLaporan::nama($laporan->user_id) . '. Anda hanya bisa mengubah jam, waktu tunda, dan barang Anda sendiri lewat tombol "Jam & barang saya".'
+                : 'Anda hanya dapat mengubah laporan sendiri.');
         }
 
+        $this->alamatDariWo($request, $this->woAsal([$laporan->id])[$laporan->id] ?? null);
         $this->validateRequest($request);
 
         $userId = session('user_id');
 
-        // validasi kepemilikan
-        if ($laporan->user_id != $userId) {
-            if ($request->status !== 'draft') {
-                return redirect()->back()->with('error', 'Anda tidak diizinkan post laporan ini.');
-            }
-        }
+        $menungguJam = $this->tahanPost($request, $laporan, (string) $laporan->user_id);
 
         $message = '';
         // Format data barang keluar untuk dikirim ke web lama
@@ -477,7 +502,15 @@ class LaporanKerjaController extends Controller
         } else {
             $barangKembali = null;
         }
-        
+        // rekan mengubah barangnya sementara form ini terbuka: pakai barang rekan yang terbaru, bukan salinan di form
+        if ($request->filled('barang_rekan_versi') && $request->barang_rekan_versi !== \App\Services\KehadiranLaporan::versiBarangRekan($laporan)) {
+            $pic = (string) $laporan->user_id;
+            $segarkan = fn ($form, $json) => array_merge(array_values(array_filter($form ?? [], fn ($b) => empty($b['user_id']))),
+                \App\Services\KehadiranLaporan::barangSelain($json, $pic, $pic)) ?: null;
+            $barangKeluar = $segarkan($barangKeluar, $laporan->barang);
+            $barangKembali = $request->jenis_kegiatan === 'mitra' ? null : $segarkan($barangKembali, $laporan->barang_kembali);
+        }
+
         if ($request->hasFile('fotos')) {
             foreach ($request->file('fotos') as $foto) {
                 $path = $foto->store('dokumentasi_foto', 'public');
@@ -548,7 +581,7 @@ class LaporanKerjaController extends Controller
             unset($data['jenis_pekerjaan_mitra']); // sebelum migrate: abaikan, alur lama tetap jalan
         }
         $laporan->update($data);
-        $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request);
+        $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request) . $menungguJam;
         if ($request->status === 'draft') {
             return redirect()->route('laporan.index')->with('success', 'Laporan ' .$message. 'disimpan di draft.' . $peringatanKendaraan);
         }
@@ -590,9 +623,9 @@ class LaporanKerjaController extends Controller
         $galeri = Galeri::find($id);
 
         if ($galeri) {
-            // hanya pembuat laporan atau rekan yang di-tag / gabung, dan hanya selama laporan masih bisa diedit
+            // hanya pembuat laporan, dan hanya selama laporan masih bisa diedit
             $laporan = LaporanKerja::with('teknisi')->find($galeri->laporan_id);
-            if (! $laporan || ! $this->terlibat($laporan)) {
+            if (! $laporan || (string) $laporan->user_id !== (string) session('user_id')) {
                 return response()->json(['success' => false, 'message' => 'Anda tidak berhak menghapus foto laporan ini.'], 403);
             }
             if (! in_array($laporan->status, ['draft', 'reject'], true)) {
@@ -617,17 +650,94 @@ class LaporanKerjaController extends Controller
      */
     private function simpanJamOrang(LaporanKerja $laporan, Request $request): string
     {
+        $gagalJeda = $this->simpanJeda($laporan, $request);
         if (! $request->has('jam_orang')) {
-            return ''; // form lama (cache browser) tanpa bagian jam per orang: data kehadiran dibiarkan
+            return $gagalJeda; // form lama (cache browser) tanpa bagian jam per orang: data kehadiran dibiarkan
         }
+        $sudahDiminta = [];
         try {
+            $sudahDiminta = \App\Services\KehadiranLaporan::menunggu($laporan->fresh());
             $peringatan = \App\Services\KehadiranLaporan::simpanDariForm($laporan->fresh(), $request, (string) session('user_id'));
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Simpan jam per orang laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
             $peringatan = ['Jam per orang gagal disimpan, semua dianggap ikut jam laporan. Silakan edit laporan atau hubungi admin.'];
         }
 
-        return $peringatan ? ' ' . implode(' ', array_unique($peringatan)) : '';
+        $this->mintaJamRekan($laporan, $sudahDiminta);
+
+        return $gagalJeda . ($peringatan ? ' ' . implode(' ', array_unique($peringatan)) : '');
+    }
+
+    /** Laporan dari work order: alamat mengikuti WO, kecuali teknisi menekan "Ubah" (alamat_ikut_wo tidak terkirim). */
+    private function alamatDariWo(Request $request, ?\App\Models\WorkOrder $wo): void
+    {
+        if ($wo && $request->boolean('alamat_ikut_wo') && ($alamat = $wo->alamatLaporan())) {
+            $request->merge(['alamat_kegiatan' => $alamat]);
+        }
+    }
+
+    /** Jam kerja [mulai, selesai] menurut isian form. */
+    private function jendelaForm(Request $request): array
+    {
+        $l = new LaporanKerja(['tanggal_kegiatan' => $request->tanggal_kegiatan, 'jam_mulai' => $request->jam_mulai,
+            'jam_selesai' => $request->jam_selesai, 'tanggal_selesai' => $this->tanggalSelesai($request)]);
+
+        return [$l->waktuMulai(), $l->waktuSelesai()];
+    }
+
+    /** Waktu tunda / break PIC dari form (sudah diperiksa di validateRequest). Tidak boleh menggagalkan simpan laporan. */
+    private function simpanJeda(LaporanKerja $laporan, Request $request): string
+    {
+        if (! $request->has('jeda')) {
+            return ''; // form lama (cache browser): data tunda dibiarkan
+        }
+        try {
+            [$baris] = JedaLaporan::bacaForm($request->input('jeda'), ...$this->jendelaForm($request));
+            JedaLaporan::simpan($laporan, null, $baris, (string) session('user_id'));
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Simpan waktu tunda laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+
+            return ' Waktu tunda gagal disimpan, silakan edit laporan atau hubungi admin.';
+        }
+
+        return '';
+    }
+
+    /**
+     * Rekan yang dicentang "Beda jam" wajib mengisi jamnya dulu: Post ditahan sebagai draft sampai semuanya selesai.
+     * Mengembalikan keterangan untuk pesan sukses (diawali spasi) atau ''.
+     */
+    private function tahanPost(Request $request, ?LaporanKerja $laporan, string $pelaporId): string
+    {
+        $menunggu = \App\Services\KehadiranLaporan::akanMenunggu($request, $laporan, $pelaporId);
+        if (! $menunggu) {
+            return '';
+        }
+        $nama = implode(', ', array_map([\App\Services\KehadiranLaporan::class, 'nama'], $menunggu));
+        if ($request->status === 'pending') {
+            $request->merge(['status' => 'draft']);
+
+            return ' Laporan BELUM dikirim ke admin: menunggu ' . $nama . ' mengisi jam dan waktu tundanya. Post lagi setelah semuanya mengisi.';
+        }
+
+        return ' Menunggu ' . $nama . ' mengisi jam dan waktu tundanya.';
+    }
+
+    /** Kabari rekan yang baru dicentang "Beda jam" agar mengisi jamnya (tidak boleh menggagalkan). */
+    private function mintaJamRekan(LaporanKerja $laporan, array $sudahDiminta): void
+    {
+        try {
+            foreach (array_diff(\App\Services\KehadiranLaporan::menunggu($laporan->fresh()), $sudahDiminta) as $uid) {
+                $u = UserApi::getUserById($uid);
+                if (! empty($u['id_telegram'])) {
+                    sendMessage('<b>' . e(session('user_name')) . '</b> meminta Anda mengisi jam kerja dan waktu tunda di laporan #' . $laporan->id
+                        . ' (' . \Carbon\Carbon::parse($laporan->tanggal_kegiatan)->format('d/m/Y') . '). Laporan baru bisa dikirim setelah Anda mengisi: '
+                        . route('laporan-jam-saya.edit', $laporan->id), $u['id_telegram']);
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::info('Permintaan jam rekan laporan ' . $laporan->id . ' gagal dikirim: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -769,5 +879,13 @@ class LaporanKerjaController extends Controller
             'jenis_pekerjaan_mitra.in' => 'Jenis pekerjaan mitra tidak dikenal.',
             'mitra_luar_nama.required' => 'Tulis nama mitra tidak terdaftar.',
         ] + KendaraanLaporan::pesanValidasi());
+
+        // waktu tunda / break: harus lengkap dan di dalam jam kerja
+        if ($request->has('jeda') && JedaLaporan::tersedia()) {
+            [, $salah] = JedaLaporan::bacaForm($request->input('jeda'), ...$this->jendelaForm($request));
+            if ($salah) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['jeda' => $salah]);
+            }
+        }
     }
 }

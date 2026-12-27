@@ -2,7 +2,7 @@
 
 @section('title', 'Laporan Kegiatan')
 
-{{-- Laporan saya (dibuat sendiri / di-tag). Alur tidak berubah: Edit & Hapus hanya untuk draft/reject, Hapus hanya pembuat laporan. --}}
+{{-- Laporan saya (dibuat sendiri / di-tag). Alur tidak berubah: Edit & Hapus hanya untuk pembuat laporan (draft/reject); rekan yang di-tag memakai "Jam & barang saya". --}}
 @php
     $jumlahStatus = collect($jumlahStatus ?? []);
     $statusAktif = request('status');
@@ -29,6 +29,13 @@
 </div>
 
 @include('teknisi.partials.gaya_daftar_laporan')
+
+@foreach ($mintaJam ?? [] as $m)
+    <div class="alert alert-warning alert-tetap d-flex flex-wrap justify-content-between align-items-center gap-2 py-2" role="status">
+        <span><strong>{{ \App\Services\KehadiranLaporan::nama($m->user_id) }}</strong> menunggu Anda mengisi jam kerja di laporan {{ \Carbon\Carbon::parse($m->tanggal_kegiatan)->translatedFormat('d M Y') }}: {{ \Illuminate\Support\Str::limit($m->keterangan_kegiatan, 60) }}</span>
+        <a href="{{ route('laporan-jam-saya.edit', $m->id) }}" class="btn btn-sm btn-warning"><i class="bx bx-time-five me-1"></i> Isi jam saya</a>
+    </div>
+@endforeach
 
 <div class="row g-2 g-md-3 mb-3 lk-ringkas">
     @foreach ($kartuStatus as $kode => [$label, $ikon, $warna])
@@ -77,6 +84,9 @@
                 $wo = ($woAsal ?? [])[$data->id] ?? null;
                 $tanggal = \Carbon\Carbon::parse($data->tanggal_kegiatan);
                 $jam = formatTime($data->jam_mulai) . '–' . formatTime($data->jam_selesai) . $data->labelLewatHari();
+                $barisJam = $data->relationLoaded('kehadiran') ? $data->kehadiran : collect();
+                $tungguJam = in_array($data->status, ['draft', 'reject'], true) ? $barisJam->where('sumber', 'menunggu') : collect();
+                $jamSendiri = ! $pemilik && $data->status !== 'selesai'; // rekan yang di-tag: hanya jam, tunda, dan barangnya sendiri
                 $ikonKendaraan = $data->kendaraan ? ($data->kendaraan->jenis === 'Mobil' ? '🚗' : ($data->kendaraan->jenis === 'Motor' ? '🛵' : '🚲')) : null;
             @endphp
             <div class="list-group-item lk-item">
@@ -103,6 +113,9 @@
                             <i class="bx bx-calendar"></i> {{ $tanggal->translatedFormat('d M Y') }} · <i class="bx bx-time-five"></i> {{ $jam }}
                             @if ($ikonKendaraan) · {{ $ikonKendaraan }} {{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}@endif
                         </small>
+                        @if ($tungguJam->isNotEmpty())
+                            <div class="small text-warning mt-1" title="Laporan baru bisa di-Post setelah semua rekan ini mengisi jamnya"><i class="bx bx-time-five"></i> Menunggu jam {{ $tungguJam->map(fn ($b) => \App\Services\KehadiranLaporan::nama($b->user_id))->implode(', ') }}</div>
+                        @endif
                         <div class="lk-ket mt-1" title="{{ $data->keterangan_kegiatan }}">{{ $data->keterangan_kegiatan }}</div>
                         @if (count($data->support) || count($data->supportHelper) || $ikonKendaraan)
                             <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
@@ -130,15 +143,16 @@
                                 </span>
                             </button>
                         @endif
-                        @if ($bisaUbah)
+                        @if ($jamSendiri)
+                            <a class="btn btn-sm btn-primary" href="{{ route('laporan-jam-saya.edit', $data->id) }}"><i class="bx bx-time-five me-1"></i>Jam & barang saya</a>
+                        @endif
+                        @if ($bisaUbah && $pemilik)
                             <a class="btn btn-sm btn-primary" href="{{ route('laporan.edit', $data->id) }}"><i class="bx bx-edit-alt me-1"></i>{{ $data->status === 'reject' ? 'Perbaiki' : 'Edit' }}</a>
-                            @if ($pemilik)
                                 <form action="{{ route('laporan.destroy', $data->id) }}" method="POST" class="ms-auto ms-md-0" onsubmit="return confirm('Hapus laporan ini? Laporan yang dihapus tidak bisa dikembalikan.');">
                                     @csrf
                                     @method('DELETE')
                                     <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus laporan" aria-label="Hapus laporan"><i class="bx bx-trash"></i></button>
                                 </form>
-                            @endif
                         @endif
                     </div>
                 </div>

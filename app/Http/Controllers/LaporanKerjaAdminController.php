@@ -15,6 +15,7 @@ use App\Models\UserApi;
 use App\Services\BatasTransport;
 use App\Services\KalkulatorTagihan;
 use App\Services\MitraLuarTagihan;
+use App\Services\JedaLaporan;
 use App\Services\KehadiranLaporan;
 use App\Services\NotifikasiService;
 use App\Services\PengaturanTagihan;
@@ -33,7 +34,7 @@ class LaporanKerjaAdminController extends Controller
         $perPage = 15;
         $customers = ApiResponse::get('/api/get-customer')->json();
         // Inisialisasi query
-        $laporanQuery = LaporanKerja::query()->with(array_merge(['kendaraan'], LaporanKerja::adaKolomMitraLuar() ? ['mitraLuar'] : []))->where('status', 'selesai');
+        $laporanQuery = LaporanKerja::query()->with(array_merge(['kendaraan', 'teknisi'], KehadiranLaporan::tersedia() ? ['kehadiran'] : [], JedaLaporan::tersedia() ? ['jeda'] : [], LaporanKerja::adaKolomMitraLuar() ? ['mitraLuar'] : []))->where('status', 'selesai');
 
         // Cek apakah filter lembur dipilih
         if ($request->filter === 'lembur') {
@@ -110,6 +111,7 @@ class LaporanKerjaAdminController extends Controller
             $lap->mitra = collect($customers)->firstWhere('id', $lap->customer_id);
             $lap->support = getTeknisi($lap);
             $lap->supportHelper = getHelper($lap);
+            $lap->rekapJam = KehadiranLaporan::rekapJam($lap); // jam bersih per orang
         }
 
         // Tampilkan ke view
@@ -242,15 +244,15 @@ class LaporanKerjaAdminController extends Controller
             $laporan->customer_name = $customer['nama'] ?? ($laporan->isMitraLuar() ? ($laporan->mitraLuar->nama ?? 'Mitra tidak terdaftar') : null);
 
             // barang keluar & kembali
-            $laporan->barangKeluarView = BarangHelper::processBarang(
+            $laporan->barangKeluarView = KehadiranLaporan::namaiBarang(BarangHelper::processBarang(
                 json_decode($laporan->barang, true),
                 $barangGlobal
-            );
+            ), $laporan->barang, $laporan->user_id);
 
-            $laporan->barangKembaliView = BarangHelper::processBarang(
+            $laporan->barangKembaliView = KehadiranLaporan::namaiBarang(BarangHelper::processBarang(
                 json_decode($laporan->barang_kembali, true),
                 $barangGlobal
-            );
+            ), $laporan->barang_kembali, $laporan->user_id);
 
             // garis waktu tim (kosong bila semua ikut jam laporan)
             $laporan->garisWaktu = KehadiranLaporan::garisWaktu($laporan);
@@ -297,8 +299,8 @@ class LaporanKerjaAdminController extends Controller
         $penjualan = ApiResponse::get('/api/get-penjualan/' . $id)->json();
         $pembelian = ApiResponse::get('/api/get-pembelian/' . $id)->json();
 
-        $barangKeluarView = BarangHelper::getBarangKeluarView($penjualan);
-        $barangKembaliView = BarangHelper::getBarangKembaliView($pembelian);
+        $barangKeluarView = KehadiranLaporan::namaiBarang(BarangHelper::getBarangKeluarView($penjualan), $laporan->barang, $laporan->user_id);
+        $barangKembaliView = KehadiranLaporan::namaiBarang(BarangHelper::getBarangKembaliView($pembelian), $laporan->barang_kembali, $laporan->user_id);
 
         // Ambil galeri foto
         $galeri = $laporan->galeri; // Ambil galeri terkait
@@ -310,6 +312,7 @@ class LaporanKerjaAdminController extends Controller
             return view('admin.laporan_detail', [
                 'laporan' => $laporan,
                 'tim' => $laporan->teknisi->map(fn ($t) => ['nama' => KehadiranLaporan::nama($t->teknisi_id), 'helper' => (bool) $t->helper]),
+                'garisWaktu' => KehadiranLaporan::garisWaktu($laporan, true),
                 'barangKeluarView' => $barangKeluarView,
                 'barangKembaliView' => $barangKembaliView,
                 'galeri' => $galeri,
@@ -326,7 +329,9 @@ class LaporanKerjaAdminController extends Controller
             'barangKeluarView' => $barangKeluarView,
             'barangKembaliView' => $barangKembaliView,
             'galeri' => $galeri,
-            'tagihan' => $tagihan
+            'tagihan' => $tagihan,
+            'jeda' => ['daftar' => JedaLaporan::daftar($laporan), 'bersih' => JedaLaporan::teksBersih($laporan)],
+            'rekapJam' => KehadiranLaporan::rekapJam($laporan, true),
         ]);
     }
 
@@ -724,20 +729,26 @@ class LaporanKerjaAdminController extends Controller
             } else {
                 [$mulaiOrang, $selesaiOrang] = [$jamMulaiKerja, $jamSelesaiKerja];
             }
+            // waktu tunda / break orang ini: mengurangi jam kerja / lembur tempat ia terjadi
+            $jeda = JedaLaporan::bingkai($laporan, $t['id'], ...($rentang ?? KehadiranLaporan::jendela($laporan)));
             // jam normal = shift orang ini sendiri dari Jadwal Kerja (bukan lagi satu shift pilihan admin untuk seluruh tim)
             $so = ShiftOrang::untuk($laporan, (int) $t['id'], ...($rentang ?? KehadiranLaporan::jendela($laporan)));
             if ($so['batas'] === null && $so['jenis'] !== 'tanpa_jadwal') {
                 // masuk saat hari liburnya sendiri / tidak ada jam kerja hari itu: semua jam lembur
-                [$k, $l] = [null, ceil(($selesaiOrang - $mulaiOrang) / 3600) * $t['lembur'] * $faktorDiskon];
+                [$k, $l] = [null, ceil(JedaLaporan::bersih($mulaiOrang, $selesaiOrang, $jeda) / 3600) * $t['lembur'] * $faktorDiskon];
             } elseif ($so['jenis'] === 'luar') {
                 // datang sebelum shift-nya: jam di dalam shift = kerja, jam di luar shift (sebelum & sesudah) = lembur
-                [$dalam, $luar] = ShiftOrang::pisah($mulaiOrang, $selesaiOrang, $so['batas']);
+                [$dalam, $luar] = ShiftOrang::pisah($mulaiOrang, $selesaiOrang, $so['batas'], $jeda);
                 $k = $dalam > 0 ? ceil($dalam / 3600) * $t['kerja'] * $faktorDiskon * ($request->libur_nasional ? 2 : 1) : null;
                 $l = $luar > 0 ? ceil($luar / 3600) * $t['lembur'] * $faktorDiskon : null;
             } else {
                 [$batasMulai, $batasSelesai] = $so['batas'] ?? [$jamMulai, $jamSelesai];
                 [$k, $l] = $this->rumusJamLama($mulaiOrang, $selesaiOrang, $batasMulai, $batasSelesai, (bool) $request->libur_nasional,
-                    $t['kerja'] * $faktorDiskon, $t['lembur'] * $faktorDiskon);
+                    $t['kerja'] * $faktorDiskon, $t['lembur'] * $faktorDiskon, $jeda);
+            }
+            if ($jeda) { // seluruh jam kerja / lembur habis terpotong tunda: tidak ada baris tagihan Rp 0
+                $k = $k > 0 ? $k : null;
+                $l = $l > 0 ? $l : null;
             }
             if ($k !== null) {
                 $totalKerja = ($totalKerja ?? 0) + $k;
@@ -802,25 +813,26 @@ class LaporanKerjaAdminController extends Controller
      * Rumus jam lama untuk satu orang. Mengembalikan [biaya kerja|null, biaya lembur|null];
      * null = baris itu tidak muncul (sama seperti cabang rumus lama).
      */
-    private function rumusJamLama(int $mulai, int $selesai, int $batasMulai, int $batasSelesai, bool $libur, float $tarifKerja, float $tarifLembur): array
+    private function rumusJamLama(int $mulai, int $selesai, int $batasMulai, int $batasSelesai, bool $libur, float $tarifKerja, float $tarifLembur, array $jeda = []): array
     {
+        $jam = fn ($a, $b) => ceil(JedaLaporan::bersih($a, $b, $jeda) / 3600); // dikurangi waktu tunda, lalu dibulatkan ke atas
         if ($libur) { // Jika Libur nasional jam kerja x2
             if ($selesai <= $batasSelesai && $selesai >= $batasMulai) { // Tidak ada lembur
-                return [ceil(($selesai - $mulai) / 3600) * $tarifKerja * 2, null];
+                return [$jam($mulai, $selesai) * $tarifKerja * 2, null];
             }
 
-            return [ceil(($batasSelesai - $mulai) / 3600) * $tarifKerja * 2, ceil(($selesai - $batasSelesai) / 3600) * $tarifLembur];
+            return [$jam($mulai, $batasSelesai) * $tarifKerja * 2, $jam($batasSelesai, $selesai) * $tarifLembur];
         }
         if ($mulai >= $batasMulai && $mulai <= $batasSelesai) { // hari kerja biasa
             if ($selesai <= $batasSelesai && $selesai >= $batasMulai) { // Tidak ada lembur
-                return [ceil(($selesai - $mulai) / 3600) * $tarifKerja, null];
+                return [$jam($mulai, $selesai) * $tarifKerja, null];
             }
 
-            return [ceil(($batasSelesai - $mulai) / 3600) * $tarifKerja, ceil(($selesai - $batasSelesai) / 3600) * $tarifLembur];
+            return [$jam($mulai, $batasSelesai) * $tarifKerja, $jam($batasSelesai, $selesai) * $tarifLembur];
         }
 
         // Semua jam lembur
-        return [null, ceil(($selesai - $mulai) / 3600) * $tarifLembur];
+        return [null, $jam($mulai, $selesai) * $tarifLembur];
     }
 
     /** " [oleh Nama]" bila barang dikeluarkan oleh anggota tim selain pembuat laporan. */

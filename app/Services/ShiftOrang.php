@@ -80,12 +80,47 @@ class ShiftOrang
             'label' => $hari && $hari['mulai'] ? $label([$hari['mulai'], $hari['selesai']]) : 'tidak ada jam kerja', 'status' => $hari['status'] ?? null];
     }
 
-    /** Detik kerja di dalam jam normal [mulai, selesai] dan di luarnya (sebelum + sesudah). */
-    public static function pisah(int $mulai, int $selesai, array $batas): array
+    /** Detik kerja di dalam jam normal [mulai, selesai] dan di luarnya (sebelum + sesudah), dikurangi waktu tunda ($jeda). */
+    public static function pisah(int $mulai, int $selesai, array $batas, array $jeda = []): array
     {
-        $dalam = max(0, min($selesai, $batas[1]) - max($mulai, $batas[0]));
+        [$a, $b] = [max($mulai, $batas[0]), min($selesai, $batas[1])];
+        $dalam = $b > $a ? max(0, JedaLaporan::bersih($a, $b, $jeda)) : 0;
 
-        return [$dalam, max(0, ($selesai - $mulai) - $dalam)];
+        return [$dalam, max(0, JedaLaporan::bersih($mulai, $selesai, $jeda) - $dalam)];
+    }
+
+    /**
+     * Lama lembur seseorang di laporan (detik, belum dibulatkan), dikurangi tunda. Batasnya sama dengan rumus tagihan
+     * (KalkulatorTagihan::hitungJam / rumus lama); tagihan membulatkannya ke atas per jam. null = gagal dihitung.
+     */
+    public static function lembur(LaporanKerja $laporan, $uid): ?int
+    {
+        try {
+            [$a, $b] = KehadiranLaporan::jamUntuk($laporan, $uid);
+            $so = self::untuk($laporan, (int) $uid, $a, $b);
+            $jeda = JedaLaporan::bingkai($laporan, $uid, $a, $b);
+            $mulai = strtotime($a->format('H:i:s'));
+            $selesai = $mulai + ($b->getTimestamp() - $a->getTimestamp());
+            $semua = max(0, JedaLaporan::bersih($mulai, $selesai, $jeda));
+            if ($so['batas'] === null && $so['jenis'] !== 'tanpa_jadwal') {
+                return $semua; // hari liburnya sendiri / tidak ada jam kerja hari itu
+            }
+            if ($so['jenis'] === 'luar') {
+                return self::pisah($mulai, $selesai, $so['batas'], $jeda)[1];
+            }
+            $baru = PengaturanTagihan::mesinBaruAktif();
+            [$awal, $akhir] = $so['batas'] ?? [strtotime($baru ? PengaturanTagihan::get('jam_normal_mulai') : '06:00'),
+                strtotime($baru ? PengaturanTagihan::get('jam_normal_selesai') : '17:00')];
+            if ($mulai < $awal || $mulai > $akhir) {
+                return $semua;
+            }
+
+            return $selesai > $akhir ? max(0, JedaLaporan::bersih($akhir, $selesai, $jeda)) : 0;
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::info('Jam lembur ' . $uid . ' di laporan ' . $laporan->id . ' gagal dihitung: ' . $e->getMessage());
+
+            return null;
+        }
     }
 
     /**

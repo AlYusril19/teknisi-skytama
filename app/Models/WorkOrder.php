@@ -148,6 +148,14 @@ class WorkOrder extends Model
         return $p ? trim(($p->snapshot['alamat'] ?? '') . (! empty($p->snapshot['desa']) ? ', ' . $p->snapshot['desa'] : ''), ', ') : '-';
     }
 
+    /** Alamat untuk laporan kerja dari WO ini; null bila WO tidak punya alamat (teknisi mengisi sendiri). */
+    public function alamatLaporan(): ?string
+    {
+        $alamat = trim($this->alamatTampil());
+
+        return in_array($alamat, ['', '-', 'Desa'], true) ? null : $alamat;
+    }
+
     public function adaManual(): bool
     {
         return ($this->relationLoaded('pelanggan') ? $this->pelanggan : $this->pelanggan()->get())->contains('manual', true);

@@ -52,20 +52,8 @@
         border: none; border-radius: 50%; background: rgba(255, 62, 29, .85); color: #fff;
         font-size: 18px; line-height: 1; display: flex; align-items: center; justify-content: center;
     }
-    /* jumlah barang: tombol -/+ cukup besar untuk jari */
-    .lk-qty { flex-wrap: nowrap; width: auto; }
-    .lk-qty .form-control { max-width: 64px; text-align: center; padding-left: .25rem; padding-right: .25rem; }
-    .lk-qty .btn { min-width: 44px; }
-    /* tombol pemilih (barang / tag) */
-    .lk-pilih { display: flex; align-items: center; justify-content: space-between; gap: .5rem; text-align: left; }
     @media (max-width: 575.98px) {
-        .lk-pilih { width: 100%; }
         .lk-aksi .btn { flex: 1 1 0; }
-        .lk-daftar thead { display: none; }
-        .lk-daftar tr { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 0; border-bottom: 1px solid var(--app-border, #e4e6e8); }
-        .lk-daftar td { display: block; border: 0 !important; padding: 0 !important; }
-        .lk-daftar td:first-child { flex: 1 0 100%; font-weight: 500; }
-        .lk-daftar td:last-child { margin-left: auto; }
     }
 </style>
 
@@ -77,7 +65,7 @@
             <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($laporan->status) }} badge-status text-capitalize">{{ $laporan->status }}</span>
         @endif
     </div>
-    <p class="text-muted mb-0 mt-1">Isi kegiatan, waktu, barang, tim, dan foto. <strong>Post</strong> mengirim ke admin untuk diperiksa; <strong>Draft</strong> menyimpan tanpa mengirim.</p>
+    <p class="text-muted mb-0 mt-1 d-none d-sm-block">Isi kegiatan, waktu, barang, tim, dan foto. <strong>Post</strong> mengirim ke admin untuk diperiksa; <strong>Draft</strong> menyimpan tanpa mengirim.</p>
 </div>
 
 <div class="card">
@@ -86,6 +74,7 @@
             @csrf
             @if ($isEdit)
                 @method('PUT')
+                <input type="hidden" name="barang_rekan_versi" value="{{ old('barang_rekan_versi', \App\Services\KehadiranLaporan::versiBarangRekan($laporan)) }}">
             @endif
 
             @if ($isEdit && ! empty($woAsal))
@@ -186,13 +175,24 @@
                 </div>
             </div>
 
+            {{-- satu baris; kegiatan mitra tanpa barang kembali, tombol keluar melebar sendiri --}}
             <div class="row mb-3">
-                <label class="col-sm-2 col-form-label">Barang Keluar</label>
+                <label class="col-sm-2 col-form-label">Barang</label>
                 <div class="col-sm-10">
-                    <button type="button" class="btn btn-outline-primary lk-pilih" data-bs-toggle="modal" data-bs-target="#barangModal">
-                        <span><i class="bx bx-cart me-1"></i> Pilih barang keluar</span>
-                        <span class="badge rounded-pill bg-primary" id="total-barang">0</span>
-                    </button>
+                    <div class="row g-2">
+                        <div class="col">
+                            <button type="button" class="btn btn-outline-primary lk-pilih w-100" data-bs-toggle="modal" data-bs-target="#barangModal" aria-label="Pilih barang keluar">
+                                <span><i class="bx bx-cart me-1"></i> Keluar</span>
+                                <span class="badge rounded-pill bg-primary" id="total-barang">0</span>
+                            </button>
+                        </div>
+                        <div class="col" id="barang_kembali">
+                            <button type="button" class="btn btn-outline-warning lk-pilih w-100" data-bs-toggle="modal" data-bs-target="#barangKembaliModal" aria-label="Pilih barang kembali">
+                                <span><i class="bx bx-undo me-1"></i> Kembali</span>
+                                <span class="badge rounded-pill bg-warning" id="total-barang-kembali">0</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="row mb-3" id="peringatan-kembali-mitra" style="display: none">
@@ -201,15 +201,6 @@
                         <i class="bx bx-info-circle me-1"></i> Kegiatan mitra tidak memakai barang kembali.
                         <span id="jumlah-kembali-mitra"></span> barang kembali yang sudah dipilih tidak akan disimpan.
                     </div>
-                </div>
-            </div>
-            <div class="row mb-3" id="barang_kembali">
-                <label class="col-sm-2 col-form-label">Barang Kembali</label>
-                <div class="col-sm-10">
-                    <button type="button" class="btn btn-outline-warning lk-pilih" data-bs-toggle="modal" data-bs-target="#barangKembaliModal">
-                        <span><i class="bx bx-undo me-1"></i> Pilih barang kembali</span>
-                        <span class="badge rounded-pill bg-warning" id="total-barang-kembali">0</span>
-                    </button>
                 </div>
             </div>
 
@@ -221,7 +212,7 @@
                 </div>
             </div>
             <div class="row mb-3">
-                <label class="col-sm-2 col-form-label" for="jam_mulai">Jam</label>
+                <label class="col-sm-2 col-form-label d-none d-sm-block" for="jam_mulai">Jam</label>
                 <div class="col-sm-10">
                     <div class="row g-2">
                         <div class="col-6">
@@ -236,6 +227,17 @@
                 </div>
             </div>
             @include('teknisi.partials.tanggal_selesai', ['nilai' => $laporan->tanggal_selesai ?? null])
+            @if (\App\Services\JedaLaporan::tersedia())
+            <div class="row mb-3">
+                <label class="col-sm-2 col-form-label d-none d-sm-block">Tunda / break</label>
+                <div class="col-sm-10">
+                    @include('teknisi.partials.input_jeda', [
+                        'jeda' => $isEdit ? \App\Services\JedaLaporan::untukForm(\App\Services\JedaLaporan::baris($laporan)->whereNull('user_id')) : [],
+                        'idTanggal' => 'tanggal_kegiatan', 'idMulai' => 'jam_mulai', 'idSelesai' => 'jam_selesai', 'idTanggalSelesai' => 'tanggal_selesai',
+                    ])
+                </div>
+            </div>
+            @endif
             <div class="row mb-3">
                 <label class="col-sm-2 col-form-label" for="keterangan_kegiatan">Keterangan</label>
                 <div class="col-sm-10">
@@ -243,33 +245,56 @@
                 </div>
             </div>
             <div class="row mb-3">
+                @php
+                    // laporan dari WO: alamat mengikuti WO (teks ringkas); kolom ketik hanya muncul lewat "Ubah"
+                    $woAlamat = $isEdit ? ($woAsal ?? null) : ($woLaporan ?? null);
+                    $alamatWo = $woAlamat ? $woAlamat->alamatLaporan() : null;
+                    $nilaiAlamat = old('alamat_kegiatan', $laporan->alamat_kegiatan ?? '');
+                    $ikutWo = $alamatWo && (old('_token') ? (bool) old('alamat_ikut_wo') : (trim((string) $nilaiAlamat) === '' || trim((string) $nilaiAlamat) === $alamatWo));
+                @endphp
                 <label class="col-sm-2 col-form-label" for="alamat_kegiatan">Alamat</label>
                 <div class="col-sm-10">
-                    <input type="text" class="form-control" id="alamat_kegiatan" name="alamat_kegiatan" required value="{{ old('alamat_kegiatan', $laporan->alamat_kegiatan ?? '') }}">
+                    @if ($alamatWo)
+                        <input type="hidden" name="alamat_ikut_wo" id="alamat_ikut_wo" value="1" @disabled(! $ikutWo)>
+                        <div id="alamat-wo" class="d-flex align-items-start gap-2 pt-1 {{ $ikutWo ? '' : 'd-none' }}">
+                            <i class="bx bx-map-pin mt-1 text-primary"></i>
+                            <div class="flex-grow-1 min-w-0 text-break">{{ $alamatWo }}<div class="small text-muted">Mengikuti {{ $woAlamat->nomor }}</div></div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" id="alamat-ubah">Ubah</button>
+                        </div>
+                    @endif
+                    <input type="text" class="form-control {{ $ikutWo ? 'd-none' : '' }}" id="alamat_kegiatan" name="alamat_kegiatan" required value="{{ $ikutWo ? $alamatWo : $nilaiAlamat }}">
+                    @if ($alamatWo)
+                        <button type="button" class="btn btn-link btn-sm p-0 mt-1 {{ $ikutWo ? 'd-none' : '' }}" id="alamat-ikuti">Pakai alamat {{ $woAlamat->nomor }}</button>
+                    @endif
                 </div>
             </div>
 
             @include('teknisi.partials.kendaraan_per_orang')
 
-            @if ($bolehTagTeknisi)
-                <div class="row mb-3">
-                    <label class="col-sm-2 col-form-label">Tag Teknisi</label>
-                    <div class="col-sm-10">
-                        <button type="button" class="btn btn-outline-primary lk-pilih" data-bs-toggle="modal" data-bs-target="#teknisiModal">
-                            <span><i class="bx bx-user-plus me-1"></i> Pilih teknisi</span>
-                            <span class="badge rounded-pill bg-primary" id="total-teknisi">0</span>
-                        </button>
-                    </div>
-                </div>
-            @endif
-
-            <div class="row mb-3">
-                <label class="col-sm-2 col-form-label">Tag Helper</label>
+            {{-- rekan: satu tombol dulu, pilihan teknisi & helper baru muncul saat diperlukan (atau bila sudah ada yang di-tag) --}}
+            @php $adaRekan = count($existingTeknisi) || count($existingHelper); @endphp
+            <div class="row mb-3" id="rekan_input">
+                <label class="col-sm-2 col-form-label d-none d-sm-block">Rekan</label>
                 <div class="col-sm-10">
-                    <button type="button" class="btn btn-outline-primary lk-pilih" data-bs-toggle="modal" data-bs-target="#helperModal">
-                        <span><i class="bx bx-user-plus me-1"></i> Pilih helper</span>
-                        <span class="badge rounded-pill bg-primary" id="total-helper">0</span>
+                    <button type="button" class="btn btn-outline-primary lk-pilih {{ $adaRekan ? 'd-none' : '' }}" id="btn-tambah-rekan" aria-expanded="false" aria-controls="pilihan-rekan">
+                        <span><i class="bx bx-user-plus me-1"></i> Tambah rekan</span>
                     </button>
+                    <div class="row g-2 {{ $adaRekan ? '' : 'd-none' }}" id="pilihan-rekan">
+                        @if ($bolehTagTeknisi)
+                            <div class="col-6 col-sm-auto">
+                                <button type="button" class="btn btn-outline-primary lk-pilih" data-bs-toggle="modal" data-bs-target="#teknisiModal" aria-label="Pilih teknisi">
+                                    <span><i class="bx bx-user-plus me-1"></i> Teknisi</span>
+                                    <span class="badge rounded-pill bg-primary" id="total-teknisi">0</span>
+                                </button>
+                            </div>
+                        @endif
+                        <div class="col-6 col-sm-auto">
+                            <button type="button" class="btn btn-outline-primary lk-pilih" data-bs-toggle="modal" data-bs-target="#helperModal" aria-label="Pilih helper">
+                                <span><i class="bx bx-user-plus me-1"></i> Helper</span>
+                                <span class="badge rounded-pill bg-primary" id="total-helper">0</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -318,74 +343,6 @@
 (function () {
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    // ---------- barang keluar & barang kembali (logika sama, beda nama field) ----------
-    function daftarBarang(cfg) {
-        const tbody = () => $(cfg.tabel + ' tbody');
-        function hitung() {
-            let total = 0;
-            tbody().find('tr').each(function () { total += parseInt($(this).find(cfg.input).val()) || 0; });
-            $(cfg.total).text(total);
-        }
-        $(cfg.tombolTambah).on('click', function () {
-            let id = $(cfg.select).val();
-            if (!id) { alert(cfg.pesanKosong); return; }
-            // kondisi (saklar Gudang v1.8): select kondisi (barang kembali) atau opsi "second:ID" (barang keluar
-            // dari daftar barang second Gudang). Saklar mati = tidak ada keduanya = normal seperti dulu.
-            const pilihKondisi = $(cfg.select + '_kondisi');
-            const opsi = $(cfg.select + ' option:selected');
-            let kondisi = pilihKondisi.length ? (pilihKondisi.val() || 'normal') : 'normal';
-            if (String(id).indexOf('second:') === 0) { id = String(id).substring(7); kondisi = 'second'; }
-            const kirimKondisi = cfg.kondisiAktif;
-            const nama = (opsi.data('nama') || opsi.text()) + (kondisi !== 'normal' ? ' (' + kondisi + ')' : '');
-            let ada = false;
-            tbody().find('tr').each(function () {
-                if (String($(this).data('barang-id')) === String(id) && String($(this).data('kondisi') || 'normal') === kondisi) {
-                    ada = true;
-                    const inp = $(this).find(cfg.input);
-                    inp.val((parseInt(inp.val()) || 0) + 1).trigger('input');
-                    return false;
-                }
-            });
-            if (!ada) {
-                tbody().append(
-                    '<tr data-barang-id="' + esc(id) + '" data-kondisi="' + esc(kondisi) + '">' +
-                        '<td>' + esc(nama) + '</td>' +
-                        '<td><div class="input-group lk-qty">' +
-                            '<button type="button" class="btn btn-outline-secondary ' + cfg.kurang + '">−</button>' +
-                            '<input type="number" inputmode="numeric" class="form-control ' + cfg.input.substring(1) + '" value="1" min="1">' +
-                            '<button type="button" class="btn btn-outline-secondary ' + cfg.tambah + '">+</button>' +
-                        '</div>' +
-                        '<input type="hidden" name="' + cfg.nama.ids + '" value="' + esc(id) + '">' +
-                        '<input type="hidden" name="' + cfg.nama.jumlah + '" value="1">' +
-                        '<input type="hidden" name="' + cfg.nama.oleh + '" value="">' +
-                        (kirimKondisi ? '<input type="hidden" name="' + cfg.nama.kondisi + '" value="' + esc(kondisi) + '">' : '') + '</td>' +
-                        '<td><button type="button" class="btn btn-sm btn-outline-danger ' + cfg.hapus + '"><i class="bx bx-trash"></i><span class="d-none d-sm-inline"> Hapus</span></button></td>' +
-                    '</tr>');
-            }
-            hitung();
-        });
-        $(document).on('click', '.' + cfg.hapus, function () { $(this).closest('tr').remove(); hitung(); });
-        $(document).on('input', cfg.input, function () {
-            const v = parseInt($(this).val());
-            if (!(v >= 1)) $(this).val(1);
-            $(this).closest('tr').find('input[name="' + cfg.nama.jumlah + '"]').val(Math.max(1, v || 1));
-            hitung();
-        });
-        $(document).on('click', '.' + cfg.tambah, function () {
-            const inp = $(this).closest('tr').find(cfg.input);
-            inp.val((parseInt(inp.val()) || 0) + 1).trigger('input');
-        });
-        $(document).on('click', '.' + cfg.kurang, function () {
-            const tr = $(this).closest('tr');
-            const inp = tr.find(cfg.input);
-            const v = parseInt(inp.val()) || 1;
-            if (v > 1) inp.val(v - 1).trigger('input'); else { tr.remove(); hitung(); }
-        });
-        $(cfg.tombolSimpan).on('click', function () { $(cfg.modal).modal('hide'); });
-        $(cfg.modal).on('shown.bs.modal', function () { $(cfg.select).select2({ dropdownParent: $(cfg.modal), width: '100%' }); });
-        hitung();
-    }
-
     // ---------- tag teknisi & helper ----------
     function daftarOrang(cfg) {
         const tbody = () => $(cfg.tabel + ' tbody');
@@ -424,22 +381,6 @@
     }
 
     $(function () {
-        daftarBarang({
-            modal: '#barangModal', tabel: '#daftar-barang', select: '#barang_id', total: '#total-barang',
-            tombolTambah: '#btn-tambah-barang', tombolSimpan: '#btn-simpan-barang', input: '.jumlah-barang-input',
-            tambah: 'btn-tambah-barang', kurang: 'btn-kurang-barang', hapus: 'btn-hapus-barang',
-            nama: { ids: 'barang_ids[]', jumlah: 'jumlah[]', oleh: 'barang_oleh[]', kondisi: 'barang_kondisi[]' },
-            kondisiAktif: @json((bool) config('api.kondisi_barang')),
-            pesanKosong: 'Pilih barang terlebih dahulu!',
-        });
-        daftarBarang({
-            modal: '#barangKembaliModal', tabel: '#daftar-barang-kembali', select: '#barang_kembali_id', total: '#total-barang-kembali',
-            tombolTambah: '#btn-tambah-barang-kembali', tombolSimpan: '#btn-simpan-barang-kembali', input: '.jumlah-barang-input-kembali',
-            tambah: 'btn-tambah-barang-kembali', kurang: 'btn-kurang-barang-kembali', hapus: 'btn-hapus-barang-kembali',
-            nama: { ids: 'barang_kembali_ids[]', jumlah: 'jumlah_kembali[]', oleh: 'barang_kembali_oleh[]', kondisi: 'barang_kembali_kondisi[]' },
-            kondisiAktif: @json((bool) config('api.kondisi_barang')),
-            pesanKosong: 'Pilih barang kembali terlebih dahulu!',
-        });
         daftarOrang({
             modal: '#teknisiModal', tabel: '#daftar-teknisi', select: '#teknisi_id', total: '#total-teknisi', dataKey: 'teknisi-id',
             tombolTambah: '#btn-tambah-teknisi', tombolSimpan: '#btn-simpan-teknisi', hapus: 'btn-hapus-teknisi', nama: 'teknisi_ids[]',
@@ -449,6 +390,21 @@
             modal: '#helperModal', tabel: '#daftar-helper', select: '#helper_id', total: '#total-helper', dataKey: 'helper-id',
             tombolTambah: '#btn-tambah-helper', tombolSimpan: '#btn-simpan-helper', hapus: 'btn-hapus-helper', nama: 'helper_ids[]',
             pesanKosong: 'Pilih helper terlebih dahulu!', pesanAda: 'Helper sudah ditambahkan!',
+        });
+
+        // alamat dari WO: "Ubah" membuka kolom ketik, "Pakai alamat WO" kembali mengikuti WO
+        function alamatIkutWo(ikut) {
+            $('#alamat_ikut_wo').prop('disabled', !ikut);
+            $('#alamat-wo').toggleClass('d-none', !ikut);
+            $('#alamat_kegiatan, #alamat-ikuti').toggleClass('d-none', ikut);
+            if (ikut) $('#alamat_kegiatan').val(@json($alamatWo ?? '')); else $('#alamat_kegiatan').trigger('focus');
+        }
+        $('#alamat-ubah').on('click', () => alamatIkutWo(false));
+        $('#alamat-ikuti').on('click', () => alamatIkutWo(true));
+
+        $('#btn-tambah-rekan').on('click', function () {
+            $(this).addClass('d-none');
+            $('#pilihan-rekan').removeClass('d-none').find('button').first().trigger('focus');
         });
 
         $('#jenis_kegiatan').on('change', sinkronJenis);

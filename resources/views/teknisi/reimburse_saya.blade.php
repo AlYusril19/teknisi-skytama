@@ -120,7 +120,11 @@
                         <button class="btn btn-sm btn-outline-danger" title="Hapus"><i class="bx bx-trash"></i></button>
                     </form>
                 @elseif (! $r->mandiri() && $r->laporan && ! in_array($r->laporan->status, ['pending', 'selesai'], true) && ! in_array($r->status, \App\Models\Reimburse::TERKUNCI, true))
-                    <a href="{{ route('laporan.edit', $r->laporan_id) }}" class="btn btn-sm btn-outline-secondary"><i class="bx bx-edit-alt me-1"></i> Ubah di laporan</a>
+                    @if ((string) $r->laporan->user_id === (string) session('user_id'))
+                        <a href="{{ route('laporan.edit', $r->laporan_id) }}" class="btn btn-sm btn-outline-secondary"><i class="bx bx-edit-alt me-1"></i> Ubah di laporan</a>
+                    @else
+                        <small class="text-muted">Diubah lewat laporan {{ \App\Services\KehadiranLaporan::nama($r->laporan->user_id) }}</small>
+                    @endif
                 @endif
             </div>
         </div>

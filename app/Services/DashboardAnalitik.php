@@ -302,6 +302,9 @@ class DashboardAnalitik
     private static function bagianKinerja(array $p, string $report): array
     {
         $muat = KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'];
+        if (JedaLaporan::tersedia()) {
+            $muat[] = 'jeda';
+        }
         $hitung = function ($dari, $sampai) use ($muat, $report) {
             $laporan = self::filterReport(LaporanKerja::with($muat), $report)
                 ->where('status', 'selesai')
@@ -568,24 +571,10 @@ class DashboardAnalitik
     {
         $hasil = [];
         foreach ($laporan as $l) {
-            $mulai = Carbon::parse($l->jam_mulai);
-            $selesai = Carbon::parse($l->jam_selesai);
-            if ($selesai->lessThan($mulai)) {
-                $selesai->addDay();
-            }
-            $durasi = $mulai->diffInSeconds($selesai);
-            try {
-                $khusus = KehadiranLaporan::tersedia() && KehadiranLaporan::adaJamKhusus($l);
-            } catch (\Throwable $e) {
-                $khusus = false;
-            }
             $orang = array_unique(array_filter(array_merge([$l->user_id], $l->teknisi->pluck('teknisi_id')->all())));
             foreach ($orang as $id) {
-                $d = $durasi;
-                if ($khusus) {
-                    [$m, $s] = KehadiranLaporan::jamUntuk($l, $id);
-                    $d = max(0, $s->getTimestamp() - $m->getTimestamp());
-                }
+                [$m, $s] = KehadiranLaporan::jamUntuk($l, $id);
+                $d = max(0, $s->getTimestamp() - $m->getTimestamp() - JedaLaporan::detik($l, $id, $m, $s)); // dikurangi waktu tunda / break
                 $hasil[$id] ??= ['detik' => 0, 'laporan' => 0];
                 $hasil[$id]['detik'] += $d;
                 $hasil[$id]['laporan']++;

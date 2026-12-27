@@ -168,11 +168,11 @@ class KondisiBarangGudangTest extends TestCase
         ]);
 
         $this->teknisi()->get('/laporan-gabung/' . $l->id)->assertOk()
-            ->assertSee('value="second:4"', false)->assertSee('name="barang_kembali_kondisi[]"', false);
+            ->assertSee('value="second:4"', false)->assertSee('id="barang_kembali_id_kondisi"', false);
 
         $this->teknisi()->post('/laporan-gabung/' . $l->id, [
             'tanggal_datang' => '2026-12-13', 'jam_datang' => '09:00', 'jam_pulang' => '11:00',
-            'barang_ids' => ['second:4', '3'], 'jumlah' => ['1', '2'],
+            'barang_ids' => ['4', '3'], 'jumlah' => ['1', '2'], 'barang_kondisi' => ['second', 'normal'],
             'barang_kembali_ids' => ['4', '4'], 'jumlah_kembali' => ['2', '1'], 'barang_kembali_kondisi' => ['rusak', 'normal'],
         ])->assertSessionHasNoErrors()->assertRedirect(route('laporan.index'));
 
@@ -228,7 +228,7 @@ class KondisiBarangGudangTest extends TestCase
             'user_id' => 502, 'tanggal_kegiatan' => '2026-12-13', 'jam_mulai' => '08:00:00', 'jam_selesai' => '12:00:00',
             'jenis_kegiatan' => 'mitra', 'customer_id' => 7, 'keterangan_kegiatan' => 'tim', 'alamat_kegiatan' => 'Jl. Tim', 'status' => 'draft',
         ]);
-        $this->teknisi()->get('/laporan-gabung/' . $l->id)->assertOk()->assertDontSee('data-tambah="kembali"', false);
+        $this->teknisi()->get('/laporan-gabung/' . $l->id)->assertOk()->assertSee('id="barangModal"', false)->assertDontSee('id="barangKembaliModal"', false);
 
         $this->teknisi()->post('/laporan-gabung/' . $l->id, [
             'tanggal_datang' => '2026-12-13', 'jam_datang' => '09:00', 'jam_pulang' => '11:00',

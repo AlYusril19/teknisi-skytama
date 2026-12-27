@@ -47,10 +47,11 @@ class HapusFotoLaporanTest extends TestCase
         $this->assertNotNull(Galeri::find($g->id));
     }
 
-    public function test_rekan_yang_di_tag_boleh_saat_draft(): void
+    public function test_rekan_yang_di_tag_ditolak_pembuat_boleh_saat_draft(): void
     {
         $g = $this->foto();
-        $this->hapus($g, 603)->assertOk()->assertJson(['success' => true]);
+        $this->hapus($g, 603)->assertStatus(403);
+        $this->hapus($g, 601)->assertOk()->assertJson(['success' => true]);
         $this->assertNull(Galeri::find($g->id));
         Storage::disk('public')->assertMissing('dokumentasi_foto/uji.jpg');
     }

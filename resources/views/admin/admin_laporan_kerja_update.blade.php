@@ -92,6 +92,7 @@
               </div>
 
               @include('admin.partials.garis_waktu_tim', ['garisWaktu' => $laporan->garisWaktu ?? []])
+              @include('admin.partials.daftar_tunda', ['laporan' => $laporan])
 
               {{-- C5: data pekerjaan dari work order asal (hanya baca) --}}
               @if ($wo = $laporan->wo_asal ?? null)
@@ -141,8 +142,8 @@
                   <ul class="mb-0">
                     @foreach ($laporan->barangKeluarView as $barang)
                       <li>{{ $barang['nama'] ?? '-' }} | x{{ $barang['jumlah'] ?? '-' }} {{ $barang['satuan'] ?? '' }}
-                        @if (! empty($barang['oleh']) && (string) $barang['oleh'] !== (string) $laporan->user_id)
-                          <small class="fst-italic">· oleh {{ \App\Services\KehadiranLaporan::nama($barang['oleh']) }}</small>
+                        @if (! empty($barang['oleh_nama']))
+                          <small>· {{ $barang['oleh_nama'] }}</small>
                         @endif
                       </li>
                     @endforeach
@@ -157,8 +158,8 @@
                   <ul class="mb-0">
                     @foreach ($laporan->barangKembaliView as $barang)
                       <li>{{ $barang['nama'] ?? '-' }} | x{{ $barang['jumlah'] ?? '-' }} {{ $barang['satuan'] ?? '' }}
-                        @if (! empty($barang['oleh']) && (string) $barang['oleh'] !== (string) $laporan->user_id)
-                          <small class="fst-italic">· oleh {{ \App\Services\KehadiranLaporan::nama($barang['oleh']) }}</small>
+                        @if (! empty($barang['oleh_nama']))
+                          <small>· {{ $barang['oleh_nama'] }}</small>
                         @endif
                       </li>
                     @endforeach

@@ -8,7 +8,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * C1 (K-7): di portal teknisi, laporan hanya bisa dibuka / diubah oleh pembuatnya dan rekan yang di-tag / gabung.
+ * C1 (K-7): di portal teknisi, laporan hanya bisa dibuka oleh pembuatnya dan rekan yang di-tag / gabung, dan hanya diubah pembuatnya
+ * (keputusan owner 26 Des 2026: rekan hanya mengubah jam, tunda, dan barangnya sendiri).
  * Pengecualian (keputusan owner 5 Des 2026): laporan SELESAI seluruh tim tetap bisa dilihat lewat menu History (hanya baca).
  */
 class AksesLaporanTeknisiTest extends TestCase
@@ -68,7 +69,7 @@ class AksesLaporanTeknisiTest extends TestCase
         $l = $this->laporan('draft');
         $this->masuk(self::LAIN, 'staff')->get('/laporan/' . $l->id . '/edit')
             ->assertRedirect(route('laporan.index'))->assertSessionHas('error');
-        $this->masuk(self::REKAN, 'staff')->get('/laporan/' . $l->id . '/edit')->assertOk();
+        $this->masuk(self::REKAN, 'staff')->get('/laporan/' . $l->id . '/edit')->assertRedirect(route('laporan-jam-saya.edit', $l->id));
         $this->masuk(self::PEMBUAT, 'staff')->get('/laporan/' . $l->id . '/edit')->assertOk();
     }
 
@@ -89,11 +90,11 @@ class AksesLaporanTeknisiTest extends TestCase
         $this->assertSame(1, Teknisi::where('laporan_id', $l->id)->count(), 'tag rekan tidak tersentuh');
     }
 
-    public function test_rekan_tetap_boleh_simpan_draf_seperti_sebelumnya(): void
+    public function test_rekan_tidak_boleh_mengubah_laporan_utama(): void
     {
         $l = $this->laporan('draft');
-        $this->simpanDraf($l, self::REKAN, 'dilengkapi rekan')->assertRedirect(route('laporan.index'))->assertSessionHas('success');
-        $this->assertSame('dilengkapi rekan', $l->fresh()->keterangan_kegiatan);
+        $this->simpanDraf($l, self::REKAN, 'dilengkapi rekan')->assertRedirect(route('laporan.index'))->assertSessionHas('error');
+        $this->assertSame('isi asli', $l->fresh()->keterangan_kegiatan);
         $this->assertSame('draft', $l->fresh()->status);
     }
 

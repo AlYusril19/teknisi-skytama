@@ -103,12 +103,14 @@ return [
             'kelompok' => 'pekerjaan',
             'ringkas' => 'Mencatat pekerjaan, barang keluar & barang kembali, foto, rekan, dan kendaraan.',
             'untuk' => ['portal' => ['teknisi']],
-            'kata_kunci' => 'buat laporan baru kirim draft simpan foto dokumentasi barang keluar barang kembali rekan helper kendaraan jam mulai selesai ditolak reject perbaiki edit status pending selesai',
+            'kata_kunci' => 'buat laporan baru kirim draft simpan foto dokumentasi barang keluar barang kembali rekan helper kendaraan jam mulai selesai tunda break istirahat hujan beda jam ditolak reject perbaiki edit status pending selesai',
             'langkah' => [
                 'Buka menu **Laporan Kerja → Laporan Kegiatan**, lalu klik **Buat Laporan**.',
                 'Pilih **jenis kegiatan**. Untuk pekerjaan mitra, pilih **customer** dan **jenis pekerjaan** (perbaikan, pemasangan, migrasi, atau pemutusan).',
                 'Isi **tanggal, jam mulai, dan jam selesai**. Pekerjaan lewat tengah malam tetap bisa dicatat.',
-                'Tambahkan **rekan** yang ikut. Bila jam rekan berbeda, centang **Beda jam** dan isi jamnya.',
+                'Bila pekerjaan sempat berhenti (istirahat, hujan, menunggu barang), klik **Tambah tunda / break**. Bisa lebih dari sekali, dan tidak dihitung sebagai jam kerja.',
+                'Tambahkan **rekan** yang ikut. Rekan mengikuti jam dan tunda Anda; bila berbeda, centang **Beda jam** dan laporan baru bisa dikirim setelah rekan itu mengisi jamnya.',
+                'Bila **Anda yang di-tag**, klik **Jam & barang saya** di daftar laporan untuk mengisi jam, tunda, dan barang Anda sendiri. Laporan utamanya hanya bisa diubah pembuatnya.',
                 'Isi **barang keluar** (barang yang dipakai) dan **barang kembali** (barang bekas yang dibawa pulang). Stok baru berkurang setelah admin menyetujui laporan.',
                 'Pilih **kendaraan**. Bila memakai kendaraan pribadi, Anda boleh melampirkan **nota BBM** untuk reimburse.',
                 'Unggah **foto dokumentasi**.',
@@ -124,7 +126,7 @@ return [
                 ['Buat laporan baru', 'laporan.create'],
                 ['Riwayat laporan tim', 'laporan-all.index'],
             ],
-            'bantuan' => ['laporan.*', 'laporan-all.*'],
+            'bantuan' => ['laporan.*', 'laporan-all.*', 'laporan-jam-saya.*'],
             'tur' => [
                 'mulai' => 'laporan.index',
                 'langkah' => [

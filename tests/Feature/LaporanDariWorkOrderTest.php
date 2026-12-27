@@ -262,4 +262,34 @@ class LaporanDariWorkOrderTest extends TestCase
         $this->assertSame('1', PengaturanTagihan::get('laporan_draf_otomatis_wo'));
         $this->assertSame(0, Pengaturan::where('kunci', 'laporan_draf_otomatis_wo')->count());
     }
+
+    public function test_alamat_laporan_mengikuti_wo_dan_bisa_diubah(): void
+    {
+        $wo = $this->kerjakan($this->wo());
+        $id = $wo->laporan_kerja_id;
+        $alamatWo = $wo->alamatLaporan();
+        $this->assertSame('Jl. Melati 3, Sukamaju', $alamatWo);
+
+        $this->masuk(self::PIC, 'staff')->get('/laporan/' . $id . '/edit')->assertOk()
+            ->assertSee('Mengikuti ' . $wo->nomor)->assertSee('name="alamat_ikut_wo"', false);
+
+        $isi = ['tanggal_kegiatan' => '2026-12-03', 'jam_mulai' => '08:10', 'jam_selesai' => '10:30',
+            'jenis_kegiatan' => 'perbaikan', 'keterangan_kegiatan' => 'diperiksa', 'status' => 'draft'];
+
+        // "Ubah": alamat ketikan teknisi dipakai, form berikutnya menampilkan ketikan itu
+        $this->put('/laporan/' . $id, $isi + ['alamat_kegiatan' => 'Tiang depan balai desa'])->assertSessionHas('success');
+        $this->assertSame('Tiang depan balai desa', LaporanKerja::find($id)->alamat_kegiatan);
+        $this->get('/laporan/' . $id . '/edit')->assertOk()->assertSee('value="Tiang depan balai desa"', false)->assertSee('Pakai alamat ' . $wo->nomor);
+
+        // mengikuti WO: alamat diambil dari WO, bukan dari kiriman form
+        $this->put('/laporan/' . $id, $isi + ['alamat_kegiatan' => 'lama', 'alamat_ikut_wo' => '1'])->assertSessionHas('success');
+        $this->assertSame($alamatWo, LaporanKerja::find($id)->alamat_kegiatan);
+    }
+
+    public function test_wo_tanpa_alamat_teknisi_tetap_mengisi_sendiri(): void
+    {
+        $wo = WorkOrder::create(['nomor' => 'WO-TANPA', 'jenis_pekerjaan_id' => JenisPekerjaan::where('kode', 'perbaikan')->value('id'),
+            'prioritas' => 'normal', 'cakupan' => 'pelanggan', 'deskripsi' => 'x', 'status' => 'baru']);
+        $this->assertNull($wo->alamatLaporan());
+    }
 }

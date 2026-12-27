@@ -123,7 +123,12 @@
                             <td align="center">
                                 <span class="badge bg-label-{{ \App\Models\LaporanKerja::warnaStatus($data->status) }} badge-status">{{ $data->status ?? 'null' }}</span>
                             </td>
-                            <td>{{ formatTime($data->jam_mulai) }} - {{  formatTime($data->jam_selesai) }}{{ $data->labelLewatHari() }}</td>
+                            <td>{{ formatTime($data->jam_mulai) }} - {{  formatTime($data->jam_selesai) }}{{ $data->labelLewatHari() }}
+                                {{-- jam bersih per orang (sudah dikurangi tunda) --}}
+                                @foreach ($data->rekapJam['orang'] ?? [] as $o)
+                                    <div class="small text-nowrap lh-sm mt-1" title="{{ $o['jam'] }}{{ $o['tunda'] ? ', dikurangi tunda ' . $o['tunda'] : '' }}"><span class="text-muted">{{ $o['nama'] }}</span> {{ $o['bersih'] }}</div>
+                                @endforeach
+                            </td>
                             <td align="center">
                                 <div class="dropdown d-inline-flex align-items-center gap-1">
                                     {{-- jumlah komentar belum dibaca (diisi public/js/notifikasi.js) --}}
@@ -193,6 +198,8 @@
         <p><strong>Keterangan Kegiatan:</strong> <span id="laporanKeterangan"></span></p>
         <p><strong>Jam Mulai:</strong> <span id="laporanJamMulai"></span></p>
         <p><strong>Jam Selesai:</strong> <span id="laporanJamSelesai"></span></p>
+        <div class="mb-3" id="laporanRekapJam"></div>
+        <div class="mb-3 d-none" id="laporanTunda"></div>
         <p><strong>Alamat:</strong> <span id="laporanAlamat"></span></p>
 
         <!-- Daftar Barang -->
@@ -275,6 +282,7 @@
 @endif
 
 @section('js')
+@include('teknisi.partials.rekap_jam_js')
 <script>
     function timeFormat(timeString) {
         // Asumsikan timeString dalam format "HH:MM:SS"
@@ -340,6 +348,12 @@
                     document.getElementById('laporanKeterangan').innerHTML = data.laporan.keterangan_kegiatan.replace(/\n/g, '<br/>');
                     document.getElementById('laporanJamMulai').textContent = timeFormat(data.laporan.jam_mulai);
                     document.getElementById('laporanJamSelesai').textContent = timeFormat(data.laporan.jam_selesai) + ((data.laporan.tanggal_selesai && String(data.laporan.tanggal_selesai).slice(0, 10) !== String(data.laporan.tanggal_kegiatan).slice(0, 10)) ? ' (selesai ' + String(data.laporan.tanggal_selesai).slice(0, 10) + ')' : '');
+                    isiRekapJam(document.getElementById('laporanRekapJam'), data.rekapJam);
+                    const tunda = document.getElementById('laporanTunda');
+                    const daftarTunda = (data.jeda && data.jeda.daftar) || [];
+                    tunda.innerHTML = '<strong>Waktu tunda (tidak dihitung jam kerja):</strong>';
+                    daftarTunda.forEach((t) => { const d = document.createElement('div'); d.textContent = t.jam + ' · ' + t.alasan + (t.catatan ? ': ' + t.catatan : '') + (t.nama ? ' (' + t.nama + ')' : '') + ' · ' + t.lama; tunda.appendChild(d); });
+                    tunda.classList.toggle('d-none', !daftarTunda.length);
                     document.getElementById('laporanAlamat').textContent = data.laporan.alamat_kegiatan;
 
 
@@ -358,12 +372,14 @@
                             data.barangKeluarView.forEach(function(barang) {
                                 var li = document.createElement('li');
                                 li.textContent = `${barang.nama} | x${barang.jumlah} ${barang.satuan} = ${formatRupiahJS(barang.harga_jual)}`;
+                                tandaiOleh(li, barang);
                                 barangList.appendChild(li);
                             });
                         } else {
                             data.barangKeluarView.forEach(function(barang) {
                                 var li = document.createElement('li');
                                 li.textContent = `${barang.nama} | x${barang.jumlah} ${barang.satuan}`;
+                                tandaiOleh(li, barang);
                                 barangList.appendChild(li);
                             });
                         }
@@ -386,6 +402,7 @@
                         data.barangKembaliView.forEach(function(barang) {
                             var li = document.createElement('li');
                             li.textContent = `${barang.nama} | x${barang.jumlah} ${barang.satuan}`;
+                            tandaiOleh(li, barang);
                             barangList.appendChild(li);
                         });
                     } else {

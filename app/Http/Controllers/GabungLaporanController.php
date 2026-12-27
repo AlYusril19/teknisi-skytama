@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use ApiResponse;
 use App\Models\Kendaraan;
 use App\Models\LaporanKerja;
+use App\Services\JedaLaporan;
 use App\Services\KehadiranLaporan;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -50,6 +51,7 @@ class GabungLaporanController extends Controller
             'namaPic' => KehadiranLaporan::nama($laporan->user_id),
             'sudahIkut' => $sudahIkut,
             'jamAwal' => $sudahIkut ? [$mulai, $selesai] : null,
+            'jedaAwal' => $sudahIkut ? JedaLaporan::untukForm(JedaLaporan::milik($laporan, $userId)) : [],
             'barangs' => ApiResponse::get('/api/get-barang')->json() ?: [],
             'barangsKembali' => ApiResponse::get('/api/get-barang-kembali')->json() ?: [],
             'barangsSecond' => KehadiranLaporan::barangSecond(), // saklar mati = [] tanpa request
@@ -77,6 +79,7 @@ class GabungLaporanController extends Controller
             'jumlah_kembali' => 'nullable|array',
             'jumlah_kembali.*' => 'nullable|integer|min:1',
             'alasan_serah_terima' => 'nullable|string|max:250',
+            'jeda' => 'nullable|array',
             'kendaraan_id' => 'nullable|exists:kendaraan,id',
         ], [
             'jam_datang.regex' => 'Format jam datang tidak valid.',
@@ -94,6 +97,11 @@ class GabungLaporanController extends Controller
             return back()->withInput()->with('error', 'Tanggal datang terlalu jauh dari tanggal laporan (' . $awalLaporan->toDateString() . ').');
         }
 
+        [$jeda, $salah] = JedaLaporan::bacaForm($request->input('jeda'), $mulai, $selesai);
+        if ($salah) {
+            return back()->withInput()->with('error', $salah);
+        }
+
         $rekan = [];
         foreach ((array) $request->input('teknisi_ids', []) as $id) {
             $rekan[(string) $id] = ['id' => (string) $id, 'helper' => false];
@@ -103,16 +111,16 @@ class GabungLaporanController extends Controller
         }
         unset($rekan[$userId]);
 
-        $barangKeluar = $this->barang($request->barang_ids, $request->jumlah, $userId, null, KehadiranLaporan::KONDISI_KELUAR);
+        $barangKeluar = KehadiranLaporan::barangOrang($request->barang_ids, $request->jumlah, $userId, (array) $request->input('barang_kondisi', []), KehadiranLaporan::KONDISI_KELUAR);
         // laporan mitra tidak punya barang kembali (tombolnya tidak tampil): kiriman yang tetap ada diabaikan
-        $barangKembali = $laporan->jenis_kegiatan === 'mitra' ? [] : $this->barang($request->barang_kembali_ids, $request->jumlah_kembali, $userId, (array) $request->input('barang_kembali_kondisi', []), KehadiranLaporan::KONDISI_KEMBALI);
+        $barangKembali = $laporan->jenis_kegiatan === 'mitra' ? [] : KehadiranLaporan::barangOrang($request->barang_kembali_ids, $request->jumlah_kembali, $userId, (array) $request->input('barang_kembali_kondisi', []), KehadiranLaporan::KONDISI_KEMBALI);
 
         try {
-            DB::transaction(function () use ($laporan, $userId, $rekan, $mulai, $selesai, $request, $barangKeluar, $barangKembali) {
+            DB::transaction(function () use ($laporan, $userId, $rekan, $mulai, $selesai, $request, $barangKeluar, $barangKembali, $jeda) {
                 KehadiranLaporan::gabung(
                     $laporan, $userId, session('user_role') === 'helper', array_values($rekan),
                     $mulai, $selesai, $request->boolean('menggantikan') ? ($request->alasan_serah_terima ?: 'Digantikan tim ' . session('user_name')) : null,
-                    $request->kendaraan_id
+                    $request->kendaraan_id, $jeda
                 );
                 if ($barangKeluar || $barangKembali) {
                     $segar = LaporanKerja::whereKey($laporan->id)->lockForUpdate()->first();
@@ -155,36 +163,6 @@ class GabungLaporanController extends Controller
         }
 
         return null;
-    }
-
-    /**
-     * Baris barang penggabung. Saklar api.kondisi_barang (Gudang v1.8): id "second:ID" (barang keluar dari daftar
-     * barang second) atau $kondisi[] sejajar (barang kembali) → `kondisi`; normal tidak ditulis (format lama).
-     * Saklar mati = kondisi diabaikan, hasil persis seperti dulu.
-     */
-    private function barang($ids, $jumlah, string $userId, ?array $kondisi = null, array $kondisiBoleh = []): array
-    {
-        $hasil = [];
-        $aktif = (bool) config('api.kondisi_barang');
-        $jumlah = array_values((array) $jumlah);
-        $kondisi = array_values((array) $kondisi);
-        foreach (array_values((array) $ids) as $i => $id) {
-            if ($id === null || $id === '') {
-                continue;
-            }
-            $k = strtolower(trim((string) ($kondisi[$i] ?? '')));
-            if (str_starts_with((string) $id, 'second:')) {
-                $id = substr((string) $id, 7);
-                $k = 'second';
-            }
-            $baris = ['id' => $id, 'jumlah' => (int) ($jumlah[$i] ?? 1) ?: 1, 'user_id' => $userId];
-            if ($aktif && $k !== '' && $k !== 'normal' && array_key_exists($k, $kondisiBoleh)) {
-                $baris['kondisi'] = $k;
-            }
-            $hasil[] = $baris;
-        }
-
-        return $hasil;
     }
 
     /** Barang lama + barang baru penggabung; baris id+pemilik+kondisi yang sama dijumlahkan. */

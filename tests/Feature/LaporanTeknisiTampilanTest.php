@@ -64,11 +64,12 @@ class LaporanTeknisiTampilanTest extends TestCase
             ->assertSee('kegiatan pending')->assertDontSee('kegiatan draft');
         $this->masuk(self::TEKNISI, 'staff')->get('/laporan?status=tidak-ada')->assertOk()->assertSee('kegiatan draft');
 
-        // laporan rekan yang men-tag: bisa Edit, tapi Hapus tetap hanya pembuat
+        // laporan rekan yang men-tag: hanya "Jam & barang saya"; Edit & Hapus hanya pembuat
         $this->penggunaGudang[502] = ['name' => 'Teknisi B', 'role' => 'staff'];
         $draft->teknisi()->create(['teknisi_id' => 502]);
         $html = $this->masuk(502, 'staff')->get('/laporan')->assertOk()->getContent();
-        $this->assertStringContainsString(route('laporan.edit', $draft->id), $html);
+        $this->assertStringContainsString(route('laporan-jam-saya.edit', $draft->id), $html);
+        $this->assertStringNotContainsString(route('laporan.edit', $draft->id), $html);
         $this->assertStringNotContainsString('action="' . route('laporan.destroy', $draft->id) . '"', $html);
     }
 

@@ -98,8 +98,8 @@ class LaporanKerjaMitraController extends Controller
         $total = $kosong;
 
         try {
-            $data = LaporanKerja::query()
-                ->select('id', 'tanggal_kegiatan', 'tanggal_selesai', 'jam_mulai', 'jam_selesai', 'jenis_pekerjaan_mitra')
+            $data = LaporanKerja::with(\App\Services\JedaLaporan::tersedia() ? ['jeda', 'kehadiran'] : [])
+                ->select('id', 'user_id', 'tanggal_kegiatan', 'tanggal_selesai', 'jam_mulai', 'jam_selesai', 'jenis_pekerjaan_mitra')
                 ->where('status', 'selesai')
                 ->whereIn('customer_id', $customerIds)
                 ->whereYear('tanggal_kegiatan', $tahun)
@@ -107,7 +107,7 @@ class LaporanKerjaMitraController extends Controller
             foreach ($data as $lap) {
                 $b = (int) \Carbon\Carbon::parse($lap->tanggal_kegiatan)->month;
                 $k = array_key_exists((string) $lap->jenis_pekerjaan_mitra, LaporanKerja::JENIS_MITRA) ? $lap->jenis_pekerjaan_mitra : 'kosong';
-                $detik = max(0, (int) $lap->durasiDetik());
+                $detik = max(0, (int) $lap->durasiBersihDetik());
                 $baris[$b]['jumlah'][$k]++;
                 $baris[$b]['total']++;
                 $baris[$b]['detik'] += $detik;
@@ -162,6 +162,8 @@ class LaporanKerjaMitraController extends Controller
 
         return response()->json([
             'laporan' => $dataLaporan,
+            // waktu tunda yang tidak ditagih (tanpa nama orang & catatan internal)
+            'jeda' => ['daftar' => \App\Services\JedaLaporan::daftar($laporan, false), 'bersih' => \App\Services\JedaLaporan::teksBersih($laporan)],
             'barangKeluarView' => $barangKeluarView,
             'galeri' => $laporan->galeri->map(fn ($g) => ['file_path' => $g->file_path])->values(),
             'tagihan' => $laporan->tagihan->map(fn ($t) => ['nama_biaya' => $t->nama_biaya, 'total_biaya' => $t->total_biaya])->values(),

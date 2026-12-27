@@ -259,7 +259,12 @@
                 @if (\App\Services\LaporanDariWorkOrder::perluPeriksaJam($wo))
                     <div class="alert alert-warning small py-2"><i class="bx bx-time-five me-1"></i> Pekerjaan ini sempat ditunda. Jam laporan memakai sesi kerja terakhir; sesi sebelumnya ditulis di keterangan. <strong>Periksa jam.</strong></div>
                 @endif
-                <a href="{{ route('laporan.edit', $wo->laporan->id) }}" class="btn btn-primary"><i class="bx bx-edit me-1"></i> Periksa & kirim laporan</a>
+                @if ((string) $wo->laporan->user_id === (string) session('user_id'))
+                    <a href="{{ route('laporan.edit', $wo->laporan->id) }}" class="btn btn-primary"><i class="bx bx-edit me-1"></i> Periksa & kirim laporan</a>
+                @else
+                    <a href="{{ route('laporan-jam-saya.edit', $wo->laporan->id) }}" class="btn btn-primary"><i class="bx bx-time-five me-1"></i> Jam & barang saya</a>
+                    <div class="form-text">Laporan dilengkapi dan dikirim oleh {{ \App\Services\KehadiranLaporan::nama($wo->laporan->user_id) }}.</div>
+                @endif
             @elseif ($wo->laporan)
                 Laporan kerja sudah dibuat: <a href="{{ route('laporan.index') }}">#{{ $wo->laporan->id }}</a> ({{ $wo->laporan->status }})
             @else

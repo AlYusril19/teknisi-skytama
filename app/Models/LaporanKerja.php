@@ -134,6 +134,12 @@ class LaporanKerja extends Model
         return $this->waktuSelesai()->getTimestamp() - $this->waktuMulai()->getTimestamp();
     }
 
+    /** Lama kerja tim setelah dikurangi waktu tunda / break (detik). Tanpa tunda = durasiDetik(). */
+    public function durasiBersihDetik(): int
+    {
+        return $this->durasiDetik() - \App\Services\JedaLaporan::detik($this, $this->user_id, $this->waktuMulai(), $this->waktuSelesai());
+    }
+
     /** Label " (+1 hari)" untuk tampilan jam; kosong jika selesai di hari yang sama. */
     public function labelLewatHari(): string
     {
@@ -170,6 +176,21 @@ class LaporanKerja extends Model
         return $this->hasMany(LaporanKehadiran::class, 'laporan_id');
     }
 
+    /** Waktu tunda / break. Kosong = jam kerja penuh. */
+    public function jeda()
+    {
+        return $this->hasMany(LaporanJeda::class, 'laporan_id');
+    }
+
+    /** Tunda milik orang yang jamnya dipasang terapkanJamUntuk(), relatif terhadap jam mulainya. Di memori saja. */
+    private array $jedaTerapan = [];
+
+    /** Detik tunda di antara detik ke-$dari dan ke-$sampai sejak jam mulai (setelah terapkanJamUntuk). */
+    public function detikJeda(int $dari, int $sampai): int
+    {
+        return ($sampai - $dari) - \App\Services\JedaLaporan::bersih($dari, $sampai, $this->jedaTerapan);
+    }
+
     /**
      * Ganti jam laporan (di memori saja, tidak disimpan) dengan jam milik $userId,
      * untuk statistik jam kerja/lembur per orang. Gagal = tetap jam laporan.
@@ -178,6 +199,8 @@ class LaporanKerja extends Model
     {
         try {
             [$mulai, $selesai] = \App\Services\KehadiranLaporan::jamUntuk($this, $userId);
+            $awal = $mulai->getTimestamp();
+            $this->jedaTerapan = array_map(fn ($r) => [$r[0] - $awal, $r[1] - $awal], \App\Services\JedaLaporan::rentang($this, $userId, $mulai, $selesai));
             $this->setAttribute('tanggal_kegiatan', $mulai->toDateString());
             $this->setAttribute('jam_mulai', $mulai->format('H:i:s'));
             $this->setAttribute('jam_selesai', $selesai->format('H:i:s'));

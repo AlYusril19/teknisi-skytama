@@ -41,7 +41,7 @@ class TeknisiBerandaController extends Controller
             ->count();
 
         // Laporan untuk periode sekarang
-        $laporanSekarang = LaporanKerja::with(\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'])
+        $laporanSekarang = LaporanKerja::with(\App\Services\JedaLaporan::tersedia() ? ['teknisi', 'kehadiran', 'jeda'] : (\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi']))
             ->where(function ($query) use ($tanggalAwal, $tanggalAkhir, $userId) {
                 $query->whereBetween('tanggal_kegiatan', [$tanggalAwal, $tanggalAkhir])
                     ->where('status', 'selesai')
@@ -58,7 +58,7 @@ class TeknisiBerandaController extends Controller
 
 
         // Laporan untuk periode bulan sebelumnya
-        $laporanKemarin = LaporanKerja::with(\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi'])
+        $laporanKemarin = LaporanKerja::with(\App\Services\JedaLaporan::tersedia() ? ['teknisi', 'kehadiran', 'jeda'] : (\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi']))
             ->where(function ($query) use ($tanggalAwalBulanLalu, $tanggalAkhirBulanLalu, $userId) {
                 $query->whereBetween('tanggal_kegiatan', [$tanggalAwalBulanLalu, $tanggalAkhirBulanLalu])
                     ->where('status', 'selesai')
@@ -112,28 +112,14 @@ class TeknisiBerandaController extends Controller
         $totalJamKerjaKemarin = 0;
 
         foreach ($laporanSekarang as $laporan) {
+            // lama kerja dari tanggal + jam, dikurangi waktu tunda / break
             $jamMulai = Carbon::parse($laporan->jam_mulai);
-            $jamSelesai = Carbon::parse($laporan->jam_selesai);
-
-            // Tambahkan 1 hari jika jam selesai lebih kecil dari jam mulai
-            if ($jamSelesai < $jamMulai) {
-                $jamSelesai->addDay();
-            }
-
-            // Hitung durasi dan tambahkan ke total
-            $totalJamKerjaSekarang += $jamSelesai->diffInSeconds($jamMulai);
+            $totalJamKerjaSekarang += $this->tanpaTunda($laporan, $jamMulai, $jamMulai, $jamMulai->copy()->addSeconds($laporan->durasiDetik()));
         }
         foreach ($laporanKemarin as $laporan) {
+            // lama kerja dari tanggal + jam, dikurangi waktu tunda / break
             $jamMulai = Carbon::parse($laporan->jam_mulai);
-            $jamSelesai = Carbon::parse($laporan->jam_selesai);
-
-            // Tambahkan 1 hari jika jam selesai lebih kecil dari jam mulai
-            if ($jamSelesai < $jamMulai) {
-                $jamSelesai->addDay();
-            }
-
-            // Hitung durasi dan tambahkan ke total
-            $totalJamKerjaKemarin += $jamSelesai->diffInSeconds($jamMulai);
+            $totalJamKerjaKemarin += $this->tanpaTunda($laporan, $jamMulai, $jamMulai, $jamMulai->copy()->addSeconds($laporan->durasiDetik()));
         }
 
         $bandingJamKerja = $totalJamKerjaKemarin ? round(($totalJamKerjaSekarang - $totalJamKerjaKemarin) / $totalJamKerjaKemarin * 100, 2) : 0;
@@ -158,9 +144,9 @@ class TeknisiBerandaController extends Controller
 
             // Hitung durasi dan tambahkan ke total
             if ($jamMulai > $jamLembur) {
-                $totalJamLemburSekarang += $jamSelesai->diffInSeconds($jamMulai);
+                $totalJamLemburSekarang += $this->tanpaTunda($laporan, $jamMulai, $jamMulai, $jamSelesai);
             }else {
-                $totalJamLemburSekarang += $jamSelesai->diffInSeconds($jamLembur);
+                $totalJamLemburSekarang += $this->tanpaTunda($laporan, $jamMulai, $jamLembur, $jamSelesai);
             }
         }
         foreach ($jamLemburKemarin as $laporan) {
@@ -178,7 +164,7 @@ class TeknisiBerandaController extends Controller
             }
 
             // Hitung durasi dan tambahkan ke total
-            $totalJamLemburKemarin += $jamSelesai->diffInSeconds($jamLembur);
+            $totalJamLemburKemarin += $this->tanpaTunda($laporan, $jamMulai, $jamMulai > $jamLembur ? $jamMulai : $jamLembur, $jamSelesai);
         }
         $bandingJamLembur = $totalJamLemburKemarin ? round(($totalJamLemburSekarang - $totalJamLemburKemarin) / $totalJamLemburKemarin * 100, 2) : 0;
         // $totalJamLemburSekarang = round($totalJamLemburSekarang/3600,2);
@@ -354,5 +340,13 @@ class TeknisiBerandaController extends Controller
     public function destroy(string $id)
     {
         //
+    }
+
+    /** Detik dari $dari sampai $sampai dikurangi waktu tunda / break; tanpa tunda = selisih biasa seperti dulu. */
+    private function tanpaTunda($laporan, Carbon $jamMulai, Carbon $dari, Carbon $sampai): int
+    {
+        $awal = $jamMulai->getTimestamp();
+
+        return max(0, $sampai->diffInSeconds($dari) - $laporan->detikJeda($dari->getTimestamp() - $awal, $sampai->getTimestamp() - $awal));
     }
 }

@@ -31,6 +31,13 @@
                 </div>
             </div>
 
+            @if (\App\Services\JedaLaporan::tersedia())
+            <div class="mb-3">
+                <label class="form-label small mb-1">Waktu tunda / break tim Anda</label>
+                @include('teknisi.partials.input_jeda', ['jeda' => $jedaAwal, 'idTanggal' => 'tanggal_datang', 'idMulai' => 'jam_datang', 'idSelesai' => 'jam_pulang'])
+            </div>
+            @endif
+
             <div class="form-check mb-1">
                 <input class="form-check-input" type="checkbox" value="1" id="menggantikan" name="menggantikan" {{ old('menggantikan') ? 'checked' : '' }}>
                 <label class="form-check-label" for="menggantikan">Kami <strong>menggantikan</strong> tim sebelumnya (serah terima)</label>
@@ -77,15 +84,7 @@
             @if ($sudahIkut)
                 <div class="alert alert-warning small py-1">Barang yang Anda isi di sini <strong>ditambahkan</strong> ke laporan. Jangan isi ulang barang yang sudah tercatat.</div>
             @endif
-            <div id="barang-keluar" class="d-flex flex-column gap-2 mb-1"></div>
-            <button type="button" class="btn btn-sm btn-outline-info mb-3" data-tambah="keluar"><i class="bx bx-plus"></i> Barang keluar</button>
-
-            @if ($laporan->jenis_kegiatan !== 'mitra') {{-- kegiatan mitra tidak memakai barang kembali --}}
-            <div id="barang-kembali" class="d-flex flex-column gap-2 mb-1"></div>
-            <button type="button" class="btn btn-sm btn-outline-warning mb-4" data-tambah="kembali"><i class="bx bx-plus"></i> Barang kembali</button>
-            @else
-            <div class="mb-4"></div>
-            @endif
+            @include('teknisi.partials.barang_saya')
 
             <div>
                 <button type="submit" class="btn btn-primary">Gabung</button>
@@ -95,45 +94,6 @@
     </div>
 </div>
 
-<template id="tpl-keluar">
-    <div class="input-group">
-        <select name="barang_ids[]" class="form-select pilih-barang" required>
-            <option value="">Pilih barang</option>
-            @foreach ($barangs as $b)
-                <option value="{{ $b['id'] }}">{{ $b['nama_barang'] }}{{ isset($b['stok']) ? ' (stok ' . $b['stok'] . ')' : '' }}</option>
-            @endforeach
-            @if (config('api.kondisi_barang') && ! empty($barangsSecond))
-                {{-- Gudang v1.8: nilai "second:ID" dipecah GabungLaporanController::barang --}}
-                <optgroup label="Barang second (bekas layak pakai)">
-                    @foreach ($barangsSecond as $b)
-                        <option value="second:{{ $b['id'] }}">{{ $b['nama_barang'] }} (second, stok {{ $b['stok_second'] ?? 0 }})</option>
-                    @endforeach
-                </optgroup>
-            @endif
-        </select>
-        <input type="number" name="jumlah[]" class="form-control" value="1" min="1" style="max-width: 80px;">
-        <button type="button" class="btn btn-outline-danger hapus-baris">×</button>
-    </div>
-</template>
-<template id="tpl-kembali">
-    <div class="input-group">
-        <select name="barang_kembali_ids[]" class="form-select pilih-barang" required>
-            <option value="">Pilih barang kembali</option>
-            @foreach ($barangsKembali as $b)
-                <option value="{{ $b['id'] }}">{{ $b['nama_barang'] }}</option>
-            @endforeach
-        </select>
-        @if (config('api.kondisi_barang'))
-            <select name="barang_kembali_kondisi[]" class="form-select" style="max-width: 190px;" aria-label="Kondisi barang kembali">
-                @foreach (\App\Services\KehadiranLaporan::KONDISI_KEMBALI as $nilai => $label)
-                    <option value="{{ $nilai }}">{{ $label }}</option>
-                @endforeach
-            </select>
-        @endif
-        <input type="number" name="jumlah_kembali[]" class="form-control" value="1" min="1" style="max-width: 80px;">
-        <button type="button" class="btn btn-outline-danger hapus-baris">×</button>
-    </div>
-</template>
 @endsection
 
 @section('js')
@@ -143,15 +103,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (pakaiSelect2) {
         jQuery('.pilih-banyak').each(function () { jQuery(this).select2({ placeholder: this.dataset.placeholder, width: '100%' }); });
     }
-    document.querySelectorAll('[data-tambah]').forEach((btn) => btn.addEventListener('click', function () {
-        const jenis = this.dataset.tambah;
-        const baris = document.getElementById('tpl-' + jenis).content.firstElementChild.cloneNode(true);
-        document.getElementById('barang-' + jenis).appendChild(baris);
-        if (pakaiSelect2) jQuery(baris).find('.pilih-barang').select2({ width: 'resolve', dropdownAutoWidth: true });
-    }));
-    document.addEventListener('click', function (e) {
-        if (e.target.closest('.hapus-baris')) e.target.closest('.input-group').remove();
-    });
     const cek = document.getElementById('menggantikan');
     cek.addEventListener('change', () => { document.getElementById('alasan-wrap').style.display = cek.checked ? '' : 'none'; });
 });
