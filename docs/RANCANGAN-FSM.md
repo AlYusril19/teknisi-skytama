@@ -1028,7 +1028,7 @@ Tidak memakai master `jenis_pekerjaan` (milik Work Order/KPI) supaya bobot KPI t
   - lencana jenis di judul kartu;
   - pilihan koreksi jenis (kosong = biarkan isian teknisi);
   - nilai ini dikeluarkan dari `$request->all()` agar tidak ikut tersimpan lewat jalur reject.
-- **Daftar laporan admin**: kolom Jenis menampilkan lencana, dan ada filter *Semua Jenis Mitra / per jenis / Belum ditentukan* (`?jenis_mitra=`).
+- **Daftar laporan admin**: kolom Jenis menampilkan lencana, dan ada filter *Semua Jenis Mitra / per jenis / Belum ditentukan* (`?jenis_mitra=`). **Sejak 27 Des 2026** diganti filter *Jenis Pekerjaan* (`?pekerjaan=`) yang mencakup laporan biasa dan mitra (`LaporanKerja::scopeJenisPekerjaan`), ditambah *Biasa / Mitra* (`?kelompok=`). Tautan lama `?jenis_mitra=` tetap berlaku. Tombol **Kunci** menyimpan pilihan filter di cookie `kunci_filter_laporan` (per perangkat dan user, 1 tahun); kotak cari mencari di dalam filter itu. Tautan dashboard (tanggal, jenis, teknisi) mengabaikan kunci. Tes: `FilterJenisPekerjaanTest`.
 - **Rekap dashboard admin** (`AdminBerandaController`): pilihan *Jenis Report* bertambah *Migrasi*, *Mitra (semua)*, dan *Mitra · Perbaikan/Pemasangan/Migrasi/Pemutusan/Belum ditentukan* (`report=mitra:<jenis>`). Filter lama tidak berubah.
 - **Portal mitra** (`LaporanKerjaMitraController`, `mitra_laporan_kerja_index`), menu "Monitoring & Daftar Kegiatan":
   - kartu **Monitoring Pekerjaan {tahun}**: jumlah pekerjaan selesai per jenis, total pekerjaan, total jam kerja, dan tabel bulan × jenis. Angka bisa diklik untuk menyaring daftar. Rekap dibungkus try/catch;

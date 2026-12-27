@@ -6,29 +6,37 @@
   <div class="col-md-12">
     @include('admin.navbar_laporan_admin')
     <div class="card mt-3">
-        <div class="card-header d-flex justify-content-between align-items-center">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <h5 class="mb-0">Daftar Laporan Kerja</h5>
             <form action="{{ route('laporan-admin.index') }}" method="GET">
-                <div class="input-group">
-                    <input type="hidden" name="search" class="form-control" placeholder="jenis / kegiatan" value="{{ request('search') }}">
+                <div class="d-flex flex-wrap gap-2" data-filter-laporan>
+                    @php $adaFilter = request('filter') || $pekerjaan || $kelompok || request('mitra'); @endphp
+                    <div class="input-group w-auto flex-grow-1">
+                        <input type="search" name="search" class="form-control" style="min-width: 10rem" placeholder="{{ $adaFilter ? 'Cari di hasil filter' : 'Cari kegiatan' }}" aria-label="Cari laporan" value="{{ request('search') }}">
+                        <button type="submit" class="btn btn-outline-primary" title="Cari" aria-label="Cari"><i class="bx bx-search"></i></button>
+                    </div>
                     {{-- filter dari dashboard ikut terbawa saat pilihan lain diubah --}}
                     @foreach (['dari', 'sampai', 'jenis', 'teknisi'] as $kunci)
                         @if (request()->filled($kunci))<input type="hidden" name="{{ $kunci }}" value="{{ request($kunci) }}">@endif
                     @endforeach
-                    {{-- <button type="submit" class="btn btn-primary me-2"><i class="bx bx-search"></i></button> --}}
-                    <select name="filter" class="form-select me-2" onchange="this.form.submit()">
+                    <select name="filter" class="form-select w-auto flex-grow-1" onchange="this.form.submit()" aria-label="Lembur / kegiatan keluar">
                         <option value="">Semua Laporan</option>
                         <option value="lembur" {{ request('filter') == 'lembur' ? 'selected' : '' }}>Laporan Lembur</option>
                         <option value="transport" {{ request('filter') == 'transport' ? 'selected' : '' }}>Kegiatan Keluar</option>
                     </select>
-                    <select name="jenis_mitra" class="form-select me-2" onchange="this.form.submit()" title="Jenis pekerjaan mitra">
-                        <option value="">Semua Jenis Mitra</option>
-                        @foreach (\App\Models\LaporanKerja::JENIS_MITRA as $nilai => $label)
-                            <option value="{{ $nilai }}" @selected(request('jenis_mitra') === $nilai)>{{ $label }}</option>
+                    {{-- jenis pekerjaan berlaku untuk laporan biasa dan mitra; kelompok memisahkan keduanya --}}
+                    <select name="pekerjaan" class="form-select w-auto flex-grow-1" onchange="this.form.submit()" aria-label="Jenis pekerjaan">
+                        <option value="">Semua Jenis Pekerjaan</option>
+                        @foreach (\App\Models\LaporanKerja::JENIS_PEKERJAAN as $nilai => $label)
+                            <option value="{{ $nilai }}" @selected($pekerjaan === $nilai)>{{ $label }}</option>
                         @endforeach
-                        <option value="kosong" @selected(request('jenis_mitra') === 'kosong')>Belum ditentukan</option>
                     </select>
-                    <select name="mitra" class="form-select" onchange="this.form.submit()">
+                    <select name="kelompok" class="form-select w-auto flex-grow-1" onchange="this.form.submit()" aria-label="Laporan biasa atau mitra">
+                        <option value="">Biasa &amp; Mitra</option>
+                        <option value="biasa" @selected($kelompok === 'biasa')>Hanya Biasa</option>
+                        <option value="mitra" @selected($kelompok === 'mitra')>Hanya Mitra</option>
+                    </select>
+                    <select name="mitra" class="form-select w-auto flex-grow-1" onchange="this.form.submit()" aria-label="Mitra">
                         <option value="">Pilih Mitra</option>
                         @foreach (collect($customers)->filter(fn ($c) => pelangganDipilih($c, request('mitra'))) as $cust)
                             <option value="{{ $cust['id'] }}" {{ request('mitra') == $cust['id'] ? 'selected' : '' }}>{{ $cust['nama'] }}</option>
@@ -37,6 +45,11 @@
                             <option value="luar" @selected(request('mitra') === 'luar')>Mitra tidak terdaftar</option>
                         @endif
                     </select>
+                    @if ($terkunci)
+                        <button type="submit" name="kunci" value="0" class="btn btn-primary" title="Filter terkunci. Klik untuk membuka kunci"><i class="bx bx-lock-alt me-1"></i>Terkunci</button>
+                    @elseif ($adaFilter)
+                        <button type="submit" name="kunci" value="1" class="btn btn-outline-primary" title="Tetap pakai filter ini setiap halaman ini dibuka"><i class="bx bx-lock-open-alt me-1"></i>Kunci</button>
+                    @endif
                 </div>
             </form>
         </div>
@@ -172,6 +185,16 @@
                             </td>
                         </tr>
                     @endforeach
+                    @if ($laporan->isEmpty())
+                        <tr>
+                            <td colspan="8" class="text-center text-muted py-4">
+                                Tidak ada laporan yang cocok{{ request('search') ? ' dengan "' . request('search') . '"' : '' }}{{ $terkunci ? ' di filter yang terkunci' : '' }}.
+                                @if ($adaFilter && request('search'))
+                                    <br><a href="{{ route('laporan-admin.index', ['search' => request('search'), 'filter' => '', 'kunci' => '0']) }}">{{ $terkunci ? 'Buka kunci dan cari' : 'Cari' }} di semua laporan</a>
+                                @endif
+                            </td>
+                        </tr>
+                    @endif
                 </tbody>
             </table>
         </div>

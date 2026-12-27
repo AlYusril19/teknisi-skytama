@@ -32,6 +32,7 @@ class LaporanKerjaAdminController extends Controller
     public function index(Request $request)
     {
         $perPage = 15;
+        $terkunci = $this->kunciFilter($request);
         $customers = ApiResponse::get('/api/get-customer')->json();
         // Inisialisasi query
         $laporanQuery = LaporanKerja::query()->with(array_merge(['kendaraan', 'teknisi'], KehadiranLaporan::tersedia() ? ['kehadiran'] : [], JedaLaporan::tersedia() ? ['jeda'] : [], LaporanKerja::adaKolomMitraLuar() ? ['mitraLuar'] : []))->where('status', 'selesai');
@@ -59,13 +60,13 @@ class LaporanKerjaAdminController extends Controller
             });
         }
 
-        // filter jenis pekerjaan mitra ('kosong' = laporan mitra lama yang belum berjenis)
-        if (! LaporanKerja::adaKolomJenisMitra()) {
-            // sebelum migrate: filter jenis diabaikan
-        } elseif ($request->jenis_mitra === 'kosong') {
-            $laporanQuery->where('jenis_kegiatan', 'mitra')->whereNull('jenis_pekerjaan_mitra');
-        } elseif (array_key_exists((string) $request->jenis_mitra, LaporanKerja::JENIS_MITRA)) {
-            $laporanQuery->where('jenis_pekerjaan_mitra', $request->jenis_mitra);
+        // jenis pekerjaan: laporan biasa (jenis_kegiatan) dan laporan mitra (jenis_pekerjaan_mitra) sekaligus
+        [$pekerjaan, $kelompok] = $this->filterPekerjaan($request);
+        if ($pekerjaan !== '') {
+            $laporanQuery->jenisPekerjaan($pekerjaan);
+        }
+        if ($kelompok !== '') {
+            $laporanQuery->kelompokMitra($kelompok === 'mitra');
         }
 
         // Cek apakah mitra dipilih
@@ -117,8 +118,60 @@ class LaporanKerjaAdminController extends Controller
         // Tampilkan ke view
         return view('admin.admin_laporan_kerja_index', [
             'laporan' => $laporan,
-            'customers' => $customers
+            'customers' => $customers,
+            'pekerjaan' => $pekerjaan,
+            'kelompok' => $kelompok,
+            'terkunci' => $terkunci,
         ]);
+    }
+
+    private const FILTER_TERKUNCI = ['filter', 'pekerjaan', 'kelompok', 'mitra'];
+
+    /**
+     * Kunci filter daftar laporan (cookie per perangkat, berisi id user supaya tidak terbawa ke akun lain).
+     * kunci=1 / 0 dari tombol gembok. Selama terkunci: halaman yang dibuka tanpa pilihan filter memakai filter terkunci,
+     * dan mengubah pilihan ikut memperbarui kuncinya. Tautan dashboard (tanggal, jenis, teknisi) tidak terpengaruh,
+     * supaya jumlahnya tetap sama dengan angka yang diklik.
+     */
+    private function kunciFilter(Request $request): bool
+    {
+        $isi = json_decode((string) $request->cookie('kunci_filter_laporan'), true);
+        $tersimpan = is_array($isi) && (int) ($isi['user'] ?? 0) === (int) session('user_id')
+            ? array_filter(array_intersect_key((array) ($isi['filter'] ?? []), array_flip(self::FILTER_TERKUNCI)), 'is_string') : [];
+        $kunci = $request->input('kunci');
+        $request->query->remove('kunci'); // jangan terbawa ke tautan halaman berikutnya
+
+        if (! $request->hasAny(array_merge(self::FILTER_TERKUNCI, ['jenis_mitra', 'dari', 'sampai', 'jenis', 'teknisi'])) && $kunci === null) {
+            $request->merge($tersimpan);
+
+            return $tersimpan !== [];
+        }
+        if ($kunci === null && ($tersimpan === [] || ! $request->hasAny(self::FILTER_TERKUNCI))) {
+            return false;
+        }
+
+        $pilihan = $kunci === '0' ? [] : array_filter($request->only(self::FILTER_TERKUNCI), fn ($v) => is_string($v) && $v !== '');
+        \Illuminate\Support\Facades\Cookie::queue($pilihan === []
+            ? \Illuminate\Support\Facades\Cookie::forget('kunci_filter_laporan')
+            : cookie('kunci_filter_laporan', json_encode(['user' => (int) session('user_id'), 'filter' => $pilihan]), 60 * 24 * 365));
+
+        return $pilihan !== [];
+    }
+
+    /**
+     * Pilihan filter daftar laporan: [jenis pekerjaan, kelompok (mitra / biasa)]; nilai asing diabaikan.
+     * Tautan lama ?jenis_mitra=... tetap berarti "jenis itu, hanya mitra".
+     */
+    private function filterPekerjaan(Request $request): array
+    {
+        $pekerjaan = $request->input('pekerjaan');
+        $kelompok = $request->input('kelompok');
+        if (! $request->has('pekerjaan') && $request->filled('jenis_mitra')) {
+            [$pekerjaan, $kelompok] = [$request->input('jenis_mitra'), 'mitra'];
+        }
+        $pekerjaan = is_string($pekerjaan) && isset(LaporanKerja::JENIS_PEKERJAAN[$pekerjaan]) ? $pekerjaan : '';
+
+        return [$pekerjaan, in_array($kelompok, ['mitra', 'biasa'], true) ? $kelompok : ''];
     }
 
     /**

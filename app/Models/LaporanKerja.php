@@ -46,6 +46,9 @@ class LaporanKerja extends Model
         'pemutusan' => 'Pemutusan',
     ];
 
+    /** Pilihan filter jenis pekerjaan di daftar laporan admin, untuk laporan biasa dan mitra (scopeJenisPekerjaan). */
+    public const JENIS_PEKERJAAN = self::JENIS_MITRA + ['project' => 'Project', 'kosong' => 'Mitra belum ditentukan'];
+
     public const WARNA_JENIS_MITRA = ['perbaikan' => 'danger', 'pemasangan' => 'success', 'migrasi' => 'info', 'pemutusan' => 'dark'];
 
     public static function labelJenisMitra(?string $jenis): string
@@ -241,6 +244,21 @@ class LaporanKerja extends Model
     public function ditagihkan(): bool
     {
         return (bool) $this->customer_id || $this->isMitraLuar();
+    }
+
+    /**
+     * Jenis pekerjaan tanpa membedakan mitra: laporan biasa dari jenis_kegiatan, laporan mitra dari jenis_pekerjaan_mitra.
+     * "kosong" = laporan mitra yang jenisnya belum diisi.
+     */
+    public function scopeJenisPekerjaan($query, string $jenis)
+    {
+        $adaKolom = self::adaKolomJenisMitra(); // false sebelum migrate: hanya laporan biasa
+        if ($jenis === 'kosong') {
+            return $query->where('jenis_kegiatan', 'mitra')->when($adaKolom, fn ($q) => $q->whereNull('jenis_pekerjaan_mitra'));
+        }
+
+        return $query->where(fn ($q) => $q->where('jenis_kegiatan', $jenis)
+            ->when($adaKolom, fn ($w) => $w->orWhere('jenis_pekerjaan_mitra', $jenis)));
     }
 
     /** Kelompok antrean approval: laporan mitra (jenis mitra atau punya tagihan mitra) dan laporan biasa (selain itu). */
