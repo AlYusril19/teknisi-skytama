@@ -665,6 +665,25 @@ return [
             'bantuan' => ['kpi.*', 'kpi-skema.*', 'gaji-default.*', 'item-gaji.*', 'gaji-staff.*'],
         ],
 
+        'performa-teknisi' => [
+            'judul' => 'Performa teknisi',
+            'ikon' => 'bx-tachometer',
+            'kelompok' => 'admin',
+            'ringkas' => 'Membandingkan lama pengerjaan tiap orang pada pekerjaan serupa, dan melihat disiplin kerjanya.',
+            'untuk' => ['portal' => ['admin'], 'izin' => ['performa.lihat']],
+            'kata_kunci' => 'performa disiplin telat kehadiran kecepatan lama durasi pengerjaan tarik kabel meter htb perbandingan teknisi helper magang analisis',
+            'langkah' => [
+                'Buka **Performa Teknisi**, lalu pilih periode, jenis pekerjaan, kasus, atau panjang kabel.',
+                'Lihat kotak **uji akurasi** lebih dulu. Bila tertulis **Belum layak disimpulkan**, perpanjang periode atau longgarkan filter.',
+                'Baca kolom **Dibanding rata-rata tim**. **Belum bisa dibedakan** berarti selisihnya belum meyakinkan, bukan berarti sama.',
+                'Klik nama untuk melihat perbandingan dengan tiap orang dan kasus serupa yang dikerjakan orang lain.',
+                'Tabel **Disiplin kerja** menilai kehadiran dan catatan disiplin work order. Klik nama untuk melihat tiap kejadiannya.',
+            ],
+            'tips' => ['Halaman ini tidak terlihat oleh teknisi dan tidak memengaruhi KPI atau gaji.', 'Baca bersama kolom **Garansi**: cepat tetapi sering diulang bukan performa yang baik.'],
+            'tautan' => [['Performa teknisi', 'performa.index']],
+            'bantuan' => ['performa.*'],
+        ],
+
         'absensi-admin' => [
             'judul' => 'Mengelola absensi (admin)',
             'ikon' => 'bx-fingerprint',

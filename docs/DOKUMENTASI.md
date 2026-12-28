@@ -995,6 +995,15 @@ stateDiagram-v2
 
 **Hati-hati:** periode terkunci tidak berubah oleh perubahan skema/pengaturan. Perubahan rumus hanya berlaku saat periode draf dihitung ulang.
 
+### 12.3 Performa pengerjaan teknisi (`App\Services\Performa`, `/performa-teknisi`, Des 2026)
+
+- Analisis kecepatan per orang pada pekerjaan serupa, termasuk dari kerja tim, dan perkiraan lama tarik kabel. **Terpisah dari KPI**: tidak memengaruhi nilai, gaji, atau notifikasi, dan **teknisi tidak boleh diberi tahu** (jangan tampilkan di portal teknisi).
+- **Izin:** `performa.lihat`, tidak dimiliki role bawaan (superadmin dan role ber-izin `*` otomatis bisa). Tanpa migrasi, hanya membaca laporan `selesai`.
+- Kesimpulan cepat / lama hanya tampil bila uji akurasi pada filter itu minimal 80%.
+- **Disiplin kerja** (`DisiplinTeknisi`): kehadiran dari `HitungKpiAbsen` dan catatan disiplin WO, nilai 0–100 terpisah dari nilai KPI. Hanya mengikuti filter periode.
+- Aturan, rumus, dan hasil uji: [RANCANGAN-PERFORMA.md](RANCANGAN-PERFORMA.md).
+- Tes: `PerformaTeknisiTest`.
+
 ---
 
 ## 13. Jadwal kerja, shift, cuti/izin

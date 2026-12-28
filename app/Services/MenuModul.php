@@ -295,6 +295,7 @@ class MenuModul
                 'kpi_catatan' => $m('KPI', 'Catatan Disiplin', 'bx-error-circle', 'kpi.catatan', ['kpi.catatan*'], ['gaji'], 'kpi garansi'),
                 'kpi_skema' => $m('KPI', 'Skema KPI', 'bx-list-check', 'kpi-skema.index', ['kpi-skema.*'], ['gaji']),
                 'kpi_pengaturan' => $m('KPI', 'Pengaturan KPI', 'bx-slider', 'kpi.pengaturan', ['kpi.pengaturan*'], ['gaji']),
+                'performa' => $m('KPI', 'Performa Teknisi', 'bx-tachometer', 'performa.index', ['performa.*'], ['performa.lihat'], 'analisis kecepatan kabel durasi pengerjaan'),
                 'gaji' => $m('Gaji', 'Gaji Staff', 'bx-money', 'gaji-default.index', ['gaji-default.*', 'gaji-staff.*'], ['gaji']),
                 'item_gaji' => $m('Gaji', 'Item Gaji', 'bx-list-ul', 'item-gaji.index', ['item-gaji.*'], ['gaji']),
                 'magang' => $m('Divisi Magang', 'Ringkasan Magang', 'bx-group', 'divisi-magang.index', ['divisi-magang.index'], fn ($kode) => self::magang($kode)['lihat']),

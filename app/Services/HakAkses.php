@@ -55,6 +55,7 @@ class HakAkses
             'shift' => 'Shift kerja',
         ],
         'Sensitif' => [
+            'performa.lihat' => 'Performa teknisi: analisis kecepatan pengerjaan per orang (tidak terlihat oleh teknisi, tidak masuk KPI / gaji)',
             'gaji' => 'Gaji (item gaji, gaji staff)',
             'pengaturan_tagihan' => 'Pengaturan tagihan (rumus, lembur, markup) & pengaturan umum (tampilan admin, work order, persetujuan)',
             'sistem.status' => 'Status server (PHP, paket, penyimpanan, cron, API: hanya baca)',
@@ -247,6 +248,7 @@ class HakAkses
                     'pengaturan_tagihan' => 'pengaturan-tagihan.index',
                     'jenis_pekerjaan' => 'jenis-pekerjaan.index',
                     'audit.lihat' => 'audit-log.index',
+                    'performa.lihat' => 'performa.index',
                     'absen.setujui' => 'absensi.index',
                     'absen.kelola' => 'absensi.index',
                     'absen.pantau_magang' => 'pantau-absensi-magang.index',

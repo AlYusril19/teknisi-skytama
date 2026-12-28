@@ -313,6 +313,13 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     // admin Skytama memantau absensi divisi magang (hanya baca)
     Route::get('/absensi-magang', [\App\Http\Controllers\AbsensiController::class, 'index'])->name('pantau-absensi-magang.index')->middleware('izin:absen.pantau_magang');
 
+    // performa pengerjaan teknisi: analisis, tidak masuk KPI / gaji dan tidak terlihat teknisi (docs/RANCANGAN-PERFORMA.md)
+    Route::middleware('izin:performa.lihat')->prefix('performa-teknisi')->name('performa.')->controller(\App\Http\Controllers\PerformaTeknisiController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/{user}', 'show')->whereNumber('user')->name('show');
+        Route::post('/pengaturan', 'simpanPengaturan')->name('pengaturan');
+    });
+
     // catatan disiplin & garansi KPI teknisi: pemegang izin gaji (KPI) atau work order
     Route::get('/kpi-catatan', [\App\Http\Controllers\KpiCatatanController::class, 'index'])->name('kpi.catatan')->middleware('izin:gaji,work_order');
     Route::post('/kpi-catatan/{catatan}/putuskan', [\App\Http\Controllers\KpiCatatanController::class, 'putuskan'])->name('kpi.catatan.putuskan')->middleware('izin:gaji,work_order');

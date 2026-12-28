@@ -166,6 +166,7 @@
               $lihatKeuangan = punyaIzin('penagihan', 'pembayaran', 'reimburse', 'rekening_bank');
               $lihatSdm = punyaIzin('gaji', 'shift', 'hari_libur', 'absen.setujui', 'absen.kelola');
               $superadmin = session('user_role') === 'superadmin';
+              $lihatSdm = $lihatSdm || punyaIzin('performa.lihat');
               $lihatMaster = punyaIzin('biaya', 'kendaraan', 'jenis_pekerjaan', 'pengaturan_tagihan');
               $lihatSistem = punyaIzin('audit.lihat', 'sistem.status', 'pengaturan_tagihan') || $superadmin;
               $gangguanBelum = null;
@@ -407,6 +408,14 @@
                 </li>
                 @endif
               </ul>
+            </li>
+            @endif
+            @if (punyaIzin('performa.lihat'))
+            <li class="menu-item {{ \Route::is('performa.*') ? 'active' : '' }}">
+              <a href="{{ route('performa.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-tachometer"></i>
+                <div>Performa Teknisi</div>
+              </a>
             </li>
             @endif
             @if (punyaIzin('gaji'))
