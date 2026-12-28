@@ -2,7 +2,9 @@
 
 namespace App\Exceptions;
 
+use App\Services\FormKedaluwarsa;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -26,5 +28,8 @@ class Handler extends ExceptionHandler
         $this->reportable(function (Throwable $e) {
             //
         });
+
+        // "Page Expired" pada form: alihkan, supaya Refresh tidak mengirim ulang token lama.
+        $this->renderable(fn (HttpException $e, $request) => FormKedaluwarsa::alihkan($e, $request));
     }
 }

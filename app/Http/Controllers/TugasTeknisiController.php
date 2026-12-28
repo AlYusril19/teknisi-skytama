@@ -75,7 +75,9 @@ class TugasTeknisiController extends Controller
             : collect();
 
         return view('teknisi.tugas_show', ['wo' => $workOrder, 'nama' => $nama, 'ikut' => $ikut, 'catatan' => $catatan, 'garansiDari' => $garansiDari,
-            'mintaBantuan' => $mintaBantuan, 'calonBantuan' => $calonBantuan]);
+            'mintaBantuan' => $mintaBantuan, 'calonBantuan' => $calonBantuan,
+            // null = saklar mati / bukan tim / WO tidak berjalan
+            'barangWo' => $ikut && \App\Services\BarangWorkOrder::aktif() && \App\Services\BarangWorkOrder::bisaDicatat($workOrder) ? \App\Services\BarangWorkOrder::semua($workOrder) : null]);
     }
 
     public function ambil(WorkOrder $workOrder)
@@ -238,9 +240,22 @@ class TugasTeknisiController extends Controller
             'garansi_penyebab' => ['nullable', Rule::in(array_keys(\App\Models\WorkOrderCatatan::PENYEBAB))],
             'garansi_alasan' => 'nullable|string|max:1000',
             'garansi_bukti' => 'nullable|image|max:8192',
+            'jeda_alasan' => ['nullable', Rule::in(array_keys(\App\Services\JedaLaporan::ALASAN))],
+            'jeda_catatan' => 'nullable|string|max:250',
             'foto' => 'nullable|array|max:' . \App\Models\WorkOrderLog::FOTO_MAKS,
             'foto.*' => 'image|max:8192',
         ], [], ['garansi_bukti' => 'foto bukti penyebab', 'foto' => 'foto', 'foto.*' => 'foto']);
+
+        if ($data['aksi'] === 'proses' && (blank($data['catatan'] ?? null) || ! $request->hasFile('foto'))) {
+            return back()->withInput()->with('error', 'Masih dalam proses: tulis sudah sampai mana dan lampirkan minimal 1 foto.');
+        }
+
+        // barang belum dicatat siapa pun: teknisi harus menyatakan memang tidak memakai barang
+        $tanpaBarang = $data['aksi'] === 'selesai' && $workOrder->status === 'dikerjakan' && filled($data['catatan'] ?? null)
+            && \App\Services\BarangWorkOrder::aktif() && ! \App\Services\BarangWorkOrder::sudahDicatat($workOrder);
+        if ($tanpaBarang && ! $request->boolean('tanpa_barang')) {
+            return back()->withInput()->with('error', 'Belum ada barang yang dicatat. Catat barangnya, atau tekan Selesai lagi dan pilih "Tidak pakai barang".');
+        }
 
         // WO dalam masa garansi: penyebab kendala berulang wajib diisi saat Selesai
         $isiGaransi = $data['aksi'] === 'selesai' && $workOrder->garansi_dari_id && \App\Services\DisiplinWorkOrder::siap()
@@ -259,8 +274,10 @@ class TugasTeknisiController extends Controller
             }
         }
 
+        // break: catatannya sendiri, bukan catatan hasil kerja yang mungkin sudah diketik
+        $jeda = $data['aksi'] === 'tunda' && \App\Services\ProgresWorkOrder::aktif() ? $data['jeda_alasan'] ?? null : null;
         try {
-            AlurWorkOrder::aksiTeknisi($workOrder, $data['aksi'], $data['catatan'] ?? null);
+            AlurWorkOrder::aksiTeknisi($workOrder, $data['aksi'], $jeda ? $data['jeda_catatan'] ?? null : $data['catatan'] ?? null, $jeda);
         } catch (InvalidArgumentException $e) {
             if ($buktiPath) {
                 \Illuminate\Support\Facades\Storage::disk('public')->delete($buktiPath);
@@ -269,8 +286,15 @@ class TugasTeknisiController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
+        if ($tanpaBarang) {
+            AlurWorkOrder::catat($workOrder, 'barang', null, null, 'Tidak pakai barang (dinyatakan saat Selesai).');
+        }
+
         // foto dari kamera ikut tercatat di riwayat aksi ini (dikompres; gagal simpan foto tidak membatalkan aksi)
         $fotoGagal = $request->hasFile('foto') ? $this->simpanFotoLog($workOrder, $data['aksi'], $request->file('foto')) : null;
+        if ($data['aksi'] === 'selesai') {
+            \App\Services\LaporanDariWorkOrder::salinFoto($workOrder->fresh()); // foto Selesai baru tersimpan setelah draf dibuat
+        }
 
         // disiplin: lokasi GPS, status sekaligus, penyebab garansi. Gagal di sini tidak membatalkan aksi.
         $peringatan = [];
@@ -295,7 +319,8 @@ class TugasTeknisiController extends Controller
         }
         $pesan = [
             'mulai' => 'Pekerjaan dimulai.',
-            'tunda' => 'Pekerjaan ditunda.',
+            'tunda' => $jeda ? 'Break dimulai. Tekan "Lanjutkan kerja" saat mulai bekerja lagi.' : 'Pekerjaan ditunda.',
+            'proses' => 'Ditandai masih dalam proses. Batas waktunya dihitung ulang dari sekarang.',
             'selesai' => 'Pekerjaan selesai. Lanjutkan dengan membuat laporan kerja.',
         ][$data['aksi']];
         if ($data['aksi'] === 'selesai' && $workOrder->fresh()->laporan_kerja_id) {

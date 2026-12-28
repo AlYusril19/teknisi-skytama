@@ -3,8 +3,7 @@
 namespace App\Http\Controllers;
 
 use ApiResponse;
-use App\Models\LaporanKerja;
-use Carbon\CarbonInterval;
+use App\Services\BerandaTeknisi as Beranda;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -13,175 +12,26 @@ class TeknisiBerandaController extends Controller
 {
     private $routePrefix = 'teknisi';
     private $layout = 'layouts.app_sneat';
-    /**
-     * Display a listing of the resource.
-     */
+
+    /** Beranda teknisi: isinya dari App\Services\BerandaTeknisi (tiap bagian aman bila tabelnya belum ada). */
     public function index(Request $request)
     {
-        $userName = session('user_name'); // Ambil nama user dari session
-        $userRole = session('user_role'); // Ambil role user dari session
-        $userId = session('user_id');
-        $now = Carbon::now();
-        
-        // Jika ada filter bulan dan tahun dari request, gunakan itu
-        $bulanDipilih = $request->input('bulan', $now->month); // Default bulan sekarang
-        $tahunDipilih = $request->input('tahun', $now->year); // Default tahun sekarang
+        $uid = (int) session('user_id');
+        $periode = Beranda::periode($request->query('bulan'), $request->query('tahun'));
 
-        // Tentukan tanggal awal dan akhir periode
-        $tanggalAwal = Carbon::createFromDate($tahunDipilih, $bulanDipilih, 29)->subMonth()->startOfDay();
-        $tanggalAkhir = Carbon::createFromDate($tahunDipilih, $bulanDipilih, 28)->endOfDay();
-
-        // Tentukan tanggal awal dan akhir periode bulan sebelumnya
-        $tanggalAwalBulanLalu = $tanggalAwal->copy()->subMonth();
-        $tanggalAkhirBulanLalu = $tanggalAkhir->copy()->subMonth();
-
-        // Get laporan pending
-        $laporanReject = LaporanKerja::where('status', 'reject')
-            ->where('user_id', $userId)
-            ->count();
-
-        // Laporan untuk periode sekarang
-        $laporanSekarang = LaporanKerja::with(\App\Services\JedaLaporan::tersedia() ? ['teknisi', 'kehadiran', 'jeda'] : (\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi']))
-            ->where(function ($query) use ($tanggalAwal, $tanggalAkhir, $userId) {
-                $query->whereBetween('tanggal_kegiatan', [$tanggalAwal, $tanggalAkhir])
-                    ->where('status', 'selesai')
-                    ->where(function ($q) use ($userId) {
-                        $q->where('user_id', $userId)
-                            ->orWhereHas('teknisi', function ($subQuery) use ($userId) {
-                                $subQuery->where('teknisi_id', $userId);
-                            });
-                    });
-            })
-            ->get();
-        // jam milik user ini (tim susulan / pulang lebih awal), di memori saja
-        $laporanSekarang->each(fn ($l) => $l->terapkanJamUntuk($userId));
-
-
-        // Laporan untuk periode bulan sebelumnya
-        $laporanKemarin = LaporanKerja::with(\App\Services\JedaLaporan::tersedia() ? ['teknisi', 'kehadiran', 'jeda'] : (\App\Services\KehadiranLaporan::tersedia() ? ['teknisi', 'kehadiran'] : ['teknisi']))
-            ->where(function ($query) use ($tanggalAwalBulanLalu, $tanggalAkhirBulanLalu, $userId) {
-                $query->whereBetween('tanggal_kegiatan', [$tanggalAwalBulanLalu, $tanggalAkhirBulanLalu])
-                    ->where('status', 'selesai')
-                    ->where(function ($q) use ($userId) {
-                        $q->where('user_id', $userId)
-                            ->orWhereHas('teknisi', function ($subQuery) use ($userId) {
-                                $subQuery->where('teknisi_id', $userId);
-                            });
-                    });
-            })
-            ->get();
-        $laporanKemarin->each(fn ($l) => $l->terapkanJamUntuk($userId));
-
-        // laporan lembur
-        $jamLemburSekarang = $laporanSekarang->filter(function ($laporan) {
-            $jamSelesai = Carbon::parse($laporan->jam_selesai);
-            $jamMulai = Carbon::parse($laporan->jam_mulai);
-
-            // shifting
-            if ($laporan->shift === '1') {
-                // Kondisi: jam selesai lebih dari 16:00 atau di antara 00:00 dan 06:00
-                return $jamSelesai->format('H:i:s') > '16:00:00' || $jamSelesai->format('H:i:s') < $jamMulai->format('H:i:s');
-            } else {
-                // Kondisi: jam selesai lebih dari 16:00 atau di antara 00:00 dan 06:00
-                return $jamSelesai->format('H:i:s') > '21:00:00' || $jamSelesai->format('H:i:s') < $jamMulai->format('H:i:s');
-            }
-        });
-
-        $jamLemburKemarin = $laporanKemarin->filter(function ($laporan) {
-            $jamSelesai = Carbon::parse($laporan->jam_selesai);
-            $jamMulai = Carbon::parse($laporan->jam_mulai);
-
-            // shifting
-            if ($laporan->shift === '1') {
-                // Kondisi: jam selesai lebih dari 16:00 atau di antara 00:00 dan 06:00
-                return $jamSelesai->format('H:i:s') > '16:00:00' || $jamSelesai->format('H:i:s') < $jamMulai->format('H:i:s');
-            } else {
-                // Kondisi: jam selesai lebih dari 16:00 atau di antara 00:00 dan 06:00
-                return $jamSelesai->format('H:i:s') > '21:00:00' || $jamSelesai->format('H:i:s') < $jamMulai->format('H:i:s');
-            }
-        });
-
-        // Hitung jumlah laporan bulan berjalan dan kemarin
-        $jumlahLaporanSekarang = $laporanSekarang->count();
-        $jumlahLaporanKemarin = $laporanKemarin->count();
-
-        // Hitung persen perbandingan laporan kemarin dan sekarang
-        $bandingLaporan = $jumlahLaporanKemarin ? round(($jumlahLaporanSekarang - $jumlahLaporanKemarin) / $jumlahLaporanKemarin * 100, 2) : 0;
-
-        $totalJamKerjaSekarang = 0;
-        $totalJamKerjaKemarin = 0;
-
-        foreach ($laporanSekarang as $laporan) {
-            // lama kerja dari tanggal + jam, dikurangi waktu tunda / break
-            $jamMulai = Carbon::parse($laporan->jam_mulai);
-            $totalJamKerjaSekarang += $this->tanpaTunda($laporan, $jamMulai, $jamMulai, $jamMulai->copy()->addSeconds($laporan->durasiDetik()));
-        }
-        foreach ($laporanKemarin as $laporan) {
-            // lama kerja dari tanggal + jam, dikurangi waktu tunda / break
-            $jamMulai = Carbon::parse($laporan->jam_mulai);
-            $totalJamKerjaKemarin += $this->tanpaTunda($laporan, $jamMulai, $jamMulai, $jamMulai->copy()->addSeconds($laporan->durasiDetik()));
-        }
-
-        $bandingJamKerja = $totalJamKerjaKemarin ? round(($totalJamKerjaSekarang - $totalJamKerjaKemarin) / $totalJamKerjaKemarin * 100, 2) : 0;
-        // $totalJamKerjaSekarang = round($totalJamKerjaSekarang/3600,2);
-        $totalJamKerjaSekarang = formatDuration($totalJamKerjaSekarang);
-
-        $totalJamLemburSekarang = 0;
-        $totalJamLemburKemarin = 0;
-        foreach ($jamLemburSekarang as $laporan) {
-            $jamMulai = Carbon::parse($laporan->jam_mulai);
-            $jamSelesai = Carbon::parse($laporan->jam_selesai);
-            if ($laporan->shift === '1') {
-                $jamLembur = Carbon::parse('16:00');
-            } else {
-                $jamLembur = Carbon::parse('21:00');
-            }
-
-            // Tambahkan 1 hari jika jam selesai lebih kecil dari jam mulai
-            if ($jamSelesai < $jamMulai) {
-                $jamSelesai->addDay();
-            }
-
-            // Hitung durasi dan tambahkan ke total
-            if ($jamMulai > $jamLembur) {
-                $totalJamLemburSekarang += $this->tanpaTunda($laporan, $jamMulai, $jamMulai, $jamSelesai);
-            }else {
-                $totalJamLemburSekarang += $this->tanpaTunda($laporan, $jamMulai, $jamLembur, $jamSelesai);
-            }
-        }
-        foreach ($jamLemburKemarin as $laporan) {
-            $jamMulai = Carbon::parse($laporan->jam_mulai);
-            $jamSelesai = Carbon::parse($laporan->jam_selesai);
-            if ($laporan->shift === '1') {
-                $jamLembur = Carbon::parse('16:00');
-            } else {
-                $jamLembur = Carbon::parse('21:00');
-            }
-
-            // Tambahkan 1 hari jika jam selesai lebih kecil dari jam mulai
-            if ($jamSelesai < $jamMulai) {
-                $jamSelesai->addDay();
-            }
-
-            // Hitung durasi dan tambahkan ke total
-            $totalJamLemburKemarin += $this->tanpaTunda($laporan, $jamMulai, $jamMulai > $jamLembur ? $jamMulai : $jamLembur, $jamSelesai);
-        }
-        $bandingJamLembur = $totalJamLemburKemarin ? round(($totalJamLemburSekarang - $totalJamLemburKemarin) / $totalJamLemburKemarin * 100, 2) : 0;
-        // $totalJamLemburSekarang = round($totalJamLemburSekarang/3600,2);
-        $totalJamLemburSekarang = formatDuration($totalJamLemburSekarang);
-
-        return view('teknisi.dashboard',[
-            'userName' => $userName, 
-            'userRole' => $userRole,
-            'laporanReject' => $laporanReject,
-            'laporanSekarang' => $jumlahLaporanSekarang,
-            'bandingLaporan' => $bandingLaporan,
-            'totalJamKerjaSekarang' => $totalJamKerjaSekarang,
-            'bandingJamKerja' => $bandingJamKerja,
-            'totalJamLemburSekarang' => $totalJamLemburSekarang,
-            'bandingJamLembur' => $bandingJamLembur
+        return view('teknisi.dashboard', [
+            'userName' => session('user_name'),
+            'userRole' => session('user_role'),
+            'periode' => $periode,
+            'kinerja' => Beranda::aman('kinerja', fn () => Beranda::kinerja($uid, $periode)),
+            'hariIni' => Beranda::aman('hari ini', fn () => Beranda::hariIni($uid)),
+            'perlu' => Beranda::perluTindakan($uid),
+            'tugas' => Beranda::aman('tugas', fn () => Beranda::tugas($uid)),
+            'jadwal' => Beranda::aman('jadwal', fn () => Beranda::jadwal($uid), []),
+            'kpi' => Beranda::aman('kpi', fn () => Beranda::kpi($uid)),
+            'reimburse' => Beranda::aman('reimburse', fn () => Beranda::reimburse($uid), collect()),
+            'terakhir' => Beranda::aman('laporan terakhir', fn () => Beranda::laporanTerakhir($uid), collect()),
         ]);
-
     }
 
     /**
@@ -340,13 +190,5 @@ class TeknisiBerandaController extends Controller
     public function destroy(string $id)
     {
         //
-    }
-
-    /** Detik dari $dari sampai $sampai dikurangi waktu tunda / break; tanpa tunda = selisih biasa seperti dulu. */
-    private function tanpaTunda($laporan, Carbon $jamMulai, Carbon $dari, Carbon $sampai): int
-    {
-        $awal = $jamMulai->getTimestamp();
-
-        return max(0, $sampai->diffInSeconds($dari) - $laporan->detikJeda($dari->getTimestamp() - $awal, $sampai->getTimestamp() - $awal));
     }
 }

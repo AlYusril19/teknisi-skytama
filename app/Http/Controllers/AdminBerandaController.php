@@ -17,7 +17,7 @@ class AdminBerandaController extends Controller
     private $layout = 'layouts.app_sneat_admin';
     /**
      * Dashboard admin (Des 2026): kartu ringkasan + chart per izin, data dimuat lewat data().
-     * Parameter lama ?bulan=&tahun=&report= tetap berlaku (periode 27–26 seperti dulu).
+     * Parameter lama ?bulan=&tahun=&report= tetap berlaku (periode kerja, App\Services\PeriodeKerja).
      */
     public function index(Request $request)
     {
@@ -65,7 +65,7 @@ class AdminBerandaController extends Controller
             'tahun' => 'nullable|integer|min:2000|max:2100',
             'report' => 'nullable|string|max:40',
         ]);
-        // dulu cukup ?bulan=&tahun= untuk periode 27–26
+        // dulu cukup ?bulan=&tahun= untuk periode kerja
         $data['periode'] = $data['periode'] ?? 'siklus';
         $data['report'] = $data['report'] ?? 'semua';
 

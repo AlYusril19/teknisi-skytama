@@ -50,7 +50,7 @@
     function isi(p) {
       const foto = q('profilRekanFoto'); foto.replaceChildren();
       if (p.photo) {
-        const a = el('a'); a.href = p.photo; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Buka foto ukuran penuh';
+        const a = el('a'); a.href = p.photo; a.target = '_blank'; a.rel = 'noopener'; a.dataset.foto = ''; a.title = 'Buka foto ukuran penuh';
         const img = el('img'); img.src = p.photo; img.alt = 'Foto ' + p.name;
         img.onerror = () => foto.replaceChildren(el('span', 'avatar-initial bg-label-primary', inisial(p.name)));
         a.appendChild(img); foto.appendChild(a);

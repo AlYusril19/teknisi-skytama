@@ -381,14 +381,14 @@ class PersetujuanGaji
     // ---------- kabar ----------
 
     /** Akun aktif dengan role efektif superadmin / owner (role di web ini bisa berbeda dari Gudang). */
-    private static function penerimaPemutus(): Collection
+    public static function penerimaPemutus(string $izin = 'gaji'): Collection
     {
         return User::aktif()->where(fn ($q) => $q->whereIn('role', self::PEMUTUS)
             ->orWhereIn('id', PeranUser::whereIn('peran_kode', self::PEMUTUS)->select('user_id')))->get()
-            ->filter(function ($u) {
+            ->filter(function ($u) use ($izin) {
                 $role = HakAkses::peranUntuk($u->id, $u->role);
 
-                return self::pemutus($role) && HakAkses::punya('gaji', $role);
+                return self::pemutus($role) && HakAkses::punya($izin, $role);
             })->values();
     }
 

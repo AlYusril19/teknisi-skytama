@@ -332,13 +332,15 @@ class HitungKpi
 
             return $uid;
         };
+        // WO ajuan teknisi yang belum / tidak disetujui admin tidak dihitung di bagian mana pun (App\Services\PengajuanWo)
+        $belumSah = \App\Services\PengajuanWo::belumSah();
 
         // 1. Pengambilan / gabung dalam periode: kecepatan, telat, bonus luar jam
         $baris = WorkOrderTeknisi::whereBetween('created_at', [$awal, $akhir])->get();
         $woAmbil = WorkOrder::whereIn('id', $baris->pluck('work_order_id')->unique())->get()->keyBy('id');
         foreach ($baris as $t) {
             $wo = $woAmbil[$t->work_order_id] ?? null;
-            if (! $wo || $wo->status === 'dibatalkan') {
+            if (! $wo || $wo->status === 'dibatalkan' || isset($belumSah[$wo->id])) {
                 continue;
             }
             $u = $ambil($t->user_id);
@@ -347,8 +349,8 @@ class HitungKpi
                 $d[$u]['luar_jam']++;
                 $d[$u]['unit_bonus'] += $wo->urgen ? 2 : 1;
             }
-            // kecepatan hanya untuk yang mengambil sendiri (bukan ditugaskan admin, bukan gabung)
-            if ($t->utama && (int) $t->ditugaskan_oleh === (int) $t->user_id) {
+            // kecepatan hanya untuk yang mengambil sendiri (bukan ditugaskan admin, bukan gabung, bukan WO yang diajukan sendiri)
+            if (! \App\Services\PengajuanWo::ajuan($wo) && $t->utama && (int) $t->ditugaskan_oleh === (int) $t->user_id) {
                 $d[$u]['diambil']++;
                 if ($t->luar_jam_kerja === true) {
                     $d[$u]['tepat']++;
@@ -367,7 +369,8 @@ class HitungKpi
         }
 
         // 2. WO selesai dalam periode: penyelesaian, tepat jadwal
-        $selesai = WorkOrder::with('jenis', 'penugasan')->where('status', 'selesai')->whereBetween('selesai_at', [$awal, $akhir])->get();
+        $selesai = WorkOrder::with('jenis', 'penugasan')->where('status', 'selesai')->whereBetween('selesai_at', [$awal, $akhir])->get()
+            ->reject(fn ($w) => isset($belumSah[$w->id]))->values();
         $peran = self::peran($selesai->flatMap(fn ($w) => $w->penugasan->pluck('user_id'))->merge(array_keys($d))->all());
         // jadwal ulang (pelanggan tidak di rumah): tepat jadwal memakai jadwal terbaru; ditampilkan di rincian
         $ju = collect();
@@ -424,7 +427,7 @@ class HitungKpi
                 if ($wo && isset($adaGaransi[$wo->id])) {
                     continue;
                 }
-                if (! $wo || $wo->status !== 'selesai' || ! $wo->selesai_at || $wo->selesai_at->diffInDays($a->created_at, false) > $hari) {
+                if (! $wo || isset($belumSah[$wo->id]) || $wo->status !== 'selesai' || ! $wo->selesai_at || $wo->selesai_at->diffInDays($a->created_at, false) > $hari) {
                     continue;
                 }
                 $porsi = self::porsi($wo->penugasan, $peran + self::peran($wo->penugasan->pluck('user_id')->all()), $p);
@@ -441,7 +444,11 @@ class HitungKpi
         try {
             $tolak = AuditLog::where('aksi', 'laporan.reject')->whereBetween('created_at', [$awal, $akhir])->get();
             $pemilik = LaporanKerja::whereIn('id', $tolak->pluck('model_id')->filter())->pluck('user_id', 'id');
+            $laporanBelumSah = $belumSah ? WorkOrder::whereIn('id', array_keys($belumSah))->whereNotNull('laporan_kerja_id')->pluck('laporan_kerja_id')->flip()->all() : [];
             foreach ($tolak as $a) {
+                if (isset($laporanBelumSah[$a->model_id])) {
+                    continue;
+                }
                 $uid = $a->sesudah['user_id'] ?? ($pemilik[$a->model_id] ?? null);
                 if ($uid) {
                     $d[$ambil((int) $uid)]['revisi']++;
@@ -457,6 +464,9 @@ class HitungKpi
                 $catatan = \App\Models\WorkOrderCatatan::with('workOrder:id,nomor')->where('status', '!=', 'dikecualikan')
                     ->whereBetween('created_at', [$awal, $akhir])->orderBy('id')->get();
                 foreach ($catatan as $c) {
+                    if (isset($belumSah[$c->work_order_id]) || isset($belumSah[$c->referensi_wo_id ?? 0])) {
+                        continue;
+                    }
                     $u = $ambil((int) $c->user_id);
                     $d[$u]['aktif'] = true;
                     $d[$u]['disiplin'][$c->jenis] = round(($d[$u]['disiplin'][$c->jenis] ?? 0) + (float) $c->bobot, 2);

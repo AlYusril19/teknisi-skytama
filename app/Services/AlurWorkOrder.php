@@ -33,14 +33,24 @@ class AlurWorkOrder
     public const AKSI_TEKNISI = [
         'mulai' => [['ditugaskan', 'tertunda'], 'dikerjakan'],
         'tunda' => [['ditugaskan', 'dikerjakan'], 'tertunda'],
+        'proses' => [['dikerjakan'], 'dikerjakan'], // hanya bila ProgresWorkOrder::aktif()
         'selesai' => [['dikerjakan'], 'selesai'],
     ];
 
     public const LABEL_AKSI = [
         'mulai' => 'Mulai kerjakan',
         'tunda' => 'Tunda',
+        'proses' => 'Masih dalam proses',
         'selesai' => 'Selesai',
     ];
+
+    /** Aksi yang bisa ditekan teknisi pada status WO sekarang. @return string[] */
+    public static function aksiTersedia(WorkOrder $wo): array
+    {
+        $progres = ProgresWorkOrder::aktif();
+
+        return array_keys(array_filter(self::AKSI_TEKNISI, fn ($a, $k) => in_array($wo->status, $a[0], true) && ($k !== 'proses' || $progres), ARRAY_FILTER_USE_BOTH));
+    }
 
     /** Nomor unik PREFIX-YYMM-0001, berurutan per bulan. Panggil di dalam transaksi. */
     public static function nomorBaru(string $awalan = 'WO', string $model = WorkOrder::class): string
@@ -62,9 +72,9 @@ class AlurWorkOrder
         }
     }
 
-    public static function catat(WorkOrder $wo, string $aksi, ?string $dari, ?string $ke, ?string $catatan = null): void
+    public static function catat(WorkOrder $wo, string $aksi, ?string $dari, ?string $ke, ?string $catatan = null, array $tambahan = []): void
     {
-        WorkOrderLog::create([
+        WorkOrderLog::create($tambahan + [
             'work_order_id' => $wo->id,
             'aksi' => $aksi,
             'dari_status' => $dari,
@@ -259,21 +269,32 @@ class AlurWorkOrder
         self::kabari($wo, $wo->penugasan()->pluck('user_id')->all(), 'Anda ditugaskan');
     }
 
-    /** Aksi lapangan oleh teknisi yang sudah ikut di WO. */
-    public static function aksiTeknisi(WorkOrder $wo, string $aksi, ?string $catatan = null): void
+    /** Aksi lapangan oleh teknisi yang sudah ikut di WO. $jeda = alasan break (JedaLaporan::ALASAN) saat menunda. */
+    public static function aksiTeknisi(WorkOrder $wo, string $aksi, ?string $catatan = null, ?string $jeda = null): void
     {
-        if (! isset(self::AKSI_TEKNISI[$aksi])) {
+        if (! isset(self::AKSI_TEKNISI[$aksi]) || ($aksi === 'proses' && ! ProgresWorkOrder::aktif())) {
             throw new InvalidArgumentException('Aksi tidak dikenal.');
         }
         [$dariBoleh, $ke] = self::AKSI_TEKNISI[$aksi];
         if (! in_array($wo->status, $dariBoleh, true)) {
             throw new InvalidArgumentException('Status "' . (WorkOrder::STATUS[$wo->status] ?? $wo->status) . '" tidak bisa di-' . strtolower(self::LABEL_AKSI[$aksi]) . '.');
         }
+        if ($aksi === 'proses' && ProgresWorkOrder::baruDiperbarui($wo)) {
+            throw new InvalidArgumentException('Baru saja ditandai masih dalam proses.');
+        }
+        if ($aksi === 'proses' && blank($catatan)) {
+            throw new InvalidArgumentException('Tulis catatan: pekerjaan sudah sampai mana.');
+        }
+        $tambahan = [];
+        if ($aksi === 'tunda' && isset(JedaLaporan::ALASAN[$jeda]) && ProgresWorkOrder::aktif()) {
+            $tambahan = ['jeda_alasan' => $jeda];
+            $catatan = 'Break: ' . JedaLaporan::ALASAN[$jeda] . (filled($catatan) ? '. ' . trim($catatan) : '');
+        }
         if (in_array($aksi, ['tunda', 'selesai'], true) && blank($catatan)) {
             throw new InvalidArgumentException($aksi === 'tunda' ? 'Tulis alasan penundaan (mis. menunggu material).' : 'Tulis catatan hasil pekerjaan.');
         }
 
-        DB::transaction(function () use ($wo, $aksi, $ke, $catatan) {
+        DB::transaction(function () use ($wo, $aksi, $ke, $catatan, $tambahan) {
             $dari = $wo->status;
             $wo->status = $ke;
             if ($aksi === 'mulai' && ! $wo->mulai_at) {
@@ -283,7 +304,7 @@ class AlurWorkOrder
                 self::isiSelesai($wo, $catatan);
             }
             $wo->save();
-            self::catat($wo, $aksi, $dari, $ke, $catatan);
+            self::catat($wo, $aksi, $dari, $ke, $catatan, $tambahan);
         });
 
         if ($aksi === 'selesai') {
@@ -505,6 +526,11 @@ class AlurWorkOrder
 
     public static function batalkan(WorkOrder $wo, string $alasan): void
     {
+        if (PengajuanWo::menunggu($wo)) { // WO yang diajukan teknisi: membatalkan = menolak ajuannya
+            PengajuanWo::tolak($wo, $alasan);
+
+            return;
+        }
         if (! in_array($wo->status, WorkOrder::AKTIF, true)) {
             throw new InvalidArgumentException('Work order yang sudah selesai atau dibatalkan tidak bisa dibatalkan.');
         }

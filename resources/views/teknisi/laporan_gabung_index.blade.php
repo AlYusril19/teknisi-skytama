@@ -8,7 +8,7 @@
     </div>
     <div class="card-body">
         @if ($laporans->isEmpty())
-            <div class="alert alert-secondary mb-0">Belum ada laporan terbuka dalam {{ \App\Services\KehadiranLaporan::HARI_GABUNG }} hari terakhir. Jika Anda PIC pertama, buat laporan lewat <a href="{{ route('laporan.create') }}">Buat Laporan</a>.</div>
+            <div class="alert alert-secondary mb-0">Belum ada laporan terbuka dalam {{ \App\Services\KehadiranLaporan::HARI_GABUNG }} hari terakhir. Jika Anda PIC pertama, {!! \App\Services\PengajuanWo::aktif() ? 'mulai dari <a href="' . route('tugas.ajukan') . '">Ajukan WO</a>' : 'buat laporan lewat <a href="' . route('laporan.create') . '">Buat Laporan</a>' !!}.</div>
         @endif
         <div class="list-group">
             @foreach ($laporans as $l)

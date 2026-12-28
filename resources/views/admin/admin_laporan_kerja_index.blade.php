@@ -110,6 +110,7 @@
                             </td>
                             <td>
                                 {!! nl2br(e($data->keterangan_kegiatan)) !!}
+                                @include('layouts.partials.wo_laporan', ['wo' => $data->workOrder, 'ket' => $data->keterangan_kegiatan])
                                 @foreach ($data->support as $item)
                                     <p class="mb-0 text-primary">&commat;{{ $item['name'] }}</p>
                                 @endforeach

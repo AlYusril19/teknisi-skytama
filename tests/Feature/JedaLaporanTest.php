@@ -297,7 +297,7 @@ class JedaLaporanTest extends TestCase
         // periode dashboard teknisi: tanggal 29 s/d 28
         $periode = now()->day >= 29 ? now()->startOfMonth()->addMonth() : now();
         foreach ([501, 502] as $id) {
-            $this->masuk($id, 'staff')->get('/teknisi?bulan=' . $periode->month . '&tahun=' . $periode->year)->assertOk()->assertSee('25:00 Hours');
+            $this->masuk($id, 'staff')->get('/teknisi?bulan=' . $periode->month . '&tahun=' . $periode->year)->assertOk()->assertSee('25j');
         }
     }
 

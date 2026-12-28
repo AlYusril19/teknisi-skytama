@@ -71,6 +71,7 @@ class PelangganBillingController extends Controller
                 'alias' => $p['alias'] ?? null,
                 'telepon' => $p['phone'] ?? null,
                 'desa' => $p['village'] ?? null,
+                'alamat' => $p['address'] ?? null,
                 'status' => $p['status'] ?? null,
             ])->values(),
             'halaman' => (int) ($hasil['meta']['current_page'] ?? $halaman),

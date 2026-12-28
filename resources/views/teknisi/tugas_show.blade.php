@@ -2,7 +2,10 @@
 
 @section('content')
 @php
-    $aksi = $ikut ? collect(\App\Services\AlurWorkOrder::AKSI_TEKNISI)->filter(fn ($a) => in_array($wo->status, $a[0], true))->keys() : collect();
+    $aksi = $ikut ? collect(\App\Services\AlurWorkOrder::aksiTersedia($wo)) : collect();
+    $progres = \App\Services\ProgresWorkOrder::aktif(); // "Masih dalam proses" & pilihan Break
+    $maksJu = (int) \App\Services\Kpi\PengaturanKpi::get('kpi_maks_jadwal_ulang');
+    $sisaJu = max(0, $maksJu - $wo->jadwalUlang->count());
 @endphp
 @php
     $komentarWo = \App\Services\KomentarWorkOrder::adaTabel() && \App\Services\KomentarWorkOrder::bolehAkses($wo);
@@ -21,6 +24,17 @@
     </div>
 </div>
 
+@if (\App\Services\PengajuanWo::ajuan($wo))
+    <div class="alert alert-{{ ['menunggu' => 'info', 'disetujui' => 'success', 'ditolak' => 'danger'][$wo->pengajuan] ?? 'info' }} alert-tetap small mb-3">
+        @if ($wo->pengajuan === 'ditolak')
+            <strong>WO ajuan ini ditolak admin.</strong> Alasan: {{ $wo->pengajuan_catatan }}{{ $wo->laporan ? ' Laporan #' . $wo->laporan->id . ' ikut ditutup.' : '' }}
+        @elseif ($wo->pengajuan === 'disetujui')
+            WO ajuan ini sudah disetujui admin.
+        @else
+            <strong>WO ajuan, menunggu persetujuan admin.</strong> Lanjutkan pekerjaan dan laporannya seperti biasa. Dihitung di KPI setelah disetujui.
+        @endif
+    </div>
+@endif
 <div class="card mb-3">
     <div class="card-body">
         <div class="fw-semibold">{{ $wo->jenis->nama ?? '-' }}
@@ -121,7 +135,7 @@
                         {!! $c->badge() !!}
                     </div>
                     <div class="small text-muted">{{ $c->keterangan }}</div>
-                    @if ($c->alasan)<div class="small">Alasan: {{ $c->alasan }} @if ($c->bukti)<a href="{{ asset('storage/' . $c->bukti) }}" target="_blank">foto bukti</a>@endif</div>@endif
+                    @if ($c->alasan)<div class="small">Alasan: {{ $c->alasan }} @if ($c->bukti)<a href="{{ asset('storage/' . $c->bukti) }}" target="_blank" data-foto>foto bukti</a>@endif</div>@endif
                     @if ($c->catatan_admin)<div class="small">Admin: {{ $c->catatan_admin }}</div>@endif
                     @if ($c->status === 'aktif')
                         <details class="mt-1">
@@ -146,12 +160,16 @@
     </div>
 @endif
 
+@includeWhen(($barangWo ?? null) !== null, 'teknisi.partials.barang_wo')
+
 @if ($aksi->isNotEmpty())
     <div class="card mb-3">
         <div class="card-body">
             <form method="POST" action="{{ route('tugas.aksi', $wo->id) }}" enctype="multipart/form-data" id="formAksi">
                 @csrf
+                @if ($progres)<input type="hidden" name="jeda_alasan"><input type="hidden" name="jeda_catatan">@endif
                 <input type="hidden" name="lat"><input type="hidden" name="lng"><input type="hidden" name="akurasi"><input type="hidden" name="aksi" id="aksiDipilih">
+                @if (($barangWo ?? null) !== null)<input type="hidden" name="tanpa_barang" value="">@endif
                 @if ($perluPenyebab)
                     <div class="border border-warning rounded p-2 mb-3">
                         <label class="form-label small mb-1" for="garansi_penyebab">Penyebab kendala berulang <span class="text-danger">(wajib saat Selesai)</span></label>
@@ -163,22 +181,27 @@
                         <label class="form-label small mb-1">Foto bukti (wajib bila bukan kelalaian)</label>
                         <input type="file" class="form-control form-control-sm foto-tunggal" name="garansi_bukti" accept="image/*" capture="environment">
                     </div>
-                @endif                <label class="form-label" for="catatan">Catatan <span class="text-muted small">(wajib untuk Tunda & Selesai)</span></label>
+                @endif                <label class="form-label" for="catatan">Catatan <span class="text-muted small">(wajib untuk {{ $aksi->contains('proses') ? 'Masih dalam proses & Selesai' : ($progres ? 'Selesai' : 'Tunda & Selesai') }})</span></label>
                 <textarea class="form-control mb-2" id="catatan" name="catatan" rows="3" maxlength="2000" placeholder="mis. Kabel disambung ulang, 12 pelanggan normal kembali">{{ old('catatan') }}</textarea>
                 {{-- foto dari kamera (opsional), ikut tercatat di riwayat; dikompres di HP & server --}}
                 <div class="mb-3">
                     <label class="btn btn-sm btn-outline-secondary mb-0" for="fotoAksi"><i class="bx bx-camera me-1"></i> Ambil foto</label>
                     <input type="file" class="d-none" id="fotoAksi" name="foto[]" accept="image/*" capture="environment" multiple>
-                    <span class="small text-muted ms-1">opsional, maks {{ \App\Models\WorkOrderLog::FOTO_MAKS }} foto (mis. kondisi sebelum / sesudah)</span>
+                    <span class="small text-muted ms-1">{{ $aksi->contains('proses') ? 'wajib untuk Masih dalam proses' : 'opsional' }}, maks {{ \App\Models\WorkOrderLog::FOTO_MAKS }} foto (mis. kondisi sebelum / sesudah)</span>
                     <div class="foto-pratinjau-list mt-2" id="fotoAksiPratinjau"></div>
                 </div>
+                @if ($aksi->contains('proses'))<div class="small text-danger mb-2 d-none" id="kurangProses" role="alert"></div>@endif
                 <div class="d-flex flex-wrap gap-2">
                     @foreach ($aksi as $a)
-                        <button type="button" data-aksi="{{ $a }}" class="btn btn-aksi {{ $a === 'selesai' ? 'btn-success' : ($a === 'tunda' ? 'btn-outline-warning' : 'btn-primary') }}">
-                            {{ \App\Services\AlurWorkOrder::LABEL_AKSI[$a] }}
+                        <button type="button" data-aksi="{{ $a }}" class="btn btn-aksi {{ $a === 'selesai' ? 'btn-success' : ($a === 'tunda' ? 'btn-outline-warning' : ($a === 'proses' ? 'btn-outline-primary' : 'btn-primary')) }}">
+                            {{ $progres && $a === 'mulai' && $wo->status === 'tertunda' ? 'Lanjutkan kerja' : \App\Services\AlurWorkOrder::LABEL_AKSI[$a] }}
                         </button>
                     @endforeach
                 </div>
+                @if ($aksi->contains('proses'))
+                    <div class="small text-muted mt-2">Pekerjaan masih lama? Tulis sudah sampai mana, ambil foto, lalu tekan <strong>Masih dalam proses</strong>. Catatan dan fotonya otomatis masuk ke laporan.
+                        @if ($batasWo = \App\Services\TutupOtomatis::infoWo($wo)) Batas waktu sekarang <strong>{{ $batasWo['batas']->format('d-m H:i') }}</strong>; setiap ditekan menjadi {{ (int) \App\Services\Kpi\PengaturanKpi::get('kpi_tutup_kerja_jam') }} jam lagi.@endif</div>
+                @endif
                 <div class="small text-muted mt-2" id="infoLokasi"><i class="bx bx-current-location"></i> Tombol Mulai & Selesai mencatat lokasi GPS Anda. Tekan saat berada di lokasi pekerjaan.</div>
             </form>
         </div>
@@ -212,36 +235,14 @@
     </div>
 @endif
 
-@if ($ikut && in_array($wo->status, ['ditugaskan', 'dikerjakan', 'tertunda'], true))
-    @php
-        $maksJu = (int) \App\Services\Kpi\PengaturanKpi::get('kpi_maks_jadwal_ulang');
-        $sisaJu = max(0, $maksJu - $wo->jadwalUlang->count());
-    @endphp
+{{-- pilihan Break aktif: jadwal ulang ada di popup Tunda --}}
+@if ($ikut && in_array($wo->status, ['ditugaskan', 'dikerjakan', 'tertunda'], true) && ! ($progres && $aksi->contains('tunda')))
     <div class="card mb-3">
         <div class="card-body">
             <h6 class="mb-1"><i class="bx bx-calendar-x"></i> Pelanggan tidak di rumah?</h6>
             <p class="small text-muted mb-2">Jadwalkan ulang dengan foto bukti (mis. depan rumah). Tidak mengurangi KPI: tepat jadwal dihitung dari jadwal baru.
                 Admin dikabari dan bisa menolak bila tidak sesuai. Sisa {{ $sisaJu }} dari {{ $maksJu }} kali untuk WO ini.</p>
-            @if ($sisaJu > 0)
-                <form method="POST" action="{{ route('tugas.jadwal-ulang', $wo->id) }}" enctype="multipart/form-data" class="row g-2">
-                    @csrf
-                    <div class="col-md-4">
-                        <label class="form-label small mb-1">Jadwal baru</label>
-                        <input type="datetime-local" class="form-control form-control-sm" name="jadwal_baru" value="{{ old('jadwal_baru') }}" required>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small mb-1">Foto bukti (wajib)</label>
-                        <input type="file" class="form-control form-control-sm foto-tunggal" name="foto" accept="image/*" capture="environment" required>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label small mb-1">Alasan</label>
-                        <input type="text" class="form-control form-control-sm" name="alasan" maxlength="500" value="{{ old('alasan') }}" required placeholder="mis. rumah kosong, ditelepon tidak aktif">
-                    </div>
-                    <div class="col-12"><button class="btn btn-outline-warning btn-sm" onclick="return confirm('Jadwalkan ulang WO ini?')">Jadwalkan ulang</button></div>
-                </form>
-            @else
-                <div class="small text-danger">Batas jadwal ulang tercapai. Hubungi admin untuk mengubah jadwal.</div>
-            @endif
+            @include('teknisi.partials.form_jadwal_ulang')
         </div>
     </div>
 @endif
@@ -280,7 +281,7 @@
     <ul class="list-group list-group-flush small">
         @foreach ($wo->log as $l)
             <li class="list-group-item">
-                <strong>{{ ucfirst(str_replace('_', ' ', $l->aksi)) }}</strong> · {{ $l->user_nama }} · {{ $l->created_at?->format('d-m H:i') }}
+                <strong>{{ \App\Services\ProgresWorkOrder::label($l->aksi) }}</strong> · {{ $l->user_nama }} · {{ $l->created_at?->format('d-m H:i') }}
                 @if ($l->catatan)<div class="text-muted" style="white-space: pre-line">{{ $l->catatan }}</div>@endif
                 @include('layouts.partials.foto_log', ['log' => $l])
             </li>
@@ -289,6 +290,28 @@
 </div>
 @endsection
 
+@if (($barangWo ?? null) !== null && $barangWo->isEmpty() && $aksi->contains('selesai'))
+{{-- ditanya sebelum Selesai bila tim belum mencatat barang apa pun --}}
+<div class="modal fade" id="modalTanpaBarang" tabindex="-1" aria-labelledby="judulTanpaBarang" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="judulTanpaBarang">Tidak pakai barang?</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                Belum ada barang yang dicatat untuk pekerjaan ini.
+                <div class="small text-muted mt-2 d-none" id="infoFotoBarang">Bila mencatat barang dulu, foto yang sudah dipilih perlu dipilih ulang.</div>
+            </div>
+            <div class="modal-footer flex-column align-items-stretch gap-2">
+                <a href="{{ route('tugas.barang', $wo->id) }}" class="btn btn-primary m-0 ke-barang">Catat barang dulu</a>
+                <button type="button" class="btn btn-outline-secondary m-0" id="tanpaBarang">Tidak pakai barang, selesaikan</button>
+            </div>
+        </div>
+    </div>
+</div>
+@endif
+@includeWhen($progres && $aksi->contains('tunda'), 'teknisi.partials.modal_tunda')
 @section('js')
 <style>
     .foto-pratinjau-list { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -321,8 +344,47 @@ document.querySelectorAll('input.foto-tunggal').forEach((input) => input.addEven
     const form = document.getElementById('formAksi');
     if (!form) return;
     const kirim = (aksi) => { document.getElementById('aksiDipilih').value = aksi; form.submit(); };
+    // catatan yang sudah diketik tidak hilang saat pindah ke halaman catat barang
+    const kunciCatatan = 'catatan-wo-{{ $wo->id }}-{{ session('user_id') }}';
+    try {
+        const simpanan = sessionStorage.getItem(kunciCatatan);
+        if (simpanan && !form.catatan.value) form.catatan.value = simpanan;
+        sessionStorage.removeItem(kunciCatatan);
+        document.querySelectorAll('.ke-barang').forEach((a) => a.addEventListener('click', () => sessionStorage.setItem(kunciCatatan, form.catatan.value)));
+    } catch (e) { /* penyimpanan browser diblokir: lanjut tanpa salinan */ }
+    const tanya = document.getElementById('modalTanpaBarang');
+    const tunda = window.bootstrap && document.getElementById('modalTunda');
+    if (tunda) {
+        tunda.querySelectorAll('[name=pilih_tunda]').forEach((r) => r.addEventListener('change', () =>
+            tunda.querySelectorAll('[data-tunda]').forEach((d) => d.classList.toggle('d-none', d.dataset.tunda !== r.value))));
+        document.getElementById('mulaiBreak').addEventListener('click', (e) => {
+            e.target.disabled = true;
+            form.jeda_alasan.value = document.getElementById('pilihJeda').value;
+            form.jeda_catatan.value = document.getElementById('catatanJeda').value;
+            try { sessionStorage.setItem(kunciCatatan, form.catatan.value); } catch (x) { /* catatan hasil kerja tidak tersalin */ }
+            kirim('tunda');
+        });
+        if (tunda.dataset.buka === '1') bootstrap.Modal.getOrCreateInstance(tunda).show();
+    }
     form.querySelectorAll('.btn-aksi').forEach((b) => b.addEventListener('click', () => {
         const aksi = b.dataset.aksi;
+        if (aksi === 'tunda' && tunda) { bootstrap.Modal.getOrCreateInstance(tunda).show(); return; }
+        if (aksi === 'proses') {
+            const kurang = [];
+            if (!form.catatan.value.trim()) kurang.push('tulis di Catatan sudah sampai mana');
+            if (!document.getElementById('fotoAksi').files.length) kurang.push('ambil minimal 1 foto');
+            const info = document.getElementById('kurangProses');
+            info.classList.toggle('d-none', !kurang.length);
+            info.textContent = kurang.length ? 'Sebelum menekan Masih dalam proses: ' + kurang.join(' dan ') + '.' : '';
+            if (kurang.length) { if (!form.catatan.value.trim()) form.catatan.focus(); return; }
+            b.disabled = true;
+        }
+        if (aksi === 'selesai' && tanya && window.bootstrap && form.catatan.value.trim() && !form.tanpa_barang.value) {
+            document.getElementById('infoFotoBarang').classList.toggle('d-none', !document.getElementById('fotoAksi').files.length);
+            document.getElementById('tanpaBarang').onclick = () => { form.tanpa_barang.value = '1'; bootstrap.Modal.getInstance(tanya).hide(); b.click(); };
+            bootstrap.Modal.getOrCreateInstance(tanya).show();
+            return;
+        }
         if (!['mulai', 'selesai'].includes(aksi) || !navigator.geolocation) { kirim(aksi); return; }
         form.querySelectorAll('.btn-aksi').forEach((x) => x.disabled = true);
         b.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Mengambil lokasi…';

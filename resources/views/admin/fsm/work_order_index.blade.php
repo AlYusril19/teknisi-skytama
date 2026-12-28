@@ -54,6 +54,10 @@
         <a href="{{ route('work-order.index', ['status' => $k]) }}" class="btn btn-sm {{ $status === $k ? 'btn-primary' : 'btn-outline-secondary' }}">{{ $v }} <span class="ms-1">{{ $rekap[$k] ?? 0 }}</span></a>
     @endforeach
     <a href="{{ route('work-order.index', ['status' => 'semua']) }}" class="btn btn-sm {{ $status === 'semua' ? 'btn-primary' : 'btn-outline-secondary' }}">Semua</a>
+    @php $ajuan = \App\Services\PengajuanWo::jumlahMenunggu(); @endphp
+    @if ($ajuan || $status === 'ajuan')
+        <a href="{{ route('work-order.index', ['status' => 'ajuan']) }}" class="btn btn-sm {{ $status === 'ajuan' ? 'btn-primary' : 'btn-outline-warning' }}">Ajuan teknisi <span class="ms-1">{{ $ajuan }}</span></a>
+    @endif
     @if ($status === 'berjalan')
         {{-- C6: filter dari kartu Beranda Kerja --}}
         <span class="btn btn-sm btn-primary disabled">Ditugaskan + Dikerjakan</span>
@@ -131,7 +135,7 @@
                                 <span class="badge bg-label-danger">belum diambil</span>
                             @endforelse
                         </td>
-                        <td>{!! $w->badgeStatus() !!}</td>
+                        <td>{!! $w->badgeStatus() !!}@if (\App\Services\PengajuanWo::ajuan($w))<div class="mt-1">{!! \App\Services\PengajuanWo::lencana($w) !!}</div>@endif</td>
                         <td class="text-end">
                             @php $tolakSelesai = in_array($w->status, \App\Services\AlurWorkOrder::BERJALAN, true) ? \App\Services\AlurWorkOrder::alasanTidakBisaSelesaiAdmin($w) : 'x'; @endphp
                             @if ($tolakSelesai === null)

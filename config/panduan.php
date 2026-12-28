@@ -105,7 +105,7 @@ return [
             'untuk' => ['portal' => ['teknisi']],
             'kata_kunci' => 'buat laporan baru kirim draft simpan foto dokumentasi barang keluar barang kembali rekan helper kendaraan jam mulai selesai tunda break istirahat hujan beda jam ditolak reject perbaiki edit status pending selesai',
             'langkah' => [
-                'Buka menu **Laporan Kerja → Laporan Kegiatan**, lalu klik **Buat Laporan**.',
+                'Buka menu **Laporan Kerja → Laporan Kegiatan**, lalu klik **Buat Laporan**. Bila tombolnya bertuliskan **Ajukan WO**, laporan dimulai dari work order: lihat panduan **Tugas / work order**.',
                 'Pilih **jenis kegiatan**. Untuk pekerjaan mitra, pilih **customer** dan **jenis pekerjaan** (perbaikan, pemasangan, migrasi, atau pemutusan).',
                 'Isi **tanggal, jam mulai, dan jam selesai**. Pekerjaan lewat tengah malam tetap bisa dicatat.',
                 'Bila pekerjaan sempat berhenti (istirahat, hujan, menunggu barang), klik **Tambah tunda / break**. Bisa lebih dari sekali, dan tidak dihitung sebagai jam kerja.',
@@ -118,6 +118,7 @@ return [
             ],
             'tips' => [
                 'Laporan hanya bisa diubah saat masih **draft** atau **ditolak**. Laporan ditolak ditandai merah di menu; buka, perbaiki, lalu kirim lagi.',
+                'Laporan **ditutup** berarti work order yang Anda ajukan ditolak admin. Alasannya tampil di daftar, dan laporan itu tidak bisa dikirim lagi.',
                 'Satu pekerjaan cukup **satu laporan**. Tim yang datang belakangan memakai **Gabung Laporan Tim**, bukan laporan baru.',
                 'Laporan tim yang sudah selesai bisa dilihat di **Riwayat Laporan**.',
             ],
@@ -131,7 +132,7 @@ return [
                 'mulai' => 'laporan.index',
                 'langkah' => [
                     ['@rute:laporan.index', 'Menu Laporan Kegiatan: daftar laporan milik Anda dan laporan yang menandai Anda.'],
-                    ['a.btn[href$="/laporan/create"]', 'Klik tombol ini untuk membuat laporan baru.'],
+                    ['a.btn[href$="/laporan/create"], a.btn[href$="/tugas-ajukan"]', 'Klik tombol ini untuk memulai laporan baru.'],
                     ['input[name="search"]', 'Cari laporan lama dengan kata kunci.'],
                     ['[data-bs-target="#laporanModal"]', 'Tombol Detail membuka isi laporan, foto, dan komentar.'],
                 ],
@@ -172,7 +173,7 @@ return [
             'kelompok' => 'pekerjaan',
             'ringkas' => 'Mengambil tugas, mulai, tunda atau jadwal ulang, gabung, dan menyelesaikan work order.',
             'untuk' => ['portal' => ['teknisi']],
-            'kata_kunci' => 'tugas work order wo ambil mulai kerjakan tunda jadwal ulang selesai gabung pelanggan tidak di rumah prioritas darurat',
+            'kata_kunci' => 'ajukan wo ditelepon client langsung dadakan tugas work order wo ambil mulai kerjakan tunda jadwal ulang selesai gabung pelanggan tidak di rumah prioritas darurat',
             'langkah' => [
                 'Buka menu **Tugas**. Angka di menu = tugas Anda yang berjalan dan tugas yang belum diambil siapa pun.',
                 'Pilih tugas, lalu klik **Ambil** untuk mengambilnya (atau tunggu ditugaskan admin).',
@@ -180,10 +181,15 @@ return [
                 'Pelanggan tidak di rumah? Pilih **Jadwal ulang**: wajib foto, alasan, dan jadwal baru (maksimal 2 kali per tugas).',
                 'Butuh bantuan? Teknisi lain bisa **Gabung** selama tugas berjalan.',
                 'Setelah beres, klik **Selesai**. Draf laporan kerja bisa dibuat otomatis dari tugas ini.',
+                'Dihubungi langsung oleh pelanggan? Klik **Ajukan WO** (bila tombolnya tampil), pilih pelanggan, lalu langsung bekerja. Admin menyetujui WO dan laporannya nanti sekaligus.',
             ],
             'tips' => [
                 'Kerjakan tugas **darurat** dan **tinggi** lebih dulu; urutan daftar sudah disusun menurut prioritas.',
                 'Jadwal ulang yang sah tidak dihitung telat di KPI.',
+                'Lokasi terisi sendiri dari alamat pelanggan. Klik **Ubah** hanya bila pekerjaannya di tempat lain.',
+                'Ajukan WO **sebelum** mulai bekerja. Jam mulai yang dimundurkan terlihat oleh admin.',
+                'WO yang Anda ajukan baru dihitung di KPI setelah disetujui. Bila ditolak, laporannya ikut ditutup.',
+                'Pelanggan tidak ada di daftar? Minta admin mendaftarkannya; nama tidak bisa diketik sendiri.',
             ],
             'tautan' => [['Daftar tugas', 'tugas.index']],
             'bantuan' => ['tugas.*'],
@@ -484,7 +490,7 @@ return [
             'kelompok' => 'admin',
             'ringkas' => 'Memeriksa laporan teknisi lalu Accept, Reject, atau Cancel.',
             'untuk' => ['portal' => ['admin'], 'izin' => ['laporan.approve', 'laporan.lihat']],
-            'kata_kunci' => 'approval approve accept reject tolak cancel batal antrean menunggu laporan shift diskon tagihan pratinjau koreksi kendaraan riwayat',
+            'kata_kunci' => 'wo ajuan teknisi setujui tolak wo approval approve accept reject tolak cancel batal antrean menunggu laporan shift diskon tagihan pratinjau koreksi kendaraan riwayat',
             'langkah' => [
                 'Buka **Laporan Kerja → Menunggu Approval**. Angka kuning = jumlah laporan yang menunggu.',
                 'Buka laporan, periksa jam, rekan, barang, foto, dan kendaraan.',
@@ -492,9 +498,12 @@ return [
                 'Klik **Accept**: tagihan dihitung dan barang dikirim ke Gudang.',
                 'Ada yang salah? Klik **Reject** dan tulis alasannya; teknisi mendapat notifikasi untuk memperbaiki.',
                 'Laporan yang sudah di-accept bisa di-**Cancel** selama belum masuk penagihan.',
+                'Laporan berlabel **Diajukan teknisi** berasal dari WO buatan teknisi sendiri. Periksa tandanya, betulkan jenis pekerjaan bila keliru, lalu klik **Setujui laporan & WO**.',
+                'WO ajuan yang tidak sah: klik **Tolak WO** dan tulis alasannya. WO dibatalkan dan laporannya ditutup permanen. Untuk kesalahan kecil cukup **Minta revisi**.',
             ],
             'tips' => [
                 'Semua laporan (termasuk yang sudah selesai) ada di **Riwayat Laporan**.',
+                'Putuskan semua WO ajuan sebelum mengunci KPI. Yang disetujui setelah periode dikunci tidak ikut terhitung.',
             ],
             'tautan' => [
                 ['Menunggu approval', 'laporan-admin.create', 'izin' => ['laporan.approve']],
@@ -520,6 +529,7 @@ return [
             'kata_kunci' => 'work order wo buat tugaskan teknisi batalkan jadwal ulang tolak prioritas booking mitra desa massal',
             'langkah' => [
                 'Buka **Work Order**, klik **Buat**. Pilih pelanggan / desa, jenis pekerjaan, prioritas, dan jadwal.',
+                'Lokasi terisi sendiri dari alamat pelanggan. Klik **Ubah** hanya bila pekerjaannya di tempat lain.',
                 'Tugaskan teknisi, atau biarkan teknisi mengambil sendiri.',
                 'Pantau status: belum diambil → sudah diambil → dikerjakan → selesai.',
                 'Teknisi meminta **jadwal ulang**? Anda bisa **menolaknya** agar jadwal kembali semula.',
@@ -679,19 +689,21 @@ return [
             'kelompok' => 'admin',
             'ringkas' => 'Menyusun jadwal staf, mengatur shift, menyetujui cuti, dan mencatat hari libur.',
             'untuk' => ['portal' => ['admin'], 'izin' => ['shift', 'hari_libur']],
-            'kata_kunci' => 'jadwal kerja shift pola mingguan roster cuti izin sakit setujui tolak hari libur cuti bersama ekspor impor csv',
+            'kata_kunci' => 'jadwal kerja shift pola mingguan roster cuti izin sakit setujui tolak hari libur cuti bersama ekspor impor csv periode kerja tanggal rekap',
             'langkah' => [
                 'Buka **Jadwal & Jam Kerja → Jadwal Kerja**. Atur **pola mingguan** atau ubah per tanggal.',
                 'Pengajuan cuti/izin/sakit staf muncul di halaman yang sama: **Setujui** atau **Tolak**.',
                 'Jadwal bisa diekspor/impor lewat **CSV**.',
                 'Jam masuk-pulang tiap shift diatur di **Shift Kerja**; tanggal merah di **Hari Libur**.',
+                'Rentang tanggal rekap di dashboard (misalnya 27–26) diatur di **Periode Kerja**. Perubahan dari admin menunggu persetujuan superadmin / owner.',
             ],
             'tautan' => [
                 ['Jadwal kerja', 'jadwal-kerja.index', 'izin' => ['shift']],
                 ['Shift kerja', 'shift-kerja.index', 'izin' => ['shift']],
+                ['Periode kerja', 'periode-kerja.index', 'izin' => ['shift']],
                 ['Hari libur', 'hari-libur.index', 'izin' => ['hari_libur']],
             ],
-            'bantuan' => ['jadwal-kerja.*', 'shift-kerja.*', 'hari-libur.*'],
+            'bantuan' => ['jadwal-kerja.*', 'shift-kerja.*', 'periode-kerja.*', 'hari-libur.*'],
         ],
 
         'divisi-magang' => [

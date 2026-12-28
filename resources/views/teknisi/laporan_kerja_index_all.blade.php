@@ -77,6 +77,7 @@
                             @if ($lewatMalam) → {{ $tanggal->copy()->addDay()->translatedFormat('d M Y') }}@endif
                             · <i class="bx bx-time-five"></i> {{ $jam }}
                         </small>
+                        @include('layouts.partials.wo_laporan', ['wo' => $data->workOrder, 'ket' => $data->keterangan_kegiatan])
                         <div class="lk-ket mt-1" title="{{ $data->keterangan_kegiatan }}">{{ $data->keterangan_kegiatan }}</div>
                     </div>
                     <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0 ms-auto" data-bs-toggle="modal" data-bs-target="#laporanModal" data-id="{{ $data->id }}" title="Detail laporan" aria-label="Detail laporan">

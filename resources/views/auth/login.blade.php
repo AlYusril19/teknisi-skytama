@@ -146,7 +146,7 @@
               <h4 class="mb-2">Welcome to SkyTaMa! 👋</h4>
               <p class="mb-4">Please sign-in to your account and start</p>
 
-              <form id="formAuthentication" class="mb-3" action="{{ route('login') }}" method="POST">
+              <form id="formAuthentication" class="mb-3" action="{{ route('login') }}" method="POST" data-login-segar>
                 @csrf
                 <div class="mb-3">
                     <label for="email" class="form-label">{{ __('Email Address') }}</label>
@@ -238,6 +238,7 @@
     <script src="{{ asset('sneat') }}/assets/js/main.js"></script>
 
     <!-- Page JS -->
+    <script src="{{ asset('js/login-segar.js') }}?v=1"></script>
     <script>
       window.setTimeout(function() {
         $(".alert").fadeTo(500, 0).slideUp(500, function(){

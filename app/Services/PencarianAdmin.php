@@ -109,14 +109,14 @@ class PencarianAdmin
         $q = LaporanKerja::query();
         self::semuaKata($q, $kata, function ($w, $suka, $k) use ($luar) {
             $w->orWhere('jenis_kegiatan', 'like', $suka)->orWhere('keterangan_kegiatan', 'like', $suka)->orWhere('alamat_kegiatan', 'like', $suka)
-                ->orWhereIn('user_id', self::idUser($suka))->orWhereIn('customer_id', self::idMitra($k));
+                ->orWhereIn('user_id', self::idUser($suka))->orWhereIn('customer_id', self::idMitra($k))->atauWorkOrder($k);
             if ($luar) {
                 $w->orWhereIn('mitra_luar_id', MitraLuar::where('nama', 'like', $suka)->select('id'));
             }
         });
         $data = $q->orderByDesc('tanggal_kegiatan')->orderByDesc('id')->limit(self::PER_KELOMPOK)->get();
         $nama = User::whereIn('id', $data->pluck('user_id'))->pluck('name', 'id');
-        $warna = ['selesai' => 'bg-label-success', 'pending' => 'bg-label-warning', 'reject' => 'bg-label-danger', 'draft' => 'bg-label-secondary'];
+        $warna = ['selesai' => 'bg-label-success', 'pending' => 'bg-label-warning', 'reject' => 'bg-label-danger', 'draft' => 'bg-label-secondary', 'ditutup' => 'bg-label-dark'];
 
         return $data->map(fn ($l) => self::baris(
             route('laporan-admin.show', $l->id),
@@ -203,7 +203,7 @@ class PencarianAdmin
     }
 
     /** LIKE pada isi JSON tanpa membedakan huruf besar/kecil (kolom JSON memakai kolasi biner). */
-    private static function json(Builder $q, string $kolom, array $kunci, string $suka): Builder
+    public static function json(Builder $q, string $kolom, array $kunci, string $suka): Builder
     {
         // dibungkus where(): "or" yang telanjang di dalam whereHas akan membatalkan syarat relasinya
         return $q->where(function ($w) use ($kolom, $kunci, $suka) {

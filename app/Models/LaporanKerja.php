@@ -92,7 +92,7 @@ class LaporanKerja extends Model
     }
 
     /** Warna badge status laporan, seragam di portal teknisi, admin, dan mitra. */
-    public const WARNA_STATUS = ['draft' => 'primary', 'pending' => 'warning', 'reject' => 'danger', 'selesai' => 'success'];
+    public const WARNA_STATUS = ['draft' => 'primary', 'pending' => 'warning', 'reject' => 'danger', 'selesai' => 'success', 'ditutup' => 'dark'];
 
     public static function warnaStatus(?string $status): string
     {
@@ -160,6 +160,23 @@ class LaporanKerja extends Model
     {
         return (int) \Carbon\Carbon::parse($this->tanggal_kegiatan)->startOfDay()
             ->diffInDays($this->waktuSelesai()->copy()->startOfDay());
+    }
+
+    /** Work order asal (bila laporan dibuat dari WO). */
+    public function workOrder()
+    {
+        return $this->hasOne(WorkOrder::class, 'laporan_kerja_id');
+    }
+
+    /** Pencarian: ATAU nomor / pelanggan / desa work order asalnya memuat teks ini (tidak ditulis di keterangan ringkas). */
+    public function scopeAtauWorkOrder($q, string $teks)
+    {
+        $suka = '%' . addcslashes($teks, '%_\\') . '%';
+
+        return $q->orWhereIn($this->qualifyColumn('id'), WorkOrder::whereNotNull('laporan_kerja_id')->where(fn ($w) => $w
+            ->where('nomor', 'like', $suka)->orWhere('desa', 'like', $suka)
+            ->orWhereHas('pelanggan', fn ($p) => \App\Services\PencarianAdmin::json($p, 'snapshot', ['nama', 'alias', 'kode'], $suka)))
+            ->select('laporan_kerja_id'));
     }
 
     public function galeri()

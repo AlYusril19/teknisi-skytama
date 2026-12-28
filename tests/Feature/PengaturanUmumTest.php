@@ -12,7 +12,7 @@ class PengaturanUmumTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const SAKLAR = ['beranda_kerja_awal', 'menu_modul', 'laporan_draf_otomatis_wo', 'fsm_wajib_pelanggan_billing', 'pembayaran_perlu_persetujuan', 'gaji_perlu_persetujuan'];
+    private const SAKLAR = ['beranda_kerja_awal', 'menu_modul', 'laporan_draf_otomatis_wo', 'laporan_wajib_wo', 'simpan_isian_laporan', 'catat_barang_wo', 'wo_proses_break', 'fsm_wajib_pelanggan_billing', 'pembayaran_perlu_persetujuan', 'gaji_perlu_persetujuan'];
 
     protected function setUp(): void
     {

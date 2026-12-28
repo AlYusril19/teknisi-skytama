@@ -134,7 +134,7 @@
                                 @endif
                             </td>
                             <td class="small text-nowrap">
-                                @if ($p->bukti)<a href="{{ route('pengajuan-izin.bukti', $p->id) }}" target="_blank">bukti</a>@endif
+                                @if ($p->bukti)<a href="{{ route('pengajuan-izin.bukti', $p->id) }}" target="_blank" {{ str_ends_with(strtolower($p->bukti), '.pdf') ? '' : 'data-foto' }}>bukti</a>@endif
                                 @if ($p->status === 'menunggu')
                                     <form method="POST" action="{{ route($r . '.batal', $p->id) }}" class="d-inline" onsubmit="return confirm('Batalkan pengajuan ini?')">
                                         @csrf <button class="btn btn-sm btn-link text-danger p-0 ms-1">batalkan</button>

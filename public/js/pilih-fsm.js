@@ -2,6 +2,7 @@
  * Kotak pilihan dengan daftar yang langsung muncul saat diklik (tanpa harus mengetik dulu).
  * - PilihPelanggan: data dari server (Billing), dimuat per halaman saat daftar di-scroll.
  * - PilihDesa: daftar desa sudah ada di halaman, disaring di browser.
+ * - LokasiOtomatis: lokasi WO mengikuti alamat pelanggan, bisa diubah.
  * Tanpa library tambahan.
  */
 (function () {
@@ -91,7 +92,7 @@
 
     /**
      * @param {HTMLInputElement} input
-     * @param {{url:string, saatPilih:(p:object)=>void, sudahDipilih?:(kode:string)=>boolean, tetapTerbuka?:boolean}} opsi
+     * @param {{url:string, saatPilih:(p:object)=>void, sudahDipilih?:(kode:string)=>boolean, tetapTerbuka?:boolean, minHuruf?:number, pesanGalat?:string}} opsi
      */
     window.PilihPelanggan = function (input, opsi) {
         let q = null, halaman = 0, terakhir = 1, total = 0, memuat = false, urutan = 0, galat = null;
@@ -110,6 +111,7 @@
 
         function gambar() {
             const P = panel.panel;
+            if (opsi.minHuruf && input.value.trim().length < opsi.minHuruf) { P.innerHTML = '<div class="pilih-info">Ketik minimal ' + opsi.minHuruf + ' huruf.</div>'; panel.resetSorot(); return; }
             const atas = P.scrollTop;
             let html = '<div class="pilih-kepala">' + (galat ? '' : (q ? 'Hasil "' + esc(q) + '": ' : 'Semua pelanggan: ') + total + (halaman < terakhir ? ' · scroll untuk memuat lagi' : '')) + '</div>';
             if (galat) html += '<div class="pilih-info text-danger">' + esc(galat) + '</div>';
@@ -132,6 +134,7 @@
         }
 
         async function muat(dariAwal) {
+            if (opsi.minHuruf && input.value.trim().length < opsi.minHuruf) { q = null; urutan++; data = []; memuat = false; gambar(); return; }
             if (dariAwal) { q = input.value.trim(); halaman = 0; terakhir = 1; data = []; galat = null; panel.panel.scrollTop = 0; }
             if (halaman >= terakhir) return;
             const ke = ++urutan;
@@ -144,7 +147,7 @@
                 else { data = data.concat(d.data); halaman = d.halaman || halaman + 1; terakhir = d.terakhir || halaman; total = d.total ?? data.length; }
             } catch (e) {
                 if (ke !== urutan) return;
-                galat = 'Billing tidak bisa dihubungi. Gunakan isi manual.';
+                galat = opsi.pesanGalat || 'Billing tidak bisa dihubungi. Gunakan isi manual.';
                 terakhir = 0;
             }
             memuat = false; gambar();
@@ -194,5 +197,52 @@
         }
 
         input.addEventListener('input', () => { panel.buka(); gambar(input.value); });
+    };
+
+    /**
+     * Lokasi work order (partials/lokasi_wo). Selama tidak diubah, kolom ketik tidak dikirim: server memakai alamat pelanggan.
+     * atur({teks, ket}) = alamat yang diikuti; atur({tunggu}) = belum ada, mis. pelanggan belum dipilih;
+     * atur({petunjuk, wajib}) = tidak ada alamat, langsung diketik.
+     * @param {HTMLElement} el elemen [data-lokasi]
+     */
+    window.LokasiOtomatis = function (el) {
+        const $ = (n) => el.querySelector('[data-lokasi-' + n + ']');
+        const input = el.querySelector('input'), batal = $('batal');
+        let kini = {}, sendiri = input.value.trim() !== '', salinan = null;
+
+        function gambar() {
+            const ikut = !sendiri && !!(kini.teks || kini.tunggu);
+            $('auto').hidden = !ikut;
+            $('isi').hidden = ikut;
+            input.disabled = ikut;
+            input.required = !ikut && !!kini.wajib;
+            $('teks').textContent = kini.teks || kini.tunggu || '';
+            $('teks').classList.toggle('text-muted', !kini.teks);
+            $('ket').textContent = kini.teks ? (kini.ket || '') : '';
+            $('petunjuk').textContent = kini.teks || kini.tunggu ? '' : (kini.petunjuk || '');
+            batal.hidden = !(sendiri && (kini.teks || kini.tunggu));
+            batal.textContent = kini.teks ? 'Pakai alamat pelanggan: ' + kini.teks : 'Ikuti alamat pelanggan';
+        }
+        const ikuti = () => { sendiri = false; salinan = null; input.value = ''; gambar(); };
+
+        $('ubah').addEventListener('click', () => {
+            sendiri = true;
+            salinan = kini.teks || '';
+            input.value = salinan.slice(0, 255);
+            gambar();
+            input.focus();
+        });
+        batal.addEventListener('click', ikuti);
+        input.addEventListener('input', () => { if (input.value.trim() !== '') { sendiri = true; gambar(); } });
+
+        return {
+            atur(baru) {
+                // kolom dibuka tapi isinya belum diganti: tetap ikuti pelanggan yang baru
+                const belumDiganti = salinan !== null && input.value === salinan.slice(0, 255) && (baru.teks || '') !== salinan;
+                kini = baru;
+                if (belumDiganti) ikuti(); else gambar();
+            },
+            ikuti,
+        };
     };
 })();

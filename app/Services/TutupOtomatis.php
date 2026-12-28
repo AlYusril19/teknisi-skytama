@@ -209,7 +209,7 @@ class TutupOtomatis
                     if ($h !== null) {
                         $sisa = PengingatWorkOrder::durasi((int) ceil($waktu->diffInMinutes($t['batas'])));
                         $baris = match ($t['jenis']) {
-                            'kerja' => '• ' . $wo->nomor . ' (' . Str::limit($wo->sasaran(), 40) . '): sedang dikerjakan sejak lama. Ditutup otomatis dalam ' . $sisa . ' dan MENGURANGI KPI Anda. Tekan Selesai, atau Tunda bila belum bisa dilanjutkan.',
+                            'kerja' => '• ' . $wo->nomor . ' (' . Str::limit($wo->sasaran(), 40) . '): sedang dikerjakan sejak lama. Ditutup otomatis dalam ' . $sisa . ' dan MENGURANGI KPI Anda. Tekan Selesai, ' . (ProgresWorkOrder::aktif() ? 'Masih dalam proses bila masih dikerjakan, ' : '') . 'atau Tunda bila belum bisa dilanjutkan.',
                             'tunda' => '• ' . $wo->nomor . ' (' . Str::limit($wo->sasaran(), 40) . '): tertunda terlalu lama. Ditutup otomatis dalam ' . $sisa . ' dan MENGURANGI KPI Anda. Lanjutkan / selesaikan, atau jadwalkan ulang.',
                             default => '• ' . $wo->nomor . ' (' . Str::limit($wo->sasaran(), 40) . '): belum diambil teknisi. Dibatalkan otomatis dalam ' . $sisa . ' dan MENGURANGI KPI pembuat WO. Tugaskan teknisi, jeda pengingat / atur jadwal bila memang belum ada teknisi, atau batalkan bila sudah normal.',
                         };

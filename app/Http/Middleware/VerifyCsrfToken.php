@@ -12,6 +12,6 @@ class VerifyCsrfToken extends Middleware
      * @var array<int, string>
      */
     protected $except = [
-        //
+        'logout', // logout otomatis dikirim tiap tab; tab kedua memakai token yang sudah diganti tab pertama
     ];
 }

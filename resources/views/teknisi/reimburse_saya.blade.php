@@ -66,7 +66,7 @@
         <div class="card-body p-3">
             <div class="d-flex gap-3">
                 @if ($r->urlNota())
-                    <a href="{{ $r->urlNota() }}" target="_blank" class="flex-shrink-0" title="Lihat struk">
+                    <a href="{{ $r->urlNota() }}" target="_blank" data-foto class="flex-shrink-0" title="Lihat struk">
                         <img src="{{ $r->urlNota() }}" alt="struk" loading="lazy" class="rounded border object-fit-cover" style="width: 64px; height: 64px;">
                     </a>
                 @endif

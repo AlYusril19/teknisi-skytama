@@ -2,9 +2,10 @@
 <div class="card mb-3 {{ $w->urgen ? 'border border-danger' : ($w->massal ? 'border border-warning' : '') }}">
     <div class="card-body py-3">
         <div class="d-flex justify-content-between gap-2">
-            <a href="{{ route('tugas.show', $w->id) }}" class="text-body text-decoration-none flex-grow-1">
+            <a href="{{ route('tugas.show', $w->id) }}" class="text-body text-decoration-none flex-grow-1" style="min-width: 0">
                 <div class="fw-semibold">{{ $w->jenis->nama ?? '-' }} · {{ $w->sasaran() }}</div>
                 @if ($w->urgen || $w->massal || $w->diutamakan || $w->rating_maks)<div class="my-1">{!! $w->badgePrioritas() !!}</div>@endif
+                @if (\App\Services\PengajuanWo::ajuan($w))<div class="my-1">{!! \App\Services\PengajuanWo::lencana($w) !!}</div>@endif
                 <div class="small text-muted">{{ $w->nomor }} · {{ \Illuminate\Support\Str::limit($w->alamatTampil(), 60) }}</div>
                 <div class="small text-muted">{{ \Illuminate\Support\Str::limit($w->deskripsi, 90) }}</div>
                 <div class="small {{ $w->terlambat() ? 'text-danger fw-semibold' : '' }}">

@@ -384,7 +384,7 @@
             </li>
             @endif
             @if (punyaIzin('shift', 'hari_libur'))
-            <li class="menu-item {{ \Route::is('jadwal-kerja.*') || \Route::is('shift-kerja.*') || \Route::is('hari-libur.*') ? 'active open' : '' }}">
+            <li class="menu-item {{ \Route::is('jadwal-kerja.*') || \Route::is('shift-kerja.*') || \Route::is('periode-kerja.*') || \Route::is('hari-libur.*') ? 'active open' : '' }}">
               <a href="javascript:void(0);" class="menu-link menu-toggle">
                 <i class="menu-icon tf-icons bx bx-calendar-week"></i>
                 <div>Jadwal &amp; Jam Kerja</div>
@@ -396,6 +396,9 @@
                 </li>
                 <li class="menu-item {{ \Route::is('shift-kerja.*') ? 'active' : '' }}">
                   <a href="{{ route('shift-kerja.index') }}" class="menu-link"><div>Shift Kerja</div></a>
+                </li>
+                <li class="menu-item {{ \Route::is('periode-kerja.*') ? 'active' : '' }}">
+                  <a href="{{ route('periode-kerja.index') }}" class="menu-link"><div>Periode Kerja</div></a>
                 </li>
                 @endif
                 @if (punyaIzin('hari_libur'))
@@ -732,6 +735,7 @@
     @include('layouts.partials.chat_laporan')
     @include('layouts.partials.profil_rekan')
     @include('layouts.partials.pesan_popup')
+    @include('layouts.partials.foto_popup')
 
     @yield('js')
   </body>

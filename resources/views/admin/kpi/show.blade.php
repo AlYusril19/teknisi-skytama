@@ -25,6 +25,12 @@
     </div>
 </div>
 
+@if (! $kp->terkunci() && ($ajuanMenunggu ?? 0) > 0)
+    <div class="alert alert-danger small">
+        <strong>{{ $ajuanMenunggu }} WO ajuan teknisi di periode ini belum disetujui</strong>, jadi belum dihitung. Setujui atau tolak dulu, hitung ulang, baru kunci: yang disetujui setelah dikunci tidak ikut terhitung.
+        @if (punyaIzin('work_order'))<a href="{{ route('work-order.index', ['status' => 'ajuan']) }}">Lihat WO ajuan</a>@endif
+    </div>
+@endif
 @unless ($kp->terkunci())
     <div class="alert alert-warning small">
         Draf: teknisi sudah bisa melihat rincian nilainya di menu <strong>KPI Saya</strong>. Diskusikan koreksi bila perlu, lalu kunci.

@@ -136,7 +136,11 @@ class AntreanKerja
             ['kunci' => 'pembayaran', 'grup' => 'Keuangan', 'izin' => 'pembayaran', 'judul' => 'Pembayaran menunggu konfirmasi', 'ikon' => 'bx-wallet', 'warna' => 'warning',
                 'url' => route('pembayaran-admin.index'),
                 'hitung' => fn () => ['jumlah' => Pembayaran::where('status', 'pending')->count()]],
-        ], PersetujuanPembayaran::superadmin() && PersetujuanPembayaran::aktif() ? [
+        ], PengajuanWo::aktif() || PengajuanWo::jumlahMenunggu() ? [
+            ['kunci' => 'wo_ajuan', 'grup' => 'Work order', 'izin' => 'work_order', 'judul' => 'WO ajuan teknisi menunggu persetujuan', 'ikon' => 'bx-user-check', 'warna' => 'warning',
+                'url' => route('work-order.index', ['status' => 'ajuan']),
+                'hitung' => fn () => ['jumlah' => PengajuanWo::jumlahMenunggu()]],
+        ] : [], PersetujuanPembayaran::superadmin() && PersetujuanPembayaran::aktif() ? [
             ['kunci' => 'persetujuan_pembayaran', 'grup' => 'Keuangan', 'izin' => 'pembayaran', 'judul' => 'Ubah / batal pembayaran perlu persetujuan', 'ikon' => 'bx-edit', 'warna' => 'warning',
                 'url' => route('pembayaran-admin.index'),
                 'hitung' => fn () => ['jumlah' => PersetujuanPembayaran::jumlahMenunggu()]],
@@ -152,6 +156,10 @@ class AntreanKerja
             ['kunci' => 'persetujuan_gaji', 'grup' => 'Keuangan', 'izin' => 'gaji', 'judul' => 'Perubahan gaji perlu persetujuan', 'ikon' => 'bx-money', 'warna' => 'warning',
                 'url' => route('gaji-default.index'),
                 'hitung' => fn () => ['jumlah' => PersetujuanGaji::jumlahMenunggu()]],
+        ] : [], PeriodeKerja::pemutus() && PeriodeKerja::jumlahMenunggu() ? [
+            ['kunci' => 'persetujuan_periode', 'grup' => 'SDM', 'izin' => 'shift', 'judul' => 'Perubahan periode kerja perlu persetujuan', 'ikon' => 'bx-calendar-edit', 'warna' => 'warning',
+                'url' => route('periode-kerja.index'),
+                'hitung' => fn () => ['jumlah' => PeriodeKerja::jumlahMenunggu()]],
         ] : []);
     }
 }

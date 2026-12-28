@@ -99,6 +99,11 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
 
     // Work order yang ditugaskan ke teknisi yang login (dicek di controller)
     Route::get('/tugas', [TugasTeknisiController::class, 'index'])->name('tugas.index');
+    // WO yang diajukan teknisi sendiri & langsung dikerjakan (saklar laporan_wajib_wo)
+    Route::get('/tugas-ajukan', [\App\Http\Controllers\PengajuanWoController::class, 'create'])->name('tugas.ajukan');
+    Route::post('/tugas-ajukan', [\App\Http\Controllers\PengajuanWoController::class, 'store'])->name('tugas.ajukan.store')->middleware('throttle:10,1');
+    Route::get('/tugas-ajukan/pelanggan', [\App\Http\Controllers\PengajuanWoController::class, 'cari'])->name('tugas.ajukan.cari')->middleware('throttle:60,1');
+    Route::get('/tugas-ajukan/cek', [\App\Http\Controllers\PengajuanWoController::class, 'cek'])->name('tugas.ajukan.cek')->middleware('throttle:60,1');
     Route::get('/tugas/{workOrder}', [TugasTeknisiController::class, 'show'])->name('tugas.show');
     Route::post('/tugas/{workOrder}/aksi', [TugasTeknisiController::class, 'aksi'])->name('tugas.aksi');
     Route::post('/tugas/{workOrder}/ambil', [TugasTeknisiController::class, 'ambil'])->name('tugas.ambil');
@@ -106,6 +111,9 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::post('/tugas/{workOrder}/minta-bantuan', [TugasTeknisiController::class, 'mintaBantuan'])->name('tugas.minta-bantuan')->middleware('throttle:10,1');
     Route::post('/tugas-catatan/{catatan}/ajukan', [TugasTeknisiController::class, 'ajukanCatatan'])->name('tugas.catatan.ajukan');
     Route::post('/tugas/{workOrder}/jadwal-ulang', [TugasTeknisiController::class, 'jadwalUlang'])->name('tugas.jadwal-ulang');
+    // barang dicatat selama WO dikerjakan (saklar catat_barang_wo)
+    Route::get('/tugas/{workOrder}/barang', [\App\Http\Controllers\BarangWorkOrderController::class, 'edit'])->name('tugas.barang');
+    Route::post('/tugas/{workOrder}/barang', [\App\Http\Controllers\BarangWorkOrderController::class, 'update'])->name('tugas.barang.update');
     Route::get('/kpi-saya', [KpiSayaController::class, 'index'])->name('kpi-saya.index');
     Route::get('/jadwal-saya', [\App\Http\Controllers\JadwalSayaController::class, 'index'])->name('jadwal-saya.index');
     Route::post('/jadwal-saya/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya.ajukan');
@@ -380,6 +388,13 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::resource('/kendaraan', KendaraanController::class)->middleware('izin:kendaraan');
     Route::resource('/hari-libur', HariLiburController::class)->only(['index', 'store', 'update', 'destroy'])->parameters(['hari-libur' => 'hariLibur'])->middleware('izin:hari_libur');
     Route::get('/hari-libur-cek', [HariLiburController::class, 'cek'])->name('hari-libur.cek')->middleware('izin:hari_libur,laporan.approve');
+    // periode kerja dashboard: diajukan pemegang izin shift, diputus superadmin / owner (dicek di controller)
+    Route::middleware('izin:shift')->prefix('periode-kerja')->name('periode-kerja.')->controller(\App\Http\Controllers\PeriodeKerjaController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/contoh', 'contoh')->name('contoh');
+        Route::post('/', 'store')->name('store');
+        Route::post('/{aturan}/{aksi}', 'putuskan')->whereNumber('aturan')->whereIn('aksi', ['setujui', 'tolak', 'tarik'])->name('putuskan');
+    });
     Route::resource('/shift-kerja', ShiftKerjaController::class)->only(['index', 'store', 'update', 'destroy'])->parameters(['shift-kerja' => 'shiftKerja'])->middleware('izin:shift');
     // jadwal kerja per pengguna (shift tetap + per tanggal): KPI operator & notifikasi gangguan
     Route::middleware('izin:shift')->group(function () {
@@ -411,6 +426,11 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     });
     Route::get('/pelanggan-billing-cari', [PelangganBillingController::class, 'cari'])->name('pelanggan-billing.cari')->middleware(['izin:pelanggan.lihat,work_order,tiket', 'throttle:60,1']);
     Route::get('/pelanggan-billing-wo-aktif', [PelangganBillingController::class, 'woAktif'])->name('pelanggan-billing.wo-aktif')->middleware(['izin:pelanggan.lihat,work_order,tiket', 'throttle:60,1']);
+    // WO ajuan teknisi: diputus dari approval laporan maupun halaman WO
+    Route::middleware('izin:laporan.approve,work_order')->group(function () {
+        Route::post('/work-order/{workOrder}/ajuan/setujui', [\App\Http\Controllers\PengajuanWoController::class, 'setujui'])->name('work-order.ajuan.setujui');
+        Route::post('/work-order/{workOrder}/ajuan/tolak', [\App\Http\Controllers\PengajuanWoController::class, 'tolak'])->name('work-order.ajuan.tolak');
+    });
     Route::middleware('izin:work_order')->group(function () {
         Route::resource('/work-order', WorkOrderController::class)->only(['index', 'create', 'store', 'show', 'update'])->parameters(['work-order' => 'workOrder']);
         Route::post('/work-order/{workOrder}/tugaskan', [WorkOrderController::class, 'tugaskan'])->name('work-order.tugaskan');

@@ -32,6 +32,7 @@
             <div class="card-body">
                 <h6 class="text-muted text-uppercase small mb-2">Kegiatan</h6>
                 <div class="mb-3" style="white-space: pre-line">{{ $laporan->keterangan_kegiatan }}</div>
+                @include('layouts.partials.wo_laporan', ['wo' => $workOrder, 'ket' => $laporan->keterangan_kegiatan])
                 <div class="mb-3">@include('admin.partials.daftar_tunda', ['laporan' => $laporan])</div>
                 <h6 class="text-muted text-uppercase small mb-2">Alamat</h6>
                 <p class="mb-3">{{ $laporan->alamat_kegiatan ?: '-' }}</p>

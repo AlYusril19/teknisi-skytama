@@ -50,7 +50,7 @@ class KpiController extends Controller
         $this->cocok($request, $kpi);
         $kpi->load('nilai');
 
-        return view('admin.kpi.show', ['kp' => $kpi, 'rp' => $this->rp($request), 'magang' => $this->divisi($request) === 'magang']);
+        return view('admin.kpi.show', ['kp' => $kpi, 'ajuanMenunggu' => \App\Services\PengajuanWo::menungguPeriode($kpi->periode), 'rp' => $this->rp($request), 'magang' => $this->divisi($request) === 'magang']);
     }
 
     public function kunci(Request $request, KpiPeriode $kpi)

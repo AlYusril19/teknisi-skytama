@@ -352,7 +352,7 @@
                     <td class="small">{{ $p->mulai->format('d-m-Y') }}@if ($p->jumlahHari() > 1) s/d {{ $p->selesai->format('d-m-Y') }} ({{ $p->jumlahHari() }} hari)@endif</td>
                     <td class="small" style="max-width: 260px">{{ $p->alasan }}</td>
                     <td class="small">
-                        @if ($p->bukti)<a href="{{ route('pengajuan-izin.bukti', $p->id) }}" target="_blank">lihat</a>@elseif (! $p->bukti_tenggat) - @endif
+                        @if ($p->bukti)<a href="{{ route('pengajuan-izin.bukti', $p->id) }}" target="_blank" {{ str_ends_with(strtolower($p->bukti), '.pdf') ? '' : 'data-foto' }}>lihat</a>@elseif (! $p->bukti_tenggat) - @endif
                         @if (\App\Models\PengajuanIzin::adaKolomMenyusul() && ($b = $p->badgeBukti()))<div>{!! $b !!}</div>@endif
                     </td>
                     <td>{!! $p->badge() !!}</td>

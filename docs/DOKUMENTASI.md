@@ -118,6 +118,7 @@ resources/views/
 ├── admin/ teknisi/ mitra/ kendaraan/ laporan/ auth/
 └── assets/js/main_js.blade.php         ← JS global (pesan sukses hilang sendiri; error & peringatan tetap = class alert-tetap; format rupiah, select2)
 public/js/sesi-idle.js                  ← ping aktivitas untuk idle logout
+public/js/login-segar.js                ← token CSRF baru tepat sebelum form login dikirim
 docs/                                    ← dokumen ini, RANCANGAN-FSM.md, USULAN-REVISI-TAGIHAN.md
 ```
 
@@ -172,6 +173,7 @@ sequenceDiagram
 | `role:superadmin` | `RoleMiddleware` | Khusus menu Role & Akses |
 | (global web) | `TolakAkunNonaktif` | Sesi akun yang kini nonaktif (mirror `users.status` ≠ `aktif`) dihentikan, kembali ke login |
 | (global web) | `IdleTimeout` | Logout otomatis setelah `session.idle_timeout` menit (default 10) tanpa aktivitas; aktivitas dilaporkan `POST /sesi/ping` dari `public/js/sesi-idle.js`; request polling dengan header `X-Idle-Ignore` tidak dihitung. NMS memakai aturan yang sama (segar otomatis tidak dihitung aktivitas); tombol *Jeda logout otomatis* di sidebar NMS menahan sesi selama tab itu terlihat, per tab (`sessionStorage`), bawaan mati |
+| (galat 419) | `Services/FormKedaluwarsa` (dipasang di `Exceptions/Handler`) | Form dengan token CSRF lama dialihkan, bukan halaman "Page Expired": tamu ke login, yang masih login kembali ke form dengan isian. AJAX/fetch tetap 419. Form login mengambil token baru saat dikirim (`public/js/login-segar.js`). `POST /logout` dikecualikan dari CSRF, karena tiap tab mengirimnya sendiri saat logout otomatis |
 
 ### 3.3 Role bawaan & izin (`app/Services/HakAkses.php`)
 
@@ -220,7 +222,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 
 | URL | Controller | Fungsi |
 |---|---|---|
-| `/mitra` | `MitraBerandaController` | Beranda + profil |
+| `/mitra` | `MitraBerandaController` | Beranda (§5g) + profil |
 | `/laporan-mitra` | `LaporanKerjaMitraController` | Laporan untuk mitra ini, filter & ringkasan per jenis pekerjaan (§8.4) |
 | `/penagihan-mitra`, `/show-barang`, `/coming-soon` | `PenagihanMitraController` | Tagihan |
 | `/pembayaran-mitra` | `PembayaranMitraController` | Upload bukti bayar |
@@ -230,10 +232,12 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 
 | URL | Controller | Fungsi |
 |---|---|---|
-| `/teknisi` | `TeknisiBerandaController` | Beranda + profil |
+| `/teknisi` | `TeknisiBerandaController` | Beranda (§5f) + profil |
 | `/laporan`, `/laporan-all`, `DELETE /delete-image/{id}` | `LaporanKerjaController` | Laporan kerja (§6) |
 | `/laporan-gabung` (index/create/store) | `GabungLaporanController` | Tim susulan / pengganti bergabung ke laporan (§6.3) |
 | `/tugas` (index, show, aksi, ambil, gabung, jadwal-ulang) | `TugasTeknisiController` | Work order dari sisi teknisi (§10.2) |
+| `/tugas/{id}/barang` | `BarangWorkOrderController` | Teknisi mencatat barang selama WO dikerjakan (§10.8) |
+| `/tugas-ajukan` (+`/pelanggan`, `/cek`) | `PengajuanWoController` | Teknisi mengajukan WO sendiri dan langsung mengerjakannya (§10.7) |
 | `/kpi-saya` | `KpiSayaController` | Nilai KPI sendiri |
 | `/jadwal-saya` (+ajukan, batal) | `JadwalSayaController` | Jadwal sendiri, ajukan cuti/izin/sakit |
 | `/reimburse-saya` (CRUD) | `ReimburseSayaController` | Reimburse BBM mandiri |
@@ -257,6 +261,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/kpi-saya-admin`, `/jadwal-saya-admin` | (portal admin) | KPI & jadwal milik admin sendiri |
 | `/item-gaji`, `/gaji-staff`, `/gaji-default` (+ `/{pemilik}/kosongkan`), `/pengajuan-gaji/{id}/…`, `/kpi*`, `/kpi-skema*` | gaji | `ItemGaji`, `GajiStaff`, `GajiDetailDefault`, `PengajuanGaji`, `Kpi`, `KpiSkema` |
 | `/kendaraan` | kendaraan | `KendaraanController` |
+| `/periode-kerja` (+contoh, putuskan) | shift (putusan: superadmin / owner) | `PeriodeKerjaController` |
 | `/hari-libur` (+cek) | hari_libur | `HariLiburController` |
 | `/shift-kerja` | shift | `ShiftKerjaController` |
 | `/jadwal-kerja` (pola, tanggal, hari, pilih, batch, ekspor, impor, pengajuan setujui/tolak) | shift | `JadwalKerjaController` |
@@ -285,7 +290,7 @@ File: `resources/views/layouts/app_sneat_admin.blade.php`. Menu dan **judul grup
 | — (utama) | Beranda Kerja (semua role admin, C6) · Dashboard (dashboard) · Pesan |
 | **Operasional** | Laporan Kerja + badge menunggu approval → Menunggu Approval (laporan.approve) / Riwayat Laporan (laporan.lihat) · Work Order + Booking Mitra (work_order) · Tiket Pelanggan · Gangguan Jaringan + badge (tiket) · Pelanggan Billing (pelanggan.lihat) |
 | **Keuangan** | Penagihan (penagihan) · Pembayaran (pembayaran) · Aduan Mitra + badge (penagihan) · Reimburse → Klaim per Teknisi / Pengajuan / Pencairan (reimburse) · Mitra Tidak Terdaftar (penagihan) · Rekening Bank (rekening_bank) |
-| **SDM & Kinerja** | Absensi + badge (absen.setujui/absen.kelola, modul siap) · Jadwal & Jam Kerja → Jadwal Kerja / Shift Kerja (shift) / Hari Libur (hari_libur) · KPI → Nilai KPI Bulanan / Catatan Disiplin + badge / Skema KPI / Pengaturan KPI (gaji) · Gaji → Gaji Staff / Item Gaji (gaji) |
+| **SDM & Kinerja** | Absensi + badge (absen.setujui/absen.kelola, modul siap) · Jadwal & Jam Kerja → Jadwal Kerja / Shift Kerja / Periode Kerja (shift) / Hari Libur (hari_libur) · KPI → Nilai KPI Bulanan / Catatan Disiplin + badge / Skema KPI / Pengaturan KPI (gaji) · Gaji → Gaji Staff / Item Gaji (gaji) |
 | **Divisi Magang** | tidak berubah (lihat RANCANGAN magang) |
 | **Master Data** | Tarif & Tagihan → Biaya Customer (biaya) / Pengaturan Tagihan (pengaturan_tagihan) · Jenis Pekerjaan · Kendaraan |
 | **Sistem** | Pengaturan Umum (pengaturan_tagihan) · Role & Akses, Integrasi Finance (superadmin) · Audit Log (audit.lihat) · Status Server (sistem.status) |
@@ -336,9 +341,33 @@ Menambah menu: letakkan di grup yang sesuai fungsinya, bungkus `@if(HakAkses::pu
 - **Navbar:** menempel di atas; ikon mode terang/gelap (hanya bila `tema_pengguna` menyala) dan **Pintasan** untuk admin (`layouts/partials/pintasan`, isi menurut izin).
 - **Dashboard:** `admin/dashboard.blade.php` memakai `BARU` untuk gaya grafik, garis kecil di kartu, dan daftar kinerja. Datanya sama, tidak ada query tambahan. ApexCharts yang dipakai versi 3.28: ujung batang membulat lewat `startingShape`/`endingShape`, bukan `borderRadiusApplication`.
 
+### 5e. Periode kerja (`App\Services\PeriodeKerja`, `/periode-kerja`, izin `shift`)
+
+- Tanggal mulai periode dashboard admin & teknisi bisa diatur per bulan berlaku. Admin mengajukan, **superadmin / owner** menyetujui (perubahan mereka langsung berlaku); satu pengajuan pada satu waktu, semua masuk audit log. Tabel `periode_kerja`, model `AturanPeriode`.
+- Belum ada aturan yang disetujui = periode lama: dashboard admin 27–26, dashboard teknisi 29–28. Periode sebelum bulan berlaku tidak berubah.
+- Awal periode = sehari setelah akhir periode sebelumnya (tanpa celah saat peralihan); periode peralihan harus 10–50 hari.
+- Nama bulan: mulai tanggal 1–15 = bulan dimulainya, 16–31 = bulan berakhirnya.
+- **Tidak** memengaruhi tagihan, gaji, KPI, dan absensi. Kode baru yang butuh periode kerja wajib lewat `PeriodeKerja::rentang` / `memuat`.
+- Tes: `tests/Feature/PeriodeKerjaTest.php`.
+
+### 5f. Beranda teknisi (`/teknisi`, `App\Services\BerandaTeknisi`)
+
+- Isi: shift hari ini + sisa waktu + tombol absen, aksi cepat, yang perlu ditindaklanjuti (laporan ditolak / draft, jam rekan, tugas lewat jadwal, reimburse ditolak), tugas, kinerja per periode, jadwal 7 hari, KPI terakhir, reimburse belum cair, laporan terakhir.
+- Hanya membaca DB lokal, tanpa tabel baru. Tiap bagian lewat `BerandaTeknisi::aman()`: gagal = bagian itu kosong, halaman tetap terbuka.
+- Grafik jam per hari dibuat dari HTML/CSS (tanpa ApexCharts, ringan di HP). Ganti periode mengambil halaman yang sama lalu menukar `#btPeriode`.
+- Tes: `tests/Feature/BerandaTeknisiTest.php`.
+
+### 5g. Beranda mitra (`/mitra`, `App\Services\BerandaMitra`)
+
+- Isi: sisa yang harus dibayar + tombol Bayar (tepat satu tagihan = langsung ke halaman bayarnya), pembayaran yang masih dicek, saldo (bila saklar `saldo_mitra` menyala), aksi cepat, kabar 7 hari (pembayaran dibatalkan, booking ditolak, aduan), tagihan terbuka + jumlah pekerjaan yang belum ditagih, order berjalan, pekerjaan selesai.
+- **Nominal di beranda hanya yang perlu dibayar** (permintaan owner, Des 2026): jangan menampilkan total atau grafik pengeluaran di beranda. Rekap per bulan ada di Tagihan Saya (`mitra/rekap_bulanan`, tertutup sampai dibuka, mengikuti pilihan tahun).
+- Rumus tagihan sama dengan Tagihan Saya (`Penagihan::totalNominal` / `totalDibayar`). Biaya pekerjaan yang belum ditagih dan barangnya dilihat di Tagihan Mendatang.
+- Hanya pelanggan milik mitra (`PelangganMitra::untuk`, satu panggilan Gudang seperti sebelumnya); data lain dari DB lokal, tanpa tabel dan route baru. Bagian yang gagal dimuat dikosongkan, halaman tetap terbuka.
+- Tes: `tests/Feature/BerandaMitraTest.php`.
+
 ### 5a. Dashboard admin (`/admin`, Des 2026)
 
-- **Periode:** Periode 27–26 (bawaan, sama dengan dashboard lama; `?bulan=&tahun=` lama tetap berlaku), Minggu ini, Bulan ini, 3 bulan terakhir, Tahun ini, Rentang tanggal (maks. 400 hari). Pembanding = periode sebelumnya sepanjang yang sudah berjalan (mis. 1–16 Des vs 1–16 Nov). Filter `report` (jenis laporan, termasuk `mitra:<jenis>`) tetap ada.
+- **Periode:** periode kerja (bawaan; 27–26 bila belum diatur, lihat §5e; `?bulan=&tahun=` lama tetap berlaku), Minggu ini, Bulan ini, 3 bulan terakhir, Tahun ini, Rentang tanggal (maks. 400 hari). Pembanding = periode sebelumnya sepanjang yang sudah berjalan (mis. 1–16 Des vs 1–16 Nov). Filter `report` (jenis laporan, termasuk `mitra:<jenis>`) tetap ada.
 - **Bagian & izin** (`DashboardAnalitik::BAGIAN`): laporan & kinerja teknisi (dashboard) · status work order (work_order) · gangguan (tiket) · tagihan dibayar vs belum + sisa piutang (penagihan) · pembayaran masuk (pembayaran) · reimburse (reimburse) · kehadiran (absen.setujui/absen.kelola, hanya bila absensi **aktif**).
 - **Data:** hanya DB lokal; nama teknisi dari mirror `users` (tidak memanggil Gudang). Cache 2 menit per periode+bagian+role (`dashboard:v1:*`), tombol *Muat ulang* = `?segar=1`. Tiap bagian `try/catch` + `Log::info`.
 - **Klik chart** → halaman detail: laporan (`/laporan-admin?dari=&sampai=&jenis=&teknisi=` — parameter baru, tanpa parameter = perilaku lama), WO per status, gangguan, penagihan, pembayaran, reimburse per status, absensi.
@@ -368,8 +397,11 @@ stateDiagram-v2
 - **Hak akses portal teknisi (C1, K-7):** detail, form edit, simpan, dan hapus foto hanya untuk **pembuat** atau **rekan yang di-tag / gabung** (`LaporanKerjaController::terlibat`). Hapus laporan hanya pembuat. Pengecualian keputusan owner: laporan berstatus **`selesai`** seluruh tim tetap bisa dilihat (hanya baca) lewat menu **History** (`/laporan-all`).
 - `LaporanKerja::MAKS_HARI = 7`: batas lama laporan (tanggal selesai) dihitung dari tanggal kegiatan; lewat tengah malam didukung (`tanggal_selesai`, `tentukanTanggalSelesai`).
 - Warna status: `LaporanKerja::WARNA_STATUS`.
+- Status **`ditutup`** (final): WO ajuan asal laporan ini ditolak admin (§10.7). Tidak bisa diubah, dikirim, dihapus, atau di-Accept; stok tidak dipotong.
 
 ### 6.2 Membuat laporan (`LaporanKerjaController@create/store/update`)
+
+> Bila saklar `laporan_wajib_wo` menyala, `create`/`store` tanpa WO dialihkan ke **Ajukan WO** (§10.7).
 
 1. `create` mengambil dari Gudang: barang, barang kembali, customer, daftar teknisi/helper; dari DB: kendaraan.
 2. `store`:
@@ -395,7 +427,7 @@ Aturan (`KehadiranLaporan`):
 - **Laporan utama hanya bisa diubah PIC** (keputusan owner 26 Des 2026). Rekan yang di-tag mendapat tombol **Jam & barang saya** (`/laporan-jam-saya/{laporan}`): jam, tunda, dan barang miliknya, juga tanpa dicentang PIC, selama laporan belum Accept. `laporan.edit` milik orang lain dialihkan ke sana, `update` & hapus foto ditolak. Alasan pulang lebih awal hanya tampil dan tersimpan bila pulangnya sebelum PIC. Pilihan "sama dengan PIC" = kembali mengikuti jam & tunda PIC (`KehadiranLaporan::ikutPic`).
 - **Rekap jam bersih per orang** (`KehadiranLaporan::rekapJam` / `garisWaktu`): kolom Jam Kerja Riwayat Laporan, kartu approval, halaman & modal detail (admin dan teknisi). Detail & approval juga menulis jam lembur (`ShiftOrang::lembur`: batas sama dengan tagihan, dikurangi tunda, belum dibulatkan). Tidak dikirim ke portal mitra. Nama pencatat barang (`namaiBarang`) dicocokkan dari JSON barang laporan karena Gudang tidak menyimpan nama orangnya.
 - Popup barang keluar/kembali satu partial `teknisi/partials/modal_barang.blade.php` untuk form PIC, Gabung, dan Jam & barang saya.
-- Total jam dashboard admin (`DashboardAnalitik::jamPerOrang`) dan teknisi: hanya laporan selesai, jam masing-masing orang dikurangi tundanya, durasi dari tanggal + jam (kegiatan > 24 jam terhitung penuh).
+- Total jam dashboard admin (`DashboardAnalitik::jamPerOrang`) dan teknisi: hanya laporan selesai, jam masing-masing orang dikurangi tundanya, durasi dari tanggal + jam (kegiatan > 24 jam terhitung penuh). Lembur di dashboard teknisi memakai `ShiftOrang::lembur` (jadwal shift orang itu), sama dengan detail laporan.
 - Jam yang diisi rekan (`sendiri`) **tidak mengubah jam laporan**; hanya tim Gabung yang melebarkannya (`TIDAK_MELEBARKAN`).
 - Form PIC yang terlanjur terbuka tidak menimpa isian baru rekan: jam lewat `jam_orang[uid][tahu]`, barang lewat `barang_rekan_versi`.
 - **Rekan mengisi jamnya sendiri** (keputusan owner 26 Des 2026): PIC hanya mencentang **Beda jam**. Baris rekan dibuat dengan `sumber = menunggu` (jam sementara = jam laporan), rekan dikabari Telegram, lalu mengisi di `/laporan-jam-saya/{laporan}` (`JamSayaController`, `sumber = sendiri`). Selama masih ada yang `menunggu`, **Post ditahan sebagai draft** (`LaporanKerjaController::tahanPost`). Melepas centang = rekan kembali ikut jam laporan (jalan keluar bila rekan tidak bisa mengisi). Jam PIC sendiri tetap diisi di form laporan.
@@ -412,7 +444,18 @@ Jam kerja = mulai s/d selesai **dikurangi waktu tunda**, bisa beberapa kali per 
 ### 6.5 Form laporan ringkas (HP)
 
 - Isian yang jarang dipakai baru muncul bila perlu: **Tambah rekan** membuka pilihan Teknisi & Helper (langsung terbuka bila sudah ada yang di-tag), **Jam per orang** hanya tampil bila ada rekan, tanggal selesai muncul bila beda hari atau lewat "Selesai beda hari?".
+- Lokasi WO otomatis (form admin, form Ajukan WO, dan ubah WO): `partials/lokasi_wo` + `LokasiOtomatis` di `public/js/pilih-fsm.js` menampilkan alamat pelanggan pertama / desa / mitra tanpa akun; tombol **Ubah** membuka kolom ketik. Selama tidak diubah, `alamat` tidak dikirim dan `work_order.alamat` tetap `null`, jadi `WorkOrder::alamatTampil()` membaca snapshot pelanggan. Mitra dari Gudang tidak punya alamat di API: diketik.
 - Laporan dari work order: alamat mengikuti WO (`WorkOrder::alamatLaporan`, dibaca ulang saat simpan selama `alamat_ikut_wo=1`). Tombol **Ubah** membuka kolom ketik. WO tanpa alamat atau laporan tanpa WO: teknisi mengisi sendiri.
+
+### 6.6 Simpan isian otomatis di HP (`IsianLaporan`, `public/js/simpan-isian.js`, Des 2026)
+
+- **Saklar:** `simpan_isian_laporan` (`PengaturanTagihan::DEFAULTS` = `'0'` = form seperti dulu), di **Pengaturan Umum → Form laporan teknisi**. Tanpa tabel dan route baru.
+- Isian form (termasuk barang, rekan, kendaraan, tunda) disalin ke `localStorage` HP per akun dan per form (`baru` / `wo-ID` / `laporan-ID`), umur 3 hari. **Foto tidak ikut**; teknisi diberi tahu berapa foto yang perlu dipilih ulang.
+- Dipulihkan langsung bila server menolak kiriman atau membuka laporan/WO yang sama. Laporan baru, atau laporan yang sudah berubah di server, bertanya dulu. Daftar laporan menampilkan isian yang belum terkirim.
+- Form mengirim `isian_id`. Setelah laporan tersimpan, server mencatatnya di cache (`IsianLaporan::tandaiBeres`), lalu halaman berikutnya menghapus salinan itu. Ini mencegah laporan ganda bila balasan server tidak sampai ke HP.
+- Barang milik rekan dan "Beda jam" rekan yang sudah mengisi jamnya tidak ikut dipulihkan: data di halaman selalu lebih baru.
+- Post laporan mitra: jenis pekerjaan, nama mitra tidak terdaftar, dan kendaraan dicek di HP sebelum dikirim. Validasi server tetap berlaku.
+- Skrip memakai id dan nama field form (`modal_barang`, `modal_laporan_kerja`, `input_jeda`, `jam_per_orang`, `kendaraan_per_orang`): bila diubah, sesuaikan juga. Tes: `SimpanIsianLaporanTest` (sisi server); pemulihan diuji di browser.
 
 ---
 
@@ -613,7 +656,7 @@ Alur: mitra mengajukan (opsional menunjuk penagihan/laporan) → admin `proses` 
 ## 10. Work order, tugas teknisi, tiket
 
 **File kunci:** `WorkOrderController`, `TugasTeknisiController`, `TiketController`, `PelangganBillingController`, `Services/AlurWorkOrder`, `Services/PrioritasWorkOrder`, `config/fsm.php`.
-**Tabel:** `work_order`, `work_order_pelanggan`, `work_order_teknisi` (penugasan + porsi KPI), `work_order_log`, `work_order_jadwal_ulang`, `tiket`, `jenis_pekerjaan`.
+**Tabel:** `work_order`, `work_order_pelanggan`, `work_order_teknisi` (penugasan + porsi KPI), `work_order_log`, `work_order_jadwal_ulang`, `work_order_barang`, `tiket`, `jenis_pekerjaan`.
 
 ### 10.1 Status work order (`AlurWorkOrder` — semua perubahan status WAJIB lewat sini)
 
@@ -678,7 +721,7 @@ Tujuan: WO / tiket yang pelanggannya sebenarnya sudah normal tidak menumpuk di d
 - WO selesai karena tutup otomatis: kolom `tutup_otomatis` (kerja/tunda/baru) + `tutup_otomatis_at`, catatan teknisi "Ditutup otomatis …", log aksi `tutup_otomatis`, audit `work_order.tutup_otomatis`. **Tidak** dibuatkan draf laporan dan tidak kena catatan "laporan terlambat". Catatan teknisi bisa diajukan pengecualian seperti catatan disiplin lain.
 - Potongan admin masuk keluarga **kantor** (`HitungKpiOperator`), jadi hanya berlaku bila skema admin itu memuat komponen kantor. Rincian KPI menampilkan daftar "WO / tiket terbengkalai yang ditutup otomatis".
 - **Peringatan berkala** `kpi_tutup_ingat_jam` (bawaan `6,3,1` jam sebelum batas), sekali per ambang: lonceng + push web, dan Telegram bila dipicu dari web. Penerima: teknisi utama (WO dikerjakan/tertunda), admin pembuat (WO belum diambil), admin pencatat (tiket). Isi pesan menyebut batas, bahwa KPI berkurang, dan apa yang harus dilakukan.
-- **Menghindari:** teknisi menekan Selesai / Tunda / jadwal ulang; admin menugaskan teknisi, mengatur jadwal / jeda pengingat (WO belum diambil), membuat / menautkan WO, menutup tiket, atau **Jadwalkan ulang** batas tiket di detail tiket (`POST /tiket/{id}/jadwal-tutup`, maks 14 hari, alasan wajib, audit `tiket.jadwal_tutup`). Detail WO & tiket menampilkan batas tutup otomatisnya.
+- **Menghindari:** teknisi menekan Selesai / Tunda / jadwal ulang / Masih dalam proses (§10.9); admin menugaskan teknisi, mengatur jadwal / jeda pengingat (WO belum diambil), membuat / menautkan WO, menutup tiket, atau **Jadwalkan ulang** batas tiket di detail tiket (`POST /tiket/{id}/jadwal-tutup`, maks 14 hari, alasan wajib, audit `tiket.jadwal_tutup`). Detail WO & tiket menampilkan batas tutup otomatisnya.
 - **Pemicu:** setelah respons web sekali per menit (`TolakAkunNonaktif`, token user untuk Telegram), cadangan scheduler `fsm:tutup-otomatis` tiap 5 menit.
 - **DB:** migrasi `2027_01_10_100000_add_tutup_otomatis_to_fsm_tables` (kolom nullable: `work_order.tutup_otomatis/_at`, `tiket.tutup_otomatis_at`, `tiket.batas_tutup_at/_alasan/_oleh`). Test: `tests/Feature/TutupOtomatisTest.php`.
 
@@ -736,11 +779,11 @@ Saat teknisi menekan **Selesai** di WO (`AlurWorkOrder::aksiTeknisi('selesai')`)
 - **Isi draf** (`LaporanDariWorkOrder::isian`):
   - PIC (`user_id`) = teknisi utama → yang pertama mengambil → yang menekan selesai.
   - Jenis kegiatan dari `JenisPekerjaan::KEGIATAN_LAPORAN` (selain itu `project`). `customer_id` & jenis mitra **kosong** (WO = pelanggan Billing, bukan mitra Gudang).
-  - Jam = **sesi kerja terakhir** (log `mulai` terakhir → `selesai_at`), keputusan K-2. Sesi sebelumnya (sempat ditunda) ditulis di keterangan "Dikerjakan juga: …". Jam mulai = jam selesai diberi 1 menit agar tidak terbaca 24 jam.
+  - Jam = **sesi kerja terakhir** (log `mulai` terakhir → `selesai_at`), keputusan K-2. Sesi sebelumnya (sempat ditunda) ditulis di keterangan "Dikerjakan juga: …" (format ringkas dan break yang digabung: §10.9). Jam mulai = jam selesai diberi 1 menit agar tidak terbaca 24 jam.
   - Keterangan `[WO-…] jenis - pelanggan (kode)` + deskripsi + "Hasil: catatan teknisi"; alamat dari `WorkOrder::alamatTampil()`.
   - Rekan di `work_order_teknisi` selain PIC di-tag (`teknisi`), `helper = true` bila role user `magang`/`helper` (`HitungKpi::peran`).
   - Rekan yang bergabung **setelah** jam mulai → baris `laporan_kehadiran` (mulai = waktu gabung, selesai = jam selesai, `sumber = 'wo'`). Di form edit tampil tercentang "Beda jam".
-  - Barang, kendaraan, foto kosong: dilengkapi teknisi.
+  - Kendaraan dan foto kosong: dilengkapi teknisi. Barang juga kosong, kecuali sudah dicatat selama WO dikerjakan (§10.8).
 - **Tidak dobel:** WO dikunci (`lockForUpdate`); WO yang sudah punya `laporan_kerja_id` dilewati. Log WO `laporan` dicatat.
 - **Tidak menyentuh** tagihan, KPI, antrean approval (hanya `pending`), atau Gudang (stok tetap dipotong saat Accept).
 - **Tampilan teknisi:** halaman tugas → tombol **Periksa & kirim laporan** (ke `laporan.edit`); daftar laporan → badge "Dari WO-…" dan "Periksa jam" (WO punya lebih dari satu log `mulai`, dihitung saat tampil, tanpa kolom baru); form edit → kartu pelanggan dari WO (hanya baca).
@@ -756,6 +799,7 @@ Halaman `/beranda-kerja` (`BerandaKerjaController` → `App\Services\AntreanKerj
 | Gangguan belum ditindak | tiket | sama dengan badge sidebar | `/gangguan` |
 | WO belum diambil | work_order | status `baru` (+ keterangan jumlah urgen) | `/work-order?status=baru` |
 | WO ditugaskan / dikerjakan | work_order | status `ditugaskan` + `dikerjakan` | `/work-order?status=berjalan` (filter baru C6; tab lama "Berjalan" = `aktif` tetap) |
+| WO ajuan teknisi menunggu persetujuan | work_order | `pengajuan = menunggu`; tampil hanya bila saklar §10.7 menyala atau masih ada yang menunggu | `/work-order?status=ajuan` |
 | WO tertunda | work_order | status `tertunda` (+ jadwal ulang teknisi yang belum diputuskan & belum lewat) | `/work-order?status=tertunda` |
 | Draf laporan dari WO belum dikirim > 1 hari | work_order | WO `selesai` yang laporannya masih `draft` dan dibuat > 24 jam lalu | daftar 5 teratas di kartu, tiap baris ke detail WO |
 | Laporan menunggu persetujuan | laporan.approve | laporan `pending` | antrean approval |
@@ -769,6 +813,53 @@ Halaman `/beranda-kerja` (`BerandaKerjaController` → `App\Services\AntreanKerj
 - Dashboard keuangan lama `/admin` tidak berubah; tombol **Ringkasan keuangan** di Beranda Kerja muncul bagi yang punya izin `dashboard`.
 - **Saklar halaman awal:** `beranda_kerja_awal` (`PengaturanTagihan::DEFAULTS` = `'1'`), diatur di **Pengaturan Umum → Tampilan**. Form lama yang tidak mengirim kotak ini tidak mengubah nilainya. Lihat §3.1. Bila menu per modul menyala, alamat ini menampilkan Beranda Modul (§5b).
 - **Menambah kartu:** tambahkan entri di `AntreanKerja::definisi()` (kunci, grup, izin, judul, ikon, warna, url, `hitung`). Pastikan hitungannya sama dengan daftar tujuan, dan tambahkan ke `BerandaKerjaTest`.
+
+### 10.7 WO yang diajukan teknisi (`App\Services\PengajuanWo`, Des 2026)
+
+Teknisi yang dihubungi langsung oleh pelanggan membuat WO sendiri dan langsung bekerja. Admin menyetujui WO dan laporannya sekaligus. Dengan begitu tidak ada laporan tanpa tracking pelanggan dan KPI.
+
+- **Saklar:** `laporan_wajib_wo` (`PengaturanTagihan::DEFAULTS` = `'0'` = laporan bebas seperti dulu), di **Pengaturan Umum → Laporan dari work order**. Berlaku untuk semua akun portal teknisi (termasuk magang). Tanpa migrasi, saklar dianggap mati (`PengajuanWo::siap()`).
+- **Kolom** `work_order.pengajuan` (`null` = WO biasa, `menunggu`, `disetujui`, `ditolak`), `pengajuan_diputus_oleh`, `pengajuan_diputus_at`, `pengajuan_catatan`.
+- **Alur:** Ajukan WO → WO langsung `dikerjakan` → Selesai → draf laporan (§10.5) → kirim → admin **Setujui laporan & WO** (satu klik, jenis pekerjaan bisa dikoreksi). Admin boleh menyetujui WO lebih awal dari halaman WO.
+- **Tolak WO** (atau Batalkan): WO `dibatalkan`, laporan `ditutup`, reimburse yang masih diajukan ditolak, tiket dibuka lagi, catatan disiplin/garansi dikecualikan, teknisi dikabari alasannya. Kesalahan kecil: Minta revisi seperti biasa. Cancel laporan mengembalikan WO ke `menunggu`.
+- **Pencegah celah KPI:**
+  - Pelanggan harus dipilih dari Billing atau mitra terdaftar dan dicek ulang di server. Nama tidak bisa diketik.
+  - Pelanggan Billing yang masih punya WO berjalan diarahkan ke WO itu. Untuk mitra dan WO desa hanya ada peringatan.
+  - WO menunggu/ditolak tidak dihitung di KPI mana pun (`PengajuanWo::belumSah()`), termasuk revisi laporan dan garansi terhadap teknisi lain. Kecepatan ambil tidak dinilai.
+  - Bonus luar jam hanya bila jam mulai **dan** waktu mengajukan di luar jam kerja. Jam mulai mundur paling jauh 24 jam dan ditandai untuk admin (`PengajuanWo::tanda()`).
+  - Laporan dari WO mitra terkunci ke mitra itu, dan WO bukan mitra tidak bisa dijadikan laporan mitra.
+- **Izin** `POST /work-order/{id}/ajuan/setujui|tolak`: `laporan.approve` atau `work_order`.
+- **Hati-hati:** WO yang disetujui setelah periode KPI dikunci tidak ikut terhitung; halaman KPI menampilkan jumlah yang belum diputuskan.
+- Laporan dan draf lama tanpa WO tetap bisa diselesaikan dan disetujui. Tes: `PengajuanWoTest`.
+
+### 10.8 Catat barang selama WO dikerjakan (`App\Services\BarangWorkOrder`, Des 2026)
+
+Barang dicatat selagi bekerja, tidak menunggu WO selesai, supaya tidak terlupa di laporan.
+
+- **Saklar:** `catat_barang_wo` (`PengaturanTagihan::DEFAULTS` = `'0'` = alur lama), di **Pengaturan Umum → Form laporan teknisi**. Tanpa migrasi, saklar dianggap mati.
+- **Tabel** `work_order_barang`: satu baris per WO per orang (`barang`, `barang_kembali` JSON, termasuk nama barang supaya halaman tugas tidak memanggil Gudang).
+- **Alur:** halaman tugas → **Catat barang** (`/tugas/{id}/barang`, popup sama dengan form laporan). Hanya tim WO, hanya selama `ditugaskan`/`dikerjakan`/`tertunda`, dan tiap orang hanya mengubah barangnya sendiri.
+- **Selesai:** semua barang tim disalin ke draf laporan atas nama masing-masing (`untukLaporan`). Bila draf otomatis dimatikan, barang terisi di form laporan baru (`untukForm`). Setelah itu barang diubah lewat laporan atau "Jam & barang saya".
+- Bila tim belum mencatat barang apa pun, **Selesai** oleh teknisi bertanya "Tidak pakai barang?" dan dijaga juga di server (`tanpa_barang=1`). Jawabannya masuk riwayat WO. Selesai oleh admin tidak bertanya.
+- **Stok Gudang tidak disentuh**; tetap dipotong saat Accept. WO mitra tidak memakai barang kembali.
+- Log aksi `barang` sengaja tanpa `ke_status`, karena `TutupOtomatis` menghitung lama status dari `ke_status` terakhir.
+- Tes: `BarangWorkOrderTest`.
+
+### 10.9 Pekerjaan lama: "Masih dalam proses" dan Break (`App\Services\ProgresWorkOrder`, Des 2026)
+
+- **Saklar:** `wo_proses_break` (`PengaturanTagihan::DEFAULTS` = `'0'` = tombol lama), di **Pengaturan Umum → Form laporan teknisi**. Tanpa kolom `work_order_log.jeda_alasan`, saklar dianggap mati.
+- **Masih dalam proses** (aksi `proses`, hanya saat `dikerjakan`, jarak minimal 5 menit): **catatan dan minimal 1 foto wajib**. Menulis log `dikerjakan → dikerjakan`, sehingga batas `TutupOtomatis` dihitung ulang penuh (`kpi_tutup_kerja_jam`) seperti Mulai lagi; jumlah tekan tidak dibatasi. Status, jam mulai, dan jam laporan tidak berubah.
+- Batas disiplin `lama_kerja` **tidak** ikut diperbarui: tetap dari `mulai_at`, sama seperti Tunda → Mulai.
+- **Tunda** membuka popup:
+  - **Break** (alasan `JedaLaporan::ALASAN`, catatan opsional): log `tunda` dengan `jeda_alasan`, status `tertunda`, tombol lanjutnya "Lanjutkan kerja".
+  - **Jadwal ulang**: form dan aturan yang sama (foto wajib, `kpi_maks_jadwal_ulang`); kartunya hanya tampil bila popup tidak ada.
+- **Laporan** (`LaporanDariWorkOrder::jamKerja`): sesi kerja yang hanya terpisah break digabung, dan break-nya menjadi waktu tunda laporan (`laporan_jeda`, berlaku untuk PIC dan rekan yang ikut jam PIC). Break lebih dari 8 jam (`MAKS_BREAK_JAM`, mis. lanjut besok) tetap menjadi sesi terpisah di keterangan seperti K-2. Bila draf otomatis mati, form laporan baru terisi sama.
+- **Keterangan laporan** (`LaporanDariWorkOrder::keterangan`) menjadi ringkas, satu baris per kejadian: `08:00 Mulai: …`, `09:00 Dalam proses: …`, `15:00 Selesai: …` (tanggal hanya ditulis bila berbeda dengan tanggal laporan; tunda biasa / sesi lain = `Ditunda` dan `Lanjut`). Nomor WO, pelanggan, dan break tidak ditulis karena tampil di bagian lain; WO booking memakai deskripsi booking tanpa kontak dan tautan. Teknisi bebas menambah keterangan.
+- Daftar laporan menampilkan WO & pelanggan lewat `layouts/partials/wo_laporan` (hanya bila keterangan belum memuat nomor WO), dan pencarian laporan ikut mencari nomor WO / pelanggan / desa (`LaporanKerja::scopeAtauWorkOrder`).
+- **Foto** riwayat WO disalin ke foto laporan (`LaporanDariWorkOrder::salinFoto`, berkas terpisah): saat draf dibuat, setelah foto Selesai tersimpan, dan saat laporan dibuat manual dari WO. Foto jadwal ulang tidak ikut.
+- **Popup foto** (`public/js/foto-popup.js`, `layouts/partials/foto_popup`, tanpa saklar): tautan `<a data-foto href="…">` dibuka di atas halaman; foto dalam satu `data-foto-grup` bisa digeser. Dipakai untuk semua tautan foto di layout teknisi, admin, dan mitra (WO, laporan, KPI, nota reimburse, bukti bayar, booking mitra, foto profil, bukti izin). Bukti izin berupa PDF tetap di tab baru; foto yang tidak bisa ditampilkan browser (HEIC) diberi tautan "Buka berkas". Tautan foto baru: cukup tambahkan `data-foto`.
+- Saklar mati: keterangan format lama (`[WO-…] …`, `Hasil: …`, `Dikerjakan juga: …`) dan foto tidak disalin.
+- Tes: `ProgresWorkOrderTest`.
 
 ## 11. Gangguan jaringan (pemantau Billing)
 
@@ -899,6 +990,7 @@ stateDiagram-v2
 - **Waktu dihitung menurut jadwal kerja masing-masing** (`JadwalKerja`), bukan jam kantor tetap. Pengguna tanpa jadwal memakai jam kantor global (`kpi_kantor_*`).
 - Tugas kantor yang **terlewat** (tidak ditindak sama sekali) dibebankan hanya ke operator piket yang sedang bekerja selama tugas itu terbuka, sebanding menit kerjanya. Shift yang sudah habis / belum datang tidak kena.
 - Tidak dinilai: gangguan dikecualikan, pelanggan pulih sendiri sebelum target, jadwal ulang WO yang sah, periode sebelum `kpi_mulai_periode`.
+- WO yang diajukan teknisi baru dihitung setelah disetujui admin (§10.7).
 - `kpi_rupiah_per_poin = 0` → KPI tidak memengaruhi gaji.
 
 **Hati-hati:** periode terkunci tidak berubah oleh perubahan skema/pengaturan. Perubahan rumus hanya berlaku saat periode draf dihitung ulang.
@@ -1090,7 +1182,7 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
 - **PHPUnit (sejak C0):** `php artisan test`. Memakai database terpisah `teknisi_by_claude_test` (diatur paksa di `phpunit.xml`) dan `RefreshDatabase`. `tests/CreatesApplication.php` **menolak berjalan** bila nama database tidak berakhiran `_test` atau konfigurasi ter-cache, jadi database kerja tidak pernah dikosongkan.
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
-  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `CloseDariDaftarTest` (close WO/tiket dari daftar, tutup lewat WO, wajib Billing), `AliasPppoeWorkOrderTest` (alias & PPPoE di WO), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `TagihanHanyaMitraTest`, `GangguanTindakLanjutTest` (revisi C6), `ShiftPerOrangTest`.
+  - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `CloseDariDaftarTest` (close WO/tiket dari daftar, tutup lewat WO, wajib Billing), `AliasPppoeWorkOrderTest` (alias & PPPoE di WO), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `PengajuanWoTest` (§10.7), `BarangWorkOrderTest` (§10.8), `ProgresWorkOrderTest` (§10.9), `SimpanIsianLaporanTest` (§6.6), `TagihanHanyaMitraTest`, `GangguanTindakLanjutTest` (revisi C6), `ShiftPerOrangTest`.
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.

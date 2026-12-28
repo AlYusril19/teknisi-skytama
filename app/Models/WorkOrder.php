@@ -31,6 +31,7 @@ class WorkOrder extends Model
         'pengingat_at' => 'datetime',
         'pengingat_jeda_sampai' => 'datetime',
         'tutup_otomatis_at' => 'datetime',
+        'pengajuan_diputus_at' => 'datetime',
     ];
 
     /** Alasan tutup otomatis (TutupOtomatis). */
@@ -145,7 +146,22 @@ class WorkOrder extends Model
         }
         $p = ($this->relationLoaded('pelanggan') ? $this->pelanggan : $this->pelanggan()->get())->first();
 
-        return $p ? trim(($p->snapshot['alamat'] ?? '') . (! empty($p->snapshot['desa']) ? ', ' . $p->snapshot['desa'] : ''), ', ') : '-';
+        return $p ? self::alamatPelanggan($p->snapshot) : '-';
+    }
+
+    /** "alamat, desa" dari snapshot pelanggan; kosong bila keduanya tidak ada. */
+    public static function alamatPelanggan(?array $snapshot): string
+    {
+        return trim(($snapshot['alamat'] ?? '') . (! empty($snapshot['desa']) ? ', ' . $snapshot['desa'] : ''), ', ');
+    }
+
+    /** Alamat yang diikuti WO bila kolom alamatnya kosong (pelanggan pertama / desa); null = tidak ada. */
+    public function alamatBawaan(): ?string
+    {
+        $tanpaIsian = clone $this;
+        $tanpaIsian->alamat = null;
+
+        return $tanpaIsian->alamatLaporan();
     }
 
     /** Alamat untuk laporan kerja dari WO ini; null bila WO tidak punya alamat (teknisi mengisi sendiri). */

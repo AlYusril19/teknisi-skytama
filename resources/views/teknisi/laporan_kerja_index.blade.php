@@ -6,6 +6,7 @@
 @php
     $jumlahStatus = collect($jumlahStatus ?? []);
     $statusAktif = request('status');
+    $ajukanWo = \App\Services\PengajuanWo::aktif(); // laporan baru wajib dari WO
     $kartuStatus = [
         'reject' => ['Perlu diperbaiki', 'bx-error-circle', 'danger'],
         'draft' => ['Draft', 'bx-edit', 'secondary'],
@@ -24,11 +25,12 @@
     </div>
     <div class="d-flex gap-2">
         <a href="{{ route('laporan-gabung.index') }}" class="btn btn-outline-primary" title="Tim susulan / pengganti: ikut laporan yang sudah dibuat PIC pertama"><i class="bx bx-group me-1"></i> Gabung</a>
-        <a href="{{ route('laporan.create') }}" class="btn btn-primary"><i class="bx bx-plus me-1"></i> Buat Laporan</a>
+        <a href="{{ $ajukanWo ? route('tugas.ajukan') : route('laporan.create') }}" class="btn btn-primary"><i class="bx bx-plus me-1"></i> {{ $ajukanWo ? 'Ajukan WO' : 'Buat Laporan' }}</a>
     </div>
 </div>
 
 @include('teknisi.partials.gaya_daftar_laporan')
+@includeWhen(\App\Services\IsianLaporan::aktif(), 'teknisi.partials.simpan_isian', ['mode' => 'daftar'])
 
 @foreach ($mintaJam ?? [] as $m)
     <div class="alert alert-warning alert-tetap d-flex flex-wrap justify-content-between align-items-center gap-2 py-2" role="status">
@@ -77,7 +79,7 @@
     <div class="list-group list-group-flush border-top">
         @forelse ($laporan as $data)
             @php
-                $bisaUbah = $data->status != 'selesai' && $data->status != 'pending';
+                $bisaUbah = ! in_array($data->status, ['selesai', 'pending', 'ditutup'], true);
                 $pemilik = (string) $data->user_id === (string) session('user_id');
                 $warnaStatus = \App\Models\LaporanKerja::warnaStatus($data->status);
                 $namaMitra = $data->mitra['nama'] ?? (($data->mitra_luar_id ?? null) ? ($data->mitraLuar->nama ?? null) : null);
@@ -86,7 +88,7 @@
                 $jam = formatTime($data->jam_mulai) . '–' . formatTime($data->jam_selesai) . $data->labelLewatHari();
                 $barisJam = $data->relationLoaded('kehadiran') ? $data->kehadiran : collect();
                 $tungguJam = in_array($data->status, ['draft', 'reject'], true) ? $barisJam->where('sumber', 'menunggu') : collect();
-                $jamSendiri = ! $pemilik && $data->status !== 'selesai'; // rekan yang di-tag: hanya jam, tunda, dan barangnya sendiri
+                $jamSendiri = ! $pemilik && ! in_array($data->status, ['selesai', 'ditutup'], true); // rekan yang di-tag: hanya jam, tunda, dan barangnya sendiri
                 $ikonKendaraan = $data->kendaraan ? ($data->kendaraan->jenis === 'Mobil' ? '🚗' : ($data->kendaraan->jenis === 'Motor' ? '🛵' : '🚲')) : null;
             @endphp
             <div class="list-group-item lk-item">
@@ -113,9 +115,13 @@
                             <i class="bx bx-calendar"></i> {{ $tanggal->translatedFormat('d M Y') }} · <i class="bx bx-time-five"></i> {{ $jam }}
                             @if ($ikonKendaraan) · {{ $ikonKendaraan }} {{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}@endif
                         </small>
+                        @if ($data->status === 'ditutup')
+                            <div class="small text-danger mt-1">Work order ditolak admin{{ $wo && $wo->pengajuan_catatan ? ': ' . $wo->pengajuan_catatan : '' }}</div>
+                        @endif
                         @if ($tungguJam->isNotEmpty())
                             <div class="small text-warning mt-1" title="Laporan baru bisa di-Post setelah semua rekan ini mengisi jamnya"><i class="bx bx-time-five"></i> Menunggu jam {{ $tungguJam->map(fn ($b) => \App\Services\KehadiranLaporan::nama($b->user_id))->implode(', ') }}</div>
                         @endif
+                        @include('layouts.partials.wo_laporan', ['wo' => $wo, 'ket' => $data->keterangan_kegiatan])
                         <div class="lk-ket mt-1" title="{{ $data->keterangan_kegiatan }}">{{ $data->keterangan_kegiatan }}</div>
                         @if (count($data->support) || count($data->supportHelper) || $ikonKendaraan)
                             <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
@@ -163,7 +169,7 @@
                 @if (request('search') || request('filter') || $statusAktif)
                     Tidak ada laporan yang cocok. <a href="{{ route('laporan.index') }}">Tampilkan semua</a>
                 @else
-                    Belum ada laporan. <a href="{{ route('laporan.create') }}">Buat laporan pertama</a>
+                    Belum ada laporan. <a href="{{ $ajukanWo ? route('tugas.ajukan') : route('laporan.create') }}">{{ $ajukanWo ? 'Ajukan WO' : 'Buat laporan pertama' }}</a>
                 @endif
             </div>
         @endforelse

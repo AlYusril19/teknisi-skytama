@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use ApiResponse;
-use App\Models\Penagihan;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 
@@ -12,28 +11,18 @@ class MitraBerandaController extends Controller
     private $routePrefix = 'mitra';
     private $layout = 'layouts.app_sneat_mitra';
 
-    /**
-     * Display a listing of the resource.
-     */
+    /** Beranda mitra: tagihan, order berjalan, dan riwayat pekerjaan (App\Services\BerandaMitra). */
     public function index()
     {
-        $userName = session('user_name'); // Ambil nama user dari session
-        $userRole = session('user_role'); // Ambil role user dari session
-        $userId = session('user_id'); // Ambil role user dari session
-
+        $userId = (int) session('user_id');
         ['ids' => $customerIds, 'keterangan' => $keteranganPelanggan] = \App\Services\PelangganMitra::untuk($userId);
 
-        // status dikelompokkan: dulu orWhere tanpa kurung ikut memuat tagihan "angsur" pelanggan mitra lain
-        $penagihan = Penagihan::whereIn('customer_id', $customerIds)
-            ->whereIn('status', ['baru', 'angsur'])
-            ->get();
-        
-        return view('mitra.dashboard',[
-            'userName' => $userName, 
-            'userRole' => $userRole,
-            'penagihan' => $penagihan,
+        return view('mitra.dashboard', [
+            'userName' => session('user_name'),
+            'userRole' => session('user_role'),
             'keteranganPelanggan' => $keteranganPelanggan,
-        ]);
+            'banyakPelanggan' => $customerIds->count() > 1,
+        ] + \App\Services\BerandaMitra::data($customerIds, $userId));
     }
 
     /**

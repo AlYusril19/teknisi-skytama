@@ -35,7 +35,7 @@
                         @if ($c->diputus_at)<small class="d-block text-muted">{{ $c->status === 'ditolak' ? 'Ditolak' : 'Disetujui' }} {{ $c->diputus_nama }} {{ $c->diputus_at->translatedFormat('d M Y H:i') }}{{ $c->catatan_putusan ? ': ' . $c->catatan_putusan : '' }}</small>@endif
                         @if ($c->dicairkan_at)
                             <small class="d-block text-muted">Dibayar {{ $c->tanggal_bayar->translatedFormat('d M Y') }} dari {{ $c->rekeningSumber?->label() ?? $c->kas?->nama }}{{ $c->nomor_referensi ? ' · Ref ' . $c->nomor_referensi : '' }}
-                                @if ($c->urlBukti()) · <a href="{{ $c->urlBukti() }}" target="_blank" rel="noopener">Bukti</a>@endif</small>
+                                @if ($c->urlBukti()) · <a href="{{ $c->urlBukti() }}" target="_blank" data-foto rel="noopener">Bukti</a>@endif</small>
                         @endif
                         @if ($c->status === 'dibatalkan')<small class="d-block text-danger">Dibatalkan {{ $c->dibatalkan_at?->translatedFormat('d M Y H:i') }}: {{ $c->alasan_batal }}</small>@endif
 

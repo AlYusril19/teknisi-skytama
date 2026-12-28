@@ -78,7 +78,7 @@
                         </td>
                         <td data-label="Nota">
                             @if ($r->urlNota())
-                                <a href="{{ $r->urlNota() }}" target="_blank"><img src="{{ $r->urlNota() }}" alt="nota" loading="lazy" style="width: 48px; height: 48px; object-fit: cover" class="rounded border"></a>
+                                <a href="{{ $r->urlNota() }}" target="_blank" data-foto><img src="{{ $r->urlNota() }}" alt="nota" loading="lazy" style="width: 48px; height: 48px; object-fit: cover" class="rounded border"></a>
                             @endif
                         </td>
                         <td data-label="Status">

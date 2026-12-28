@@ -148,9 +148,9 @@
                         @if ($b->tanggapan)
                             <div class="alert alert-{{ $b->status === 'ditolak' ? 'danger' : 'info' }} small py-2 mt-2 mb-0"><strong>Admin:</strong> {{ $b->tanggapan }}</div>
                         @endif
-                        <div class="d-flex flex-wrap gap-2 mt-2">
+                        <div data-foto-grup class="d-flex flex-wrap gap-2 mt-2">
                             @foreach ((array) $b->foto as $f)
-                                <a href="{{ asset('storage/' . $f) }}" target="_blank" rel="noopener"><img src="{{ asset('storage/' . $f) }}" alt="Lampiran {{ $b->nomor }}" class="rounded border" style="width: 56px; height: 56px; object-fit: cover;"></a>
+                                <a href="{{ asset('storage/' . $f) }}" target="_blank" data-foto rel="noopener"><img src="{{ asset('storage/' . $f) }}" alt="Lampiran {{ $b->nomor }}" class="rounded border" style="width: 56px; height: 56px; object-fit: cover;"></a>
                             @endforeach
                             @if ($b->linkMapsAman())
                                 <a href="{{ $b->linkMapsAman() }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary"><i class="bx bx-map"></i> Lokasi</a>

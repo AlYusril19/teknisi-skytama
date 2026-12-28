@@ -90,7 +90,7 @@
             @foreach ($pencairan as $p)
                 <div class="list-group-item py-3 d-flex flex-wrap gap-3 align-items-start {{ $p->status === 'dibatalkan' ? 'opacity-50' : '' }}" data-pencairan="{{ $p->id }}">
                     @if ($p->urlBukti())
-                        <a href="{{ $p->urlBukti() }}" target="_blank" rel="noopener" class="flex-shrink-0"><img src="{{ $p->urlBukti() }}" alt="Bukti" class="rounded" width="44" height="44" style="object-fit: cover"></a>
+                        <a href="{{ $p->urlBukti() }}" target="_blank" data-foto rel="noopener" class="flex-shrink-0"><img src="{{ $p->urlBukti() }}" alt="Bukti" class="rounded" width="44" height="44" style="object-fit: cover"></a>
                     @endif
                     <div class="flex-grow-1 min-w-0">
                         <div class="d-flex flex-wrap gap-2 align-items-center">

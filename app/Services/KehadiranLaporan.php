@@ -738,19 +738,27 @@ class KehadiranLaporan
         return $daftar;
     }
 
+    /** Nama per id, disimpan selama satu request. */
+    private static array $namaOrang = [];
+
+    /** Kosongkan nama tersimpan (dipakai tes: proses yang sama menjalankan banyak tes). */
+    public static function resetCache(): void
+    {
+        self::$namaOrang = [];
+    }
+
     public static function nama($id): string
     {
-        static $cache = [];
         $id = (string) $id;
-        if (! isset($cache[$id])) {
+        if (! isset(self::$namaOrang[$id])) {
             try {
-                $cache[$id] = \App\Models\User::find($id)?->name ?? (\App\Models\UserApi::getUserById($id)['name'] ?? ('User #' . $id));
+                self::$namaOrang[$id] = \App\Models\User::find($id)?->name ?? (\App\Models\UserApi::getUserById($id)['name'] ?? ('User #' . $id));
             } catch (\Throwable $e) {
-                $cache[$id] = 'User #' . $id;
+                self::$namaOrang[$id] = 'User #' . $id;
             }
         }
 
-        return $cache[$id];
+        return self::$namaOrang[$id];
     }
 
     private static function teks($s): ?string

@@ -99,12 +99,15 @@ class DisiplinWorkOrder
         ];
     }
 
-    /** Dipanggil setiap pelanggan ditambahkan ke WO (semua jalur pembuatan WO). Idempoten. */
-    public static function tandaiGaransi(WorkOrder $baru): ?WorkOrder
+    /**
+     * Dipanggil setiap pelanggan ditambahkan ke WO (semua jalur pembuatan WO). Idempoten.
+     * $sudahSelesai: admin mengoreksi jenis pekerjaan WO ajuan teknisi yang sudah selesai (PengajuanWo).
+     */
+    public static function tandaiGaransi(WorkOrder $baru, bool $sudahSelesai = false): ?WorkOrder
     {
         try {
             if (! self::siap() || self::hariGaransi() <= 0 || $baru->garansi_dari_id || $baru->cakupan !== 'pelanggan'
-                || in_array($baru->status, ['selesai', 'dibatalkan'], true)) {
+                || in_array($baru->status, $sudahSelesai ? ['dibatalkan'] : ['selesai', 'dibatalkan'], true)) {
                 return null;
             }
             $jenis = JenisPekerjaan::find($baru->jenis_pekerjaan_id);
@@ -352,11 +355,12 @@ class DisiplinWorkOrder
         if ($batas <= 0 || ! $wo->mulai_at || ! $wo->selesai_at || ! self::siap()) {
             return null;
         }
-        $menit = $wo->mulai_at->diffInMinutes($wo->selesai_at);
+        $mulai = PengajuanWo::mulaiTercatat($wo); // WO ajuan: jam mulai yang dimundurkan tidak bisa menutupi status sekaligus
+        $menit = $mulai->diffInMinutes($wo->selesai_at);
         if ($menit >= $batas) {
             return null;
         }
-        self::catat($wo, (int) session('user_id'), 'sekaligus', 'Mulai ' . $wo->mulai_at->format('d-m H:i') . ' → selesai ' . $wo->selesai_at->format('d-m H:i')
+        self::catat($wo, (int) session('user_id'), 'sekaligus', 'Mulai ' . $mulai->format('d-m H:i') . ' → selesai ' . $wo->selesai_at->format('d-m H:i')
             . ' (' . $menit . ' menit, batas wajar ≥ ' . $batas . ' menit). Status tidak diperbarui saat di lapangan.');
 
         return 'Mulai dan selesai hanya berjarak ' . $menit . ' menit: tercatat "status dibuat sekaligus". Perbarui status saat di lokasi; bila ada kendala (mis. tanpa sinyal), ajukan pengecualian.';
@@ -442,7 +446,7 @@ class DisiplinWorkOrder
             if ($persen > 0) {
                 foreach (WorkOrder::with('penugasan', 'pelanggan', 'jenis')->where('status', 'dikerjakan')->whereNotNull('mulai_at')->get() as $wo) {
                     $durasi = (int) ($wo->jenis->durasi_standar_menit ?? 0);
-                    $periksa($wo, 'lama_kerja', $wo->mulai_at->copy(), $durasi > 0 ? (int) ceil($durasi * $persen / 100) : 0,
+                    $periksa($wo, 'lama_kerja', PengajuanWo::mulaiTercatat($wo)->copy(), $durasi > 0 ? (int) ceil($durasi * $persen / 100) : 0,
                         'sedang dikerjakan melewati batas waktu. Perbarui status: Selesai, atau Tunda dengan alasan.', $utama($wo));
                 }
             }

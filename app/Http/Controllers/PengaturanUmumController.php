@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Log;
 class PengaturanUmumController extends Controller
 {
     /** Saklar yang boleh diubah semua pemegang izin halaman ini. */
-    private const SAKLAR = ['beranda_kerja_awal', 'menu_modul', 'tema_pengguna', 'tampilan_baru', 'laporan_draf_otomatis_wo', 'fsm_wajib_pelanggan_billing'];
+    private const SAKLAR = ['beranda_kerja_awal', 'menu_modul', 'tema_pengguna', 'tampilan_baru', 'laporan_draf_otomatis_wo', 'laporan_wajib_wo', 'simpan_isian_laporan', 'catat_barang_wo', 'wo_proses_break', 'fsm_wajib_pelanggan_billing'];
 
     public function index()
     {

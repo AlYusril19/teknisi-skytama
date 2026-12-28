@@ -38,6 +38,43 @@
 
 <div class="row g-4">
     <div class="col-lg-7">
+        @if (\App\Services\PengajuanWo::ajuan($wo))
+            <div class="card mb-4" id="ajuan">
+                <h5 class="card-header pb-2">Work order ajuan teknisi</h5>
+                <div class="card-body">
+                    @include('admin.fsm.partials.ajuan_wo', ['wo' => $wo])
+                    @if (\App\Services\PengajuanWo::menunggu($wo) && punyaIzin('laporan.approve', 'work_order'))
+                        @if ($wo->laporan && $wo->laporan->status === 'pending' && punyaIzin('laporan.approve'))
+                            <p class="small mt-3 mb-2">Laporannya sudah masuk. Setujui dari <a href="{{ route('laporan-admin.create', ['kelompok' => $wo->laporan->jenis_kegiatan === 'mitra' ? 'mitra' : 'biasa']) }}">persetujuan laporan</a>: WO dan laporan sekaligus.</p>
+                        @else
+                            <form method="POST" action="{{ route('work-order.ajuan.setujui', $wo->id) }}" class="d-flex flex-wrap align-items-end gap-2 mt-3">
+                                @csrf
+                                <div>
+                                    <label class="form-label small mb-1" for="jenis_wo">Jenis pekerjaan</label>
+                                    <select class="form-select form-select-sm" name="jenis_wo" id="jenis_wo">
+                                        @foreach (\App\Models\JenisPekerjaan::where('aktif', true)->orWhere('id', $wo->jenis_pekerjaan_id)->orderBy('urutan')->get() as $j)
+                                            <option value="{{ $j->id }}" @selected($j->id === $wo->jenis_pekerjaan_id)>{{ $j->nama }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <button class="btn btn-sm btn-success">Setujui WO</button>
+                            </form>
+                            <div class="form-text">Tidak wajib: menyetujui laporannya nanti sekaligus menyetujui WO ini.</div>
+                        @endif
+                        <details class="mt-3" @if ($errors->has('alasan_tolak')) open @endif>
+                            <summary class="text-danger small">Tolak WO ini</summary>
+                            <form method="POST" action="{{ route('work-order.ajuan.tolak', $wo->id) }}" class="mt-2">
+                                @csrf
+                                <label class="form-label small mb-1" for="alasan_tolak">Alasan</label>
+                                <textarea class="form-control form-control-sm" name="alasan_tolak" id="alasan_tolak" rows="2" minlength="5" maxlength="500" required>{{ old('alasan_tolak') }}</textarea>
+                                <div class="form-text">WO dibatalkan{{ $wo->laporan ? ' dan laporan #' . $wo->laporan->id . ' ditutup permanen' : '' }}. Tidak masuk KPI, teknisi dikabari alasannya.</div>
+                                <button class="btn btn-sm btn-danger mt-2">Tolak WO</button>
+                            </form>
+                        </details>
+                    @endif
+                </div>
+            </div>
+        @endif
         @include('admin.fsm.partials.prioritas_wo', ['wo' => $wo, 'admin' => true])
         <div class="card mb-4">
             <h5 class="card-header">Pekerjaan</h5>
@@ -110,7 +147,7 @@
                                     <td class="small">{{ $j->user_nama }}<div class="text-muted">{{ $j->created_at?->format('d-m H:i') }}</div></td>
                                     <td class="small">{{ $j->jadwal_lama?->format('d-m H:i') ?? '-' }} → {{ $j->jadwal_baru?->format('d-m H:i') }}</td>
                                     <td class="small">{{ $j->alasan }}</td>
-                                    <td>@if ($j->foto)<a href="{{ asset('storage/' . $j->foto) }}" target="_blank"><img src="{{ asset('storage/' . $j->foto) }}" alt="bukti" style="height: 48px; width: 64px; object-fit: cover" class="rounded"></a>@else - @endif</td>
+                                    <td>@if ($j->foto)<a href="{{ asset('storage/' . $j->foto) }}" target="_blank" data-foto><img src="{{ asset('storage/' . $j->foto) }}" alt="bukti" style="height: 48px; width: 64px; object-fit: cover" class="rounded"></a>@else - @endif</td>
                                     <td class="small">
                                         @if ($j->status === 'ditolak')
                                             <span class="badge bg-label-danger">ditolak</span><div class="text-muted">{{ $j->catatan_admin }}</div>
@@ -177,7 +214,7 @@
                         <li class="mb-3 d-flex gap-2">
                             <i class="bx bx-radio-circle-marked text-primary mt-1"></i>
                             <div>
-                                <div><strong>{{ ucfirst(str_replace('_', ' ', $l->aksi)) }}</strong>
+                                <div><strong>{{ \App\Services\ProgresWorkOrder::label($l->aksi) }}</strong>
                                     @if ($l->ke_status && $l->ke_status !== $l->dari_status) → {{ \App\Models\WorkOrder::STATUS[$l->ke_status] ?? $l->ke_status }}@endif
                                 </div>
                                 <div class="small text-muted">{{ $l->user_nama ?? '#' . $l->user_id }} · {{ $l->created_at?->format('d-m-Y H:i') }}</div>
@@ -401,7 +438,7 @@
                 <label class="form-label">Keterangan</label>
                 <textarea class="form-control mb-2" name="deskripsi" rows="3" maxlength="2000" required>{{ $wo->deskripsi }}</textarea>
                 <label class="form-label">Lokasi / alamat</label>
-                <input type="text" class="form-control mb-2" name="alamat" maxlength="255" value="{{ $wo->alamat }}">
+                <div class="mb-2">@include('partials.lokasi_wo', ['nilai' => $wo->alamat, 'idLokasi' => 'alamatWo'])</div>
                 <label class="form-label">Titik lokasi (koordinat)</label>
                 <input type="text" class="form-control" name="titik" maxlength="500" value="{{ $wo->lat !== null ? $wo->lat . ', ' . $wo->lng : '' }}" placeholder="-7.12345, 112.12345 atau tautan Google Maps">
                 <div class="form-text">Isi bila lokasi bukan rumah pelanggan (mis. tiang / ODP / tarik kabel). Dipakai memeriksa lokasi GPS teknisi saat Mulai & Selesai.</div>
@@ -424,6 +461,12 @@
         </form>
     </div>
 </div>
+@php
+    $alamatBawaan = $wo->alamatBawaan();
+    $aturanLokasi = $alamatBawaan ? ['teks' => $alamatBawaan, 'ket' => $wo->cakupan === 'desa' ? 'Sesuai desa terdampak' : 'Sesuai alamat pelanggan'] : ['petunjuk' => 'Opsional. Isi bila pekerjaan punya lokasi tertentu.'];
+@endphp
+<script src="{{ asset('js/pilih-fsm.js') }}?v={{ filemtime(public_path('js/pilih-fsm.js')) }}"></script>
+<script>LokasiOtomatis(document.querySelector('#ubahWo [data-lokasi]')).atur(@json($aturanLokasi));</script>
 @endif
 @include('admin.fsm.partials.modal_selesai_wo')
 @endsection

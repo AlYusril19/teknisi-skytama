@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Services\HakAkses;
+use App\Services\KehadiranLaporan;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,7 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
         Bus::fake(); // Telegram (SendTelegramNotification) tidak pernah benar-benar dikirim
         HakAkses::resetCache();
+        KehadiranLaporan::resetCache(); // nama user tidak terbawa dari tes sebelumnya
     }
 
     /** Masuk sebagai user tertentu (sesi seperti hasil login Gudang). */

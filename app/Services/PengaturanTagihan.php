@@ -55,6 +55,15 @@ class PengaturanTagihan
         // C4 (keputusan owner K-1): draf laporan kerja otomatis saat WO selesai. '0' = kembali ke tombol manual.
         'laporan_draf_otomatis_wo' => '1',
 
+        // Laporan baru wajib dari work order; teknisi mengajukan WO sendiri bila dihubungi langsung (PengajuanWo). '0' = aturan lama.
+        'laporan_wajib_wo' => '0',
+        // isian form laporan disimpan di HP teknisi agar tidak hilang (IsianLaporan)
+        'simpan_isian_laporan' => '0',
+        // barang dicatat selama WO dikerjakan, lalu masuk ke draf laporan (BarangWorkOrder)
+        'catat_barang_wo' => '0',
+        // tombol "Masih dalam proses" dan pilihan Break saat menunda WO (ProgresWorkOrder)
+        'wo_proses_break' => '0',
+
         // C6 (keputusan owner K-4): Beranda Kerja jadi halaman awal admin setelah login. '0' = halaman awal lama.
         'beranda_kerja_awal' => '1',
 

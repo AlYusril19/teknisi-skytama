@@ -12,6 +12,7 @@ use App\Models\Kendaraan;
 use App\Services\JedaLaporan;
 use App\Services\KendaraanLaporan;
 use App\Services\NotifikasiService;
+use App\Services\PengajuanWo;
 use BarangHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -39,10 +40,11 @@ class LaporanKerjaController extends Controller
             ->when($search, function ($query) use ($search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('jenis_kegiatan', 'like', "%$search%")
-                    ->orWhere('keterangan_kegiatan', 'like', "%$search%");
+                    ->orWhere('keterangan_kegiatan', 'like', "%$search%")
+                    ->atauWorkOrder($search);
                 });
             })
-            ->orderByRaw("FIELD(status, 'reject', 'draft', 'pending', 'selesai')")
+            ->orderByRaw("FIELD(status, 'reject', 'draft', 'pending', 'selesai', 'ditutup')")
             ->orderBy('tanggal_kegiatan', 'desc'); // Urutkan berdasarkan tanggal kegiatan
 
         // Cek apakah filter lembur dipilih
@@ -56,7 +58,7 @@ class LaporanKerjaController extends Controller
         // ringkasan per status (sebelum saring status) untuk kartu di atas daftar
         $jumlahStatus = (clone $laporanQuery)->reorder()->toBase()->selectRaw('status, COUNT(*) as jumlah')->groupBy('status')->pluck('jumlah', 'status');
         // saring status (tambahan; tanpa parameter = semua seperti dulu)
-        if (in_array($request->status, ['reject', 'draft', 'pending', 'selesai'], true)) {
+        if (in_array($request->status, ['reject', 'draft', 'pending', 'selesai', 'ditutup'], true)) {
             $laporanQuery->where('status', $request->status);
         }
 
@@ -114,7 +116,7 @@ class LaporanKerjaController extends Controller
         // Cek apakah ada pencarian berdasarkan nama barang atau laporan
         if ($request->search) {
             $laporanQuery->where(function ($query) use ($request) {
-                $query->Where('keterangan_kegiatan', 'like', '%' . $request->search . '%');
+                $query->Where('keterangan_kegiatan', 'like', '%' . $request->search . '%')->atauWorkOrder($request->search);
             });
         }
 
@@ -127,7 +129,7 @@ class LaporanKerjaController extends Controller
 
         // Ambil data laporan yang sudah difilter.
         // Dipaginasi + eager load tag teknisi: dulu ->get() SEMUA laporan selesai dan 1 query + panggilan API per baris.
-        $laporan = $laporanQuery->with('teknisi')->orderBy('tanggal_kegiatan', 'desc')->paginate(25);
+        $laporan = $laporanQuery->with('teknisi', 'workOrder.pelanggan')->orderBy('tanggal_kegiatan', 'desc')->paginate(25);
 
         // Mengambil data user teknisi dan tag teknisi
         foreach ($laporan as $lap) {
@@ -161,6 +163,10 @@ class LaporanKerjaController extends Controller
     public function create()
     {
         $userId = session('user_id');
+        $woLaporan = $this->workOrderUntukLaporan(request('wo'));
+        if ($tolak = $this->wajibWo($woLaporan, request('wo'))) {
+            return $tolak;
+        }
         // Ambil data barang dari web lama via API
         $barangs = ApiResponse::get('/api/get-barang')->json();
         $barangsKembali = ApiResponse::get('/api/get-barang-kembali')->json();
@@ -169,7 +175,10 @@ class LaporanKerjaController extends Controller
         $teknisi = ApiResponse::get('/api/get-teknisi/'.$userId)->json();
         $helper = ApiResponse::get('/api/get-helper/'.$userId)->json();
         $kendaraans = Kendaraan::where('aktif', true)->orderBy('nama')->get();
-        $woLaporan = $this->workOrderUntukLaporan(request('wo'));
+
+        // barang yang sudah dicatat selama WO dikerjakan (saklar mati / tanpa WO = kosong)
+        ['keluar' => $barangKeluarView, 'kembali' => $barangKembaliView] = $woLaporan
+            ? \App\Services\BarangWorkOrder::untukForm($woLaporan) : ['keluar' => [], 'kembali' => []];
 
         // satu form untuk buat & edit: tanpa $laporan = mode buat baru
         return view('teknisi.laporan_kerja_form', compact([
@@ -180,6 +189,8 @@ class LaporanKerjaController extends Controller
             'teknisi',
             'helper',
             'kendaraans',
+            'barangKeluarView',
+            'barangKembaliView',
             'woLaporan'
         ]));
     }
@@ -189,9 +200,14 @@ class LaporanKerjaController extends Controller
      */
     public function store(Request $request)
     {
+        $woLaporan = $this->workOrderUntukLaporan($request->input('work_order_id'));
+        if ($tolak = $this->wajibWo($woLaporan, $request->input('work_order_id'))) {
+            return $tolak->withInput(['deskripsi' => $request->input('keterangan_kegiatan'), 'alamat' => $request->input('alamat_kegiatan')]);
+        }
         $response = ApiResponse::get('/api/get-barang');
         $barangs = $response->json();
-        $this->alamatDariWo($request, $this->workOrderUntukLaporan($request->input('work_order_id')));
+        $this->alamatDariWo($request, $woLaporan);
+        PengajuanWo::selaraskan($request, $woLaporan);
         // Validasi input web baru
         $this->validateRequest($request);
 
@@ -273,6 +289,16 @@ class LaporanKerjaController extends Controller
             unset($laporan['jenis_pekerjaan_mitra']); // sebelum migrate: abaikan, alur lama tetap jalan
         }
         $laporan = LaporanKerja::create($laporan);
+        $diklaim = false;
+        if ($woLaporan && PengajuanWo::aktif()) { // satu WO satu laporan, juga saat tombol simpan tertekan dua kali
+            if (! PengajuanWo::klaimWo($woLaporan, $laporan->id)) {
+                $laporan->delete();
+
+                return redirect()->route('laporan.index')->with('error', 'Work order ' . $woLaporan->nomor . ' sudah punya laporan.');
+            }
+            $diklaim = true;
+            \App\Services\AlurWorkOrder::catat($woLaporan, 'laporan', $woLaporan->status, $woLaporan->status, 'Laporan kerja #' . $laporan->id . ' dibuat.');
+        }
         if ($request->hasFile('fotos')) {
             foreach ($request->file('fotos') as $foto) {
                 $path = $foto->store('dokumentasi_foto', 'public');
@@ -321,7 +347,7 @@ class LaporanKerjaController extends Controller
         $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request) . $menungguJam;
 
         // laporan dibuat dari work order selesai: simpan tautannya di work order (tabel laporan tidak diubah)
-        if ($request->filled('work_order_id')) {
+        if ($request->filled('work_order_id') && ! $diklaim) {
             try {
                 $wo = $this->workOrderUntukLaporan($request->input('work_order_id'));
                 if ($wo) {
@@ -332,6 +358,12 @@ class LaporanKerjaController extends Controller
                 \Illuminate\Support\Facades\Log::warning('Tautan WO ke laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
             }
         }
+
+        if ($woTaut = $laporan->workOrder()->first()) {
+            \App\Services\LaporanDariWorkOrder::salinFoto($woTaut);
+        }
+
+        \App\Services\IsianLaporan::tandaiBeres($request);
 
         // $messageTelegram = $userName . " Telah mengirim laporan, harap segera dicek";
         // sendMessageAdmin($messageTelegram);
@@ -410,6 +442,9 @@ class LaporanKerjaController extends Controller
         if ($laporan->status === 'selesai' || $laporan->status === 'pending') {
             return redirect()->back()->with('error', 'Laporan sudah di post tidak dapat diedit.');
         }
+        if ($laporan->status === PengajuanWo::LAPORAN_DITUTUP) {
+            return redirect()->route('laporan.index')->with('error', 'Laporan ini ditutup karena work order-nya ditolak admin.');
+        }
         // kendaraan & reimburse per orang yang sudah tersimpan (kosong untuk laporan lama / sebelum migrate)
         $kendaraanOrang = [];
         $reimburseOrang = [];
@@ -476,7 +511,15 @@ class LaporanKerjaController extends Controller
                 : 'Anda hanya dapat mengubah laporan sendiri.');
         }
 
-        $this->alamatDariWo($request, $this->woAsal([$laporan->id])[$laporan->id] ?? null);
+        if ($laporan->status === PengajuanWo::LAPORAN_DITUTUP) {
+            return redirect()->route('laporan.index')->with('error', 'Laporan ini ditutup karena work order-nya ditolak admin. Perubahan tidak disimpan.');
+        }
+        if (PengajuanWo::aktif() && in_array($laporan->status, ['pending', 'selesai'], true)) {
+            return redirect()->route('laporan.index')->with('error', 'Laporan sudah di post tidak dapat diedit.');
+        }
+        $woAsal = $this->woAsal([$laporan->id])[$laporan->id] ?? null;
+        $this->alamatDariWo($request, $woAsal);
+        PengajuanWo::selaraskan($request, $woAsal);
         $this->validateRequest($request);
 
         $userId = session('user_id');
@@ -582,6 +625,7 @@ class LaporanKerjaController extends Controller
         }
         $laporan->update($data);
         $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request) . $menungguJam;
+        \App\Services\IsianLaporan::tandaiBeres($request);
         if ($request->status === 'draft') {
             return redirect()->route('laporan.index')->with('success', 'Laporan ' .$message. 'disimpan di draft.' . $peringatanKendaraan);
         }
@@ -604,6 +648,9 @@ class LaporanKerjaController extends Controller
         if ($laporan->status === 'selesai' || $laporan->status === 'pending') {
             return redirect()->back()->with('error', 'Laporan sudah di post tidak dapat dihapus.');
         }
+        if ($laporan->status === PengajuanWo::LAPORAN_DITUTUP) {
+            return redirect()->back()->with('error', 'Laporan yang ditutup admin tetap disimpan sebagai riwayat.');
+        }
 
         // Hapus gambar-gambar terkait
         foreach ($laporan->galeri as $galeri) {
@@ -614,6 +661,7 @@ class LaporanKerjaController extends Controller
         $laporan->teknisi()->delete();
         $laporan->galeri()->delete(); // Hapus semua data galeri terkait
         $laporan->delete();
+        PengajuanWo::lepasLaporan((int) $id);
 
         return redirect()->route('laporan.index')->with('success', 'Laporan berhasil dihapus');
     }
@@ -802,6 +850,19 @@ class LaporanKerjaController extends Controller
             || $laporan->teknisi->contains(fn ($t) => (string) $t->teknisi_id === $userId));
     }
 
+    /** Saklar "laporan wajib dari WO": tanpa WO yang sah, laporan baru diarahkan ke pengajuan WO. null = boleh lanjut. */
+    private function wajibWo(?\App\Models\WorkOrder $wo, $diminta): ?\Illuminate\Http\RedirectResponse
+    {
+        if ($wo || ! PengajuanWo::aktif()) {
+            return null;
+        }
+        if ($diminta) {
+            return redirect()->route('laporan.index')->with('error', 'Work order itu belum selesai, sudah punya laporan, atau bukan tugas Anda. Laporan tidak dibuat.');
+        }
+
+        return redirect()->route('tugas.ajukan')->with('error', 'Laporan sekarang dibuat dari work order. Ajukan WO di sini, langsung kerjakan, lalu isi laporannya. Tidak perlu menunggu persetujuan.');
+    }
+
     /**
      * Work order milik teknisi yang login, sudah selesai, dan belum punya laporan.
      * null jika tidak memenuhi / tabel work order belum ada.
@@ -834,6 +895,12 @@ class LaporanKerjaController extends Controller
         try {
             $wo = \App\Models\WorkOrder::with('pelanggan')->withCount(['log as jumlah_mulai' => fn ($q) => $q->where('aksi', 'mulai')])
                 ->whereIn('laporan_kerja_id', $laporanIds)->get();
+            // break yang sudah masuk ke waktu tunda laporan tidak perlu diperiksa lagi
+            foreach ($wo->where('jumlah_mulai', '>', 1) as $w) {
+                if (! \App\Services\LaporanDariWorkOrder::perluPeriksaJam($w)) {
+                    $w->setAttribute('jumlah_mulai', 1)->syncOriginalAttribute('jumlah_mulai');
+                }
+            }
         } catch (\Throwable $e) {
             return [];
         }

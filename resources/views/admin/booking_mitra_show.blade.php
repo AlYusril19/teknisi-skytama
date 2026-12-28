@@ -40,9 +40,9 @@
                     @endif
                 </dl>
                 @if (! empty($b->foto))
-                    <div class="d-flex flex-wrap gap-2 mt-3">
+                    <div data-foto-grup class="d-flex flex-wrap gap-2 mt-3">
                         @foreach ($b->foto as $f)
-                            <a href="{{ asset('storage/' . $f) }}" target="_blank" rel="noopener"><img src="{{ asset('storage/' . $f) }}" alt="Lampiran" class="rounded border" style="width: 96px; height: 96px; object-fit: cover;"></a>
+                            <a href="{{ asset('storage/' . $f) }}" target="_blank" data-foto rel="noopener"><img src="{{ asset('storage/' . $f) }}" alt="Lampiran" class="rounded border" style="width: 96px; height: 96px; object-fit: cover;"></a>
                         @endforeach
                     </div>
                 @endif

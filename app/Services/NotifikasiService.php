@@ -378,6 +378,18 @@ class NotifikasiService
                     'url' => route('gaji-default.index'),
                 ];
             }
+            $periode = PeriodeKerja::pemutus() ? PeriodeKerja::jumlahMenunggu() : 0;
+            if ($periode > 0) {
+                $items[] = [
+                    'type' => 'link',
+                    'icon' => 'bx-calendar-edit',
+                    'color' => 'warning',
+                    'title' => 'Persetujuan periode kerja',
+                    'text' => 'Perubahan periode kerja menunggu persetujuan',
+                    'count' => $periode,
+                    'url' => route('periode-kerja.index'),
+                ];
+            }
         } elseif (in_array($role, ['staff', 'magang'], true)) {
             $reject = LaporanKerja::where('user_id', $userId)->where('status', 'reject')->count();
             if ($reject > 0) {

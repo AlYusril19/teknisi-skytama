@@ -18,7 +18,7 @@
                 <div data-isi="grup"></div>
                 <div data-isi="bukti" class="mt-3 d-none">
                     <div class="small text-muted text-uppercase fw-semibold mb-1">Bukti bayar</div>
-                    <a href="#" target="_blank" rel="noopener"><img src="" alt="Bukti bayar" class="img-fluid rounded border" style="max-height: 320px"></a>
+                    <a href="#" target="_blank" data-foto rel="noopener"><img src="" alt="Bukti bayar" class="img-fluid rounded border" style="max-height: 320px"></a>
                 </div>
             </div>
         </div>

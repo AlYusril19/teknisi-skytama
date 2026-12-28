@@ -117,4 +117,6 @@
         </div>
     @endif
 </div>
+
+<div class="mt-4">@include('mitra.rekap_bulanan')</div>
 @endsection

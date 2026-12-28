@@ -8,6 +8,7 @@
     @php
         $gayaBaru = \App\Services\Tema::gayaBaru(); // tampilan baru: grafik & kartu, lihat public/css/tampilan-baru.css
         $p = $periode;
+        $teksPeriode = \App\Services\PeriodeKerja::teks(\App\Services\PeriodeKerja::mulai($p['bulan'], \App\Services\PeriodeKerja::ADMIN));
         $judulChart = [
             'laporan' => 'Tren laporan kerja selesai',
             'kinerja' => 'Kinerja teknisi teratas',
@@ -52,21 +53,21 @@
                     <div class="btn-group btn-group-sm flex-wrap dash-periode" role="group" aria-label="Pilih periode">
                         @foreach (\App\Services\DashboardAnalitik::PERIODE as $kode => $label)
                             <input type="radio" class="btn-check" name="periode" id="periode_{{ $kode }}" value="{{ $kode }}" @checked($p['kode'] === $kode) autocomplete="off">
-                            <label class="btn btn-outline-primary" for="periode_{{ $kode }}">{{ $kode === 'siklus' ? 'Periode 27–26' : $label }}</label>
+                            <label class="btn btn-outline-primary" for="periode_{{ $kode }}">{{ $kode === 'siklus' ? 'Periode ' . $teksPeriode : $label }}</label>
                         @endforeach
                     </div>
                 </div>
                 <div class="col-6 col-md-3 col-lg-auto" data-hanya="siklus">
-                    <label for="bulan" class="form-label mb-1 small">Bulan (s/d tgl 26)</label>
+                    <label for="bulan" class="form-label mb-1 small">Bulan periode</label>
                     <div class="input-group input-group-sm">
                         <select name="bulan" id="bulan" class="form-select form-select-sm">
                             @for ($i = 1; $i <= 12; $i++)
-                                <option value="{{ $i }}" @selected($p['sampai']->month == $i)>{{ \Carbon\Carbon::create(null, $i, 1)->translatedFormat('F') }}</option>
+                                <option value="{{ $i }}" @selected($p['bulan']->month == $i)>{{ \Carbon\Carbon::create(null, $i, 1)->translatedFormat('F') }}</option>
                             @endfor
                         </select>
                         <select name="tahun" id="tahun" class="form-select form-select-sm">
                             @for ($y = date('Y') - 5; $y <= date('Y') + 1; $y++)
-                                <option value="{{ $y }}" @selected($p['sampai']->year == $y)>{{ $y }}</option>
+                                <option value="{{ $y }}" @selected($p['bulan']->year == $y)>{{ $y }}</option>
                             @endfor
                         </select>
                     </div>

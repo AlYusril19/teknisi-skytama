@@ -7,7 +7,12 @@
     };
 @endphp
 
-<h4 class="fw-bold mb-3">Tugas</h4>
+<div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+    <h4 class="fw-bold mb-0">Tugas</h4>
+    @if (\App\Services\PengajuanWo::aktif())
+        <a href="{{ route('tugas.ajukan') }}" class="btn btn-primary"><i class="bx bx-plus me-1"></i> Ajukan WO</a>
+    @endif
+</div>
 
 @php $urgen = $tersedia->where('urgen', true)->merge($lain->where('urgen', true)); @endphp
 @if ($urgen->isNotEmpty())
@@ -56,7 +61,7 @@
                         @if ($w->status === 'selesai' && ! $w->laporan_kerja_id)
                             <span class="badge bg-label-warning">laporan belum dibuat</span>
                         @endif
-                        {!! $w->badgeStatus() !!}
+                        {!! \App\Services\PengajuanWo::lencana($w) ?: $w->badgeStatus() !!}
                     </span>
                 </li>
             @endforeach

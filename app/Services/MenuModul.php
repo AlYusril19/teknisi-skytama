@@ -48,7 +48,7 @@ class MenuModul
     private const ANTREAN = [
         'operasional' => ['laporan_pending' => 'laporan_approval', 'tiket_terbuka' => 'tiket', 'gangguan' => 'gangguan', 'wo_baru' => 'work_order', 'wo_tertunda' => 'work_order'],
         'keuangan' => ['pembayaran' => 'pembayaran', 'persetujuan_pembayaran' => 'pembayaran', 'aduan' => 'aduan', 'reimburse' => 'reimburse'],
-        'sdm' => ['persetujuan_gaji' => 'gaji'],
+        'sdm' => ['persetujuan_gaji' => 'gaji', 'persetujuan_periode' => 'periode_kerja'],
     ];
 
     /** Kartu yang menunggu orang lain (teknisi): hanya tampil di Beranda, tidak dihitung sebagai pekerjaan yang menunggu. */
@@ -289,6 +289,7 @@ class MenuModul
                     fn ($kode) => HakAkses::punyaSalahSatu(['absen.setujui', 'absen.kelola'], $kode) && Absensi::siap()),
                 'jadwal' => $m('Kehadiran', 'Jadwal Kerja', 'bx-calendar-week', 'jadwal-kerja.index', ['jadwal-kerja.*'], ['shift'], 'cuti roster'),
                 'shift' => $m('Kehadiran', 'Shift Kerja', 'bx-time', 'shift-kerja.index', ['shift-kerja.*'], ['shift'], 'jam kerja'),
+                'periode_kerja' => $m('Kehadiran', 'Periode Kerja', 'bx-calendar-edit', 'periode-kerja.index', ['periode-kerja.*'], ['shift'], 'tanggal rekap dashboard'),
                 'hari_libur' => $m('Kehadiran', 'Hari Libur', 'bx-calendar-x', 'hari-libur.index', ['hari-libur.*'], ['hari_libur'], 'cuti bersama'),
                 'kpi' => $m('KPI', 'Nilai KPI Bulanan', 'bx-bar-chart-alt-2', 'kpi.index', ['kpi.*'], ['gaji']),
                 'kpi_catatan' => $m('KPI', 'Catatan Disiplin', 'bx-error-circle', 'kpi.catatan', ['kpi.catatan*'], ['gaji'], 'kpi garansi'),

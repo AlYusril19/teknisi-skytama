@@ -18,6 +18,7 @@ use App\Services\MitraLuarTagihan;
 use App\Services\JedaLaporan;
 use App\Services\KehadiranLaporan;
 use App\Services\NotifikasiService;
+use App\Services\PengajuanWo;
 use App\Services\PengaturanTagihan;
 use App\Services\ShiftOrang;
 use BarangHelper;
@@ -35,7 +36,7 @@ class LaporanKerjaAdminController extends Controller
         $terkunci = $this->kunciFilter($request);
         $customers = ApiResponse::get('/api/get-customer')->json();
         // Inisialisasi query
-        $laporanQuery = LaporanKerja::query()->with(array_merge(['kendaraan', 'teknisi'], KehadiranLaporan::tersedia() ? ['kehadiran'] : [], JedaLaporan::tersedia() ? ['jeda'] : [], LaporanKerja::adaKolomMitraLuar() ? ['mitraLuar'] : []))->where('status', 'selesai');
+        $laporanQuery = LaporanKerja::query()->with(array_merge(['kendaraan', 'teknisi', 'workOrder.pelanggan'], KehadiranLaporan::tersedia() ? ['kehadiran'] : [], JedaLaporan::tersedia() ? ['jeda'] : [], LaporanKerja::adaKolomMitraLuar() ? ['mitraLuar'] : []))->where('status', 'selesai');
 
         // Cek apakah filter lembur dipilih
         if ($request->filter === 'lembur') {
@@ -56,7 +57,8 @@ class LaporanKerjaAdminController extends Controller
         if ($request->search) {
             $laporanQuery->where(function ($query) use ($request) {
                 $query->where('jenis_kegiatan', 'like', '%' . $request->search . '%')
-                    ->orWhere('keterangan_kegiatan', 'like', '%' . $request->search . '%');
+                    ->orWhere('keterangan_kegiatan', 'like', '%' . $request->search . '%')
+                    ->atauWorkOrder($request->search);
             });
         }
 
@@ -225,7 +227,7 @@ class LaporanKerjaAdminController extends Controller
 
         // C5: kartu "Data pekerjaan" untuk laporan yang berasal dari work order (hanya baca)
         try {
-            $woAsal = \App\Models\WorkOrder::with('jenis', 'pelanggan', 'tiket')
+            $woAsal = \App\Models\WorkOrder::with('jenis', 'pelanggan', 'tiket', 'penugasan')
                 ->whereIn('laporan_kerja_id', $laporans->pluck('id'))->get()->keyBy('laporan_kerja_id');
         } catch (\Throwable $e) {
             $woAsal = collect();
@@ -410,6 +412,18 @@ class LaporanKerjaAdminController extends Controller
         $response = ApiResponse::get('/api/get-barang');
         $barangs = $response->json();
         $laporan = LaporanKerja::with('penagihan', 'teknisi', 'komentar', 'kendaraan')->findOrFail($id);
+        if ($laporan->status === PengajuanWo::LAPORAN_DITUTUP) {
+            return redirect()->back()->with('error', 'Laporan ini sudah ditutup karena work order-nya ditolak.');
+        }
+        // WO ajuan teknisi: admin boleh mengoreksi jenis pekerjaannya sambil menyetujui laporan
+        $woAjuan = $request->status === 'selesai' ? PengajuanWo::dariLaporan($laporan) : null;
+        $jenisWo = null;
+        if (PengajuanWo::menunggu($woAjuan) && $request->filled('jenis_wo') && (int) $request->jenis_wo !== (int) $woAjuan->jenis_pekerjaan_id) {
+            $jenisWo = \App\Models\JenisPekerjaan::aktif()->find((int) $request->jenis_wo);
+            if (! $jenisWo || ($jenisWo->perlu_pelanggan && $woAjuan->pelanggan->isEmpty())) {
+                return redirect()->back()->with('error', $jenisWo ? 'Jenis "' . $jenisWo->nama . '" wajib punya pelanggan, sedangkan WO ini diajukan tanpa pelanggan. Tolak WO-nya bila keliru.' : 'Jenis pekerjaan tidak dikenal.');
+            }
+        }
         $this->batasiOpsiTagihan($request, $laporan);
         $this->liburOtomatis($request, $laporan);
         $data = $request->all();
@@ -461,6 +475,9 @@ class LaporanKerjaAdminController extends Controller
                 if ($pesanStok) {
                     return redirect()->back()->with('error', 'Laporan belum di-Accept. ' . $pesanStok);
                 }
+            }
+            if ($jenisWo && $laporan->jenis_kegiatan !== 'mitra') { // jenis WO dikoreksi: kegiatan laporan ikut
+                $laporan->update(['jenis_kegiatan' => \App\Models\JenisPekerjaan::KEGIATAN_LAPORAN[$jenisWo->kode] ?? 'project']);
             }
             // koreksi kendaraan dari admin (hanya role dengan izin opsi tagihan; operator sudah dibuang di batasiOpsiTagihan)
             try {
@@ -565,6 +582,8 @@ class LaporanKerjaAdminController extends Controller
             $linkWhatsApp = "https://wa.me/6285755556574?text=" . urlencode($pesanWhatsApp);
             // booking mitra yang WO-nya bertaut ke laporan ini menjadi selesai (tidak pernah menggagalkan approval)
             \App\Services\BookingMitraService::selesaiDariLaporan($laporan);
+            // WO yang diajukan teknisi ikut disetujui: sejak ini dihitung di KPI
+            PengajuanWo::setujuiDariLaporan($laporan, $jenisWo?->id);
             if ($barangKeluar || $barangKembali) {
                 $laporan->update($data);
                 $this->terbitkanMitraLuar($laporan);
@@ -623,6 +642,7 @@ class LaporanKerjaAdminController extends Controller
             }
             $laporan->tagihan()->delete();
             $laporan->update(['status' => 'pending']);
+            PengajuanWo::kembaliMenunggu($laporan);
         }else {
             $laporan->update($data);
             $catatanRevisi = $request->status === 'reject' ? trim((string) $request->input('catatan_revisi')) : '';

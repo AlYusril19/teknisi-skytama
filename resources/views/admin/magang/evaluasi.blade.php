@@ -64,7 +64,7 @@
                     </td>
                     <td class="small">{{ $c->keterangan }}</td>
                     <td class="small">@if ($c->penyebab)<span class="badge bg-label-info">{{ \App\Models\WorkOrderCatatan::PENYEBAB[$c->penyebab] ?? $c->penyebab }}</span>@endif {{ $c->alasan }}
-                        @if ($c->bukti)<a href="{{ asset('storage/' . $c->bukti) }}" target="_blank"><i class="bx bx-image"></i> bukti</a>@endif
+                        @if ($c->bukti)<a href="{{ asset('storage/' . $c->bukti) }}" target="_blank" data-foto><i class="bx bx-image"></i> bukti</a>@endif
                         @if ($c->catatan_admin)<div class="text-muted">Admin magang: {{ $c->catatan_admin }}</div>@endif</td>
                     <td>{!! $c->badge() !!}</td>
                 </tr>

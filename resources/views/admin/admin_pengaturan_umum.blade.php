@@ -74,6 +74,58 @@
                 Draf berisi jam, keterangan, alamat, dan rekan dari work order, dan tetap berstatus <strong>draft</strong> sampai teknisi memeriksa lalu mengirimnya.
                 Tidak memengaruhi tagihan atau stok Gudang. Dimatikan = teknisi memakai tombol "Buat laporan kerja" seperti dulu; draf yang sudah ada tetap ada.
             </div>
+
+            <div class="form-check form-switch mt-4 mb-2" id="laporan-wajib-wo">
+                <input type="hidden" name="laporan_wajib_wo" value="0">
+                <input class="form-check-input" type="checkbox" name="laporan_wajib_wo" value="1" id="laporan_wajib_wo"
+                    {{ (string) $v('laporan_wajib_wo') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="laporan_wajib_wo">Laporan baru <strong>wajib dari work order</strong>; teknisi boleh mengajukan WO sendiri</label>
+            </div>
+            <div class="form-text">
+                Tombol "Buat laporan" di portal teknisi (termasuk magang) menjadi <strong>Ajukan WO</strong>. Teknisi langsung bekerja, lalu WO dan laporannya disetujui admin sekaligus.
+                WO ajuan baru dihitung di KPI setelah disetujui. Pelanggan harus dipilih dari Billing atau daftar mitra. Laporan dan draf lama tetap bisa diselesaikan.
+                Dimatikan = teknisi membuat laporan bebas seperti dulu; WO ajuan yang belum diputuskan tetap bisa diproses.
+            </div>
+            @unless (\App\Services\PengajuanWo::siap())
+                <div class="text-warning small mt-1">Belum bisa berlaku: jalankan <code>php artisan migrate</code> dulu.</div>
+            @endunless
+        </div>
+    </div>
+
+    {{-- Salinan isian form laporan di HP teknisi (IsianLaporan) --}}
+    <div class="card mb-4" id="simpan-isian">
+        <h5 class="card-header">Form laporan teknisi</h5>
+        <div class="card-body">
+            <div class="form-check form-switch mb-2">
+                <input type="hidden" name="simpan_isian_laporan" value="0">
+                <input class="form-check-input" type="checkbox" name="simpan_isian_laporan" value="1" id="simpan_isian_laporan"
+                    {{ (string) $v('simpan_isian_laporan') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="simpan_isian_laporan">Simpan isian laporan otomatis di HP teknisi</label>
+            </div>
+            <div class="form-text">
+                Bila sesi habis, halaman tertutup, atau pengiriman gagal, teknisi bisa melanjutkan isiannya. Foto tidak ikut tersimpan dan perlu dipilih ulang.
+                Salinan hanya ada di HP itu, dihapus setelah laporan tersimpan atau setelah {{ \App\Services\IsianLaporan::HARI }} hari.
+            </div>
+            <div class="form-check form-switch mb-2 mt-3">
+                <input type="hidden" name="catat_barang_wo" value="0">
+                <input class="form-check-input" type="checkbox" name="catat_barang_wo" value="1" id="catat_barang_wo"
+                    {{ (string) $v('catat_barang_wo') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="catat_barang_wo">Catat barang selama work order dikerjakan</label>
+            </div>
+            <div class="form-text">
+                Teknisi mencatat barang di halaman tugas, lalu barangnya otomatis masuk ke laporan. Bila belum ada barang saat menekan Selesai, teknisi ditanya dulu.
+                Stok Gudang tetap baru berkurang saat laporan di-Accept.
+            </div>
+            <div class="form-check form-switch mb-2 mt-3">
+                <input type="hidden" name="wo_proses_break" value="0">
+                <input class="form-check-input" type="checkbox" name="wo_proses_break" value="1" id="wo_proses_break"
+                    {{ (string) $v('wo_proses_break') === '1' ? 'checked' : '' }}>
+                <label class="form-check-label" for="wo_proses_break">Tombol "Masih dalam proses" dan pilihan Break di work order</label>
+            </div>
+            <div class="form-text">
+                Pekerjaan yang lama cukup ditandai masih dalam proses (wajib catatan dan foto); batas tutup otomatisnya dihitung ulang. Tombol Tunda memberi pilihan Break atau Jadwal ulang.
+                Waktu break, catatan dari Mulai sampai Selesai (ringkas per jam), dan foto work order otomatis masuk ke laporan.
+            </div>
         </div>
     </div>
 

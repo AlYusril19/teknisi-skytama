@@ -294,6 +294,7 @@
 
     @include('layouts.partials.chat_laporan')
     @include('layouts.partials.profil_rekan')
+    @include('layouts.partials.foto_popup')
 
     @yield('js')
   </body>

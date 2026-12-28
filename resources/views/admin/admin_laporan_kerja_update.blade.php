@@ -116,6 +116,18 @@
                   @if ($wo->catatan_teknisi)
                     <div class="mt-1"><span class="text-muted">Hasil (teknisi):</span> {{ $wo->catatan_teknisi }}</div>
                   @endif
+                  @if (\App\Services\PengajuanWo::ajuan($wo))
+                    @include('admin.fsm.partials.ajuan_wo', ['wo' => $wo])
+                    @if (\App\Services\PengajuanWo::menunggu($wo))
+                      <label class="form-label small mb-1 mt-2" for="jenis-wo-{{ $laporan->id }}">Jenis pekerjaan WO (koreksi bila keliru)</label>
+                      <select class="form-select form-select-sm" name="jenis_wo" form="setuju-laporan-{{ $laporan->id }}" id="jenis-wo-{{ $laporan->id }}">
+                        @foreach ($jenisPekerjaan ??= \App\Models\JenisPekerjaan::aktif()->orderBy('urutan')->get() as $j)
+                          <option value="{{ $j->id }}" @selected($j->id === $wo->jenis_pekerjaan_id)>{{ $j->nama }}</option>
+                        @endforeach
+                        @unless ($jenisPekerjaan->contains('id', $wo->jenis_pekerjaan_id))<option value="{{ $wo->jenis_pekerjaan_id }}" selected>{{ $wo->jenis->nama ?? '-' }}</option>@endunless
+                      </select>
+                    @endif
+                  @endif
                 </div>
               @endif
 
@@ -169,7 +181,7 @@
             </div>
 
             {{-- FORM --}}
-            <form method="POST" action="{{ route('laporan-admin.update', $laporan->id) }}" enctype="multipart/form-data">
+            <form method="POST" id="setuju-laporan-{{ $laporan->id }}" action="{{ route('laporan-admin.update', $laporan->id) }}" enctype="multipart/form-data">
               @csrf
               @method('PUT')
 
@@ -331,8 +343,11 @@
                     {{-- flex-wrap: tombol turun baris di card sempit, tidak melebar keluar card --}}
                     <div class="d-flex flex-wrap gap-1">
                       {{-- C5: label baru, nilai tombol tetap (selesai / reject) --}}
-                      <button type="submit" name="status" value="selesai" class="btn badge bg-label-success" title="Accept">Setujui</button>
+                      <button type="submit" name="status" value="selesai" class="btn badge bg-label-success" title="Accept">{{ \App\Services\PengajuanWo::menunggu($laporan->wo_asal ?? null) ? 'Setujui laporan & WO' : 'Setujui' }}</button>
                       <button type="button" class="btn badge bg-label-danger" data-bs-toggle="collapse" data-bs-target="#revisi-{{ $laporan->id }}" aria-expanded="false" title="Reject">Minta revisi</button>
+                      @if (\App\Services\PengajuanWo::menunggu($laporan->wo_asal ?? null))
+                      <button type="button" class="btn badge bg-label-dark" data-bs-toggle="collapse" data-bs-target="#tolak-wo-{{ $laporan->id }}" aria-expanded="false" aria-controls="tolak-wo-{{ $laporan->id }}">Tolak WO</button>
+                      @endif
                       @if ($opsiTagihan && $laporan->ditagihkan())
                       <button type="button" class="btn badge bg-label-info" data-pratinjau-tagihan="{{ route('laporan-admin.pratinjau', $laporan->id) }}" title="Lihat rincian tagihan sebelum Accept">
                         <i class="bx bx-calculator me-1"></i>Tagihan
@@ -361,6 +376,16 @@
                 </div>
               </div>
             </form>
+            {{-- WO ajuan teknisi yang tidak sah: WO dibatalkan & laporan ditutup permanen (PengajuanWo::tolak) --}}
+            @if (\App\Services\PengajuanWo::menunggu($laporan->wo_asal ?? null))
+              <form method="POST" action="{{ route('work-order.ajuan.tolak', $laporan->wo_asal->id) }}" class="collapse px-4 pb-3" id="tolak-wo-{{ $laporan->id }}">
+                @csrf
+                <label class="form-label small mb-1" for="alasan-tolak-{{ $laporan->id }}">Alasan menolak {{ $laporan->wo_asal->nomor }}</label>
+                <textarea class="form-control form-control-sm" id="alasan-tolak-{{ $laporan->id }}" name="alasan_tolak" rows="2" minlength="5" maxlength="500" required placeholder="mis. pelanggan tidak meminta pekerjaan ini"></textarea>
+                <div class="form-text">WO dibatalkan dan laporan ditutup permanen. Untuk kesalahan kecil, pakai Minta revisi.</div>
+                <button type="submit" class="btn btn-sm btn-danger mt-2">Tolak WO &amp; tutup laporan</button>
+              </form>
+            @endif
           </div>
         </div>
       @endforeach

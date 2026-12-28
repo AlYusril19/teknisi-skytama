@@ -28,7 +28,7 @@ class DashboardAnalitik
     public const CACHE_DETIK = 120;
 
     public const PERIODE = [
-        'siklus' => 'Periode 27–26',
+        'siklus' => 'Periode kerja', // tanggalnya dari App\Services\PeriodeKerja (bawaan 27–26)
         'minggu' => 'Minggu ini',
         'bulan' => 'Bulan ini',
         '3bulan' => '3 bulan terakhir',
@@ -66,7 +66,7 @@ class DashboardAnalitik
 
     /**
      * Periode dari input request (query string).
-     * Tanpa input periode: bulan/tahun lama (?bulan=&tahun=) atau bawaan = siklus 27–26 seperti dashboard lama.
+     * Tanpa input periode: bulan/tahun lama (?bulan=&tahun=) atau bawaan = periode kerja (PeriodeKerja, 27–26 bila belum diatur).
      *
      * @return array{kode:string,label:string,dari:Carbon,sampai:Carbon,efektif:Carbon,lalu_dari:Carbon,lalu_sampai:Carbon,satuan:string}
      */
@@ -114,18 +114,16 @@ class DashboardAnalitik
                 }
                 $laluDari = $dari->copy()->subDays($dari->diffInDays($sampai) + 1);
                 break;
-            default: // siklus 27 bulan lalu – 26 bulan terpilih (sama dengan dashboard lama)
+            default: // periode kerja bulan terpilih
                 $bulan = (int) ($in['bulan'] ?? 0);
                 $tahun = (int) ($in['tahun'] ?? 0);
                 if ($bulan < 1 || $bulan > 12 || $tahun < 2000 || $tahun > 2100) {
-                    // tanggal 27 ke atas sudah masuk siklus bulan berikutnya
-                    $acuan = $kini->day >= 27 ? $kini->copy()->startOfMonth()->addMonthNoOverflow() : $kini->copy();
-                    $bulan = $acuan->month;
-                    $tahun = $acuan->year;
+                    $siklus = PeriodeKerja::memuat($kini, PeriodeKerja::ADMIN);
+                } else {
+                    $siklus = Carbon::create($tahun, $bulan, 1);
                 }
-                $sampai = Carbon::create($tahun, $bulan, 26)->endOfDay();
-                $dari = Carbon::create($tahun, $bulan, 27)->subMonthNoOverflow()->startOfDay();
-                $laluDari = $dari->copy()->subMonthNoOverflow();
+                ['dari' => $dari, 'sampai' => $sampai] = PeriodeKerja::rentang($siklus, PeriodeKerja::ADMIN);
+                $laluDari = PeriodeKerja::rentang($siklus->copy()->subMonth(), PeriodeKerja::ADMIN)['dari'];
         }
 
         // pembanding = periode sebelumnya sepanjang yang sudah berjalan (bulan ini s/d hari ini vs bulan lalu s/d tanggal yang sama)
@@ -134,6 +132,9 @@ class DashboardAnalitik
             $efektif = $dari->copy()->endOfDay();
         }
         $laluSampai = $laluDari->copy()->addSeconds($dari->diffInSeconds($efektif));
+        if (isset($siklus)) { // panjang periode kerja bisa berbeda (peralihan aturan): pembanding tidak masuk ke periode ini
+            $laluSampai = $laluSampai->min($dari->copy()->subSecond());
+        }
 
         $hari = $dari->diffInDays($sampai) + 1;
         $satuan = $hari <= 35 ? 'hari' : ($hari <= 120 ? 'minggu' : 'bulan');
@@ -152,6 +153,7 @@ class DashboardAnalitik
             'lalu_dari' => $laluDari,
             'lalu_sampai' => $laluSampai,
             'satuan' => $satuan,
+            'bulan' => $siklus ?? $sampai->copy()->startOfMonth(), // bulan yang dipilih di saringan
         ];
     }
 

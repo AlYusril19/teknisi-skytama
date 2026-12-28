@@ -67,7 +67,7 @@
                     <input class="form-check-input mt-1 flex-shrink-0 pilih-klaim" type="checkbox" name="ids[]" value="{{ $r->id }}" id="pilih{{ $r->id }}"
                            {{ ! old('ids') || in_array((string) $r->id, (array) old('ids'), true) ? 'checked' : '' }} aria-label="Pilih reimburse #{{ $r->id }}">
                     @if ($r->urlNota())
-                        <a href="{{ $r->urlNota() }}" target="_blank" rel="noopener" class="flex-shrink-0" title="Lihat struk">
+                        <a href="{{ $r->urlNota() }}" target="_blank" data-foto rel="noopener" class="flex-shrink-0" title="Lihat struk">
                             <img src="{{ $r->urlNota() }}" alt="struk" loading="lazy" class="rounded border" style="width: 56px; height: 56px; object-fit: cover">
                         </a>
                     @endif

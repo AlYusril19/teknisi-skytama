@@ -232,16 +232,19 @@
                 <label class="col-sm-2 col-form-label d-none d-sm-block">Tunda / break</label>
                 <div class="col-sm-10">
                     @include('teknisi.partials.input_jeda', [
-                        'jeda' => $isEdit ? \App\Services\JedaLaporan::untukForm(\App\Services\JedaLaporan::baris($laporan)->whereNull('user_id')) : [],
+                        'jeda' => $isEdit ? \App\Services\JedaLaporan::untukForm(\App\Services\JedaLaporan::baris($laporan)->whereNull('user_id'))
+                            : (($woLaporan ?? null) ? \App\Services\JedaLaporan::untukForm(collect(\App\Services\LaporanDariWorkOrder::jamKerja($woLaporan)['jeda'])->map(fn ($j) => (object) $j)) : []),
                         'idTanggal' => 'tanggal_kegiatan', 'idMulai' => 'jam_mulai', 'idSelesai' => 'jam_selesai', 'idTanggalSelesai' => 'tanggal_selesai',
                     ])
                 </div>
             </div>
             @endif
+            @php $ketDariWo = \App\Services\ProgresWorkOrder::aktif() ? ($woAsal ?? null) ?: ($woLaporan ?? null) : null; @endphp
             <div class="row mb-3">
                 <label class="col-sm-2 col-form-label" for="keterangan_kegiatan">Keterangan</label>
                 <div class="col-sm-10">
-                    <textarea class="form-control" id="keterangan_kegiatan" name="keterangan_kegiatan" rows="3" required>{{ old('keterangan_kegiatan', $laporan->keterangan_kegiatan ?? '') }}</textarea>
+                    <textarea class="form-control" id="keterangan_kegiatan" name="keterangan_kegiatan" rows="3" @if ($ketDariWo) style="field-sizing: content; min-height: 8rem" @endif required>{{ old('keterangan_kegiatan', $laporan->keterangan_kegiatan ?? '') }}</textarea>
+                    @if ($ketDariWo)<div class="form-text">Terisi dari catatan work order. Tambahkan keterangan bila masih perlu.</div>@endif
                 </div>
             </div>
             <div class="row mb-3">
@@ -304,14 +307,14 @@
                 <label class="col-sm-2 col-form-label" for="fotos">Foto <span class="text-muted small d-block">(maks. 5MB/foto)</span></label>
                 <div class="col-sm-10">
                     <input type="file" class="form-control" name="fotos[]" id="fotos" multiple accept="image/*" onchange="previewAndCompressImages()">
-                    <div class="form-text">Foto besar otomatis dikecilkan sebelum diunggah.</div>
+                    <div class="form-text">Foto besar otomatis dikecilkan sebelum diunggah.@if (! $isEdit && $ketDariWo && $ketDariWo->log->contains(fn ($l) => $l->foto)) Foto dari work order otomatis ikut masuk ke laporan ini.@endif</div>
                     <div id="imagePreview" class="lk-foto mt-2"></div>
                     @if ($isEdit && $laporan->galeri->isNotEmpty())
                         <div class="small text-muted mt-3 mb-1">Foto tersimpan</div>
-                        <div class="lk-foto" id="fotoTersimpan">
+                        <div class="lk-foto" id="fotoTersimpan" data-foto-grup>
                             @foreach ($laporan->galeri as $foto)
                                 <div class="image-container" data-foto-id="{{ $foto->id }}">
-                                    <img src="{{ asset('storage/' . $foto->file_path) }}" alt="Dokumentasi" loading="lazy">
+                                    <a href="{{ asset('storage/' . $foto->file_path) }}" target="_blank" rel="noopener" data-foto class="d-block h-100"><img src="{{ asset('storage/' . $foto->file_path) }}" alt="Dokumentasi" loading="lazy"></a>
                                     <button class="delete-image-btn" type="button" title="Hapus foto" onclick="deleteImage({{ $foto->id }})">×</button>
                                 </div>
                             @endforeach
@@ -519,4 +522,5 @@ function deleteImage(imageId) {
 }
 @endif
 </script>
+@includeWhen(\App\Services\IsianLaporan::aktif(), 'teknisi.partials.simpan_isian', ['mode' => 'form'])
 @endsection

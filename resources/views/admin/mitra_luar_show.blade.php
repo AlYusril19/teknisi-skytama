@@ -244,7 +244,7 @@
                         @php [$labelBayar, $warnaBayar] = $bayar->statusTampil(); @endphp
                         <div class="list-group-item d-flex flex-wrap gap-3 align-items-start py-3 {{ $bayar->status === 'cancel' ? 'opacity-50' : '' }}">
                             @if ($bayar->bukti_bayar)
-                                <a href="{{ $bayar->urlBukti() }}" target="_blank" rel="noopener" class="flex-shrink-0">
+                                <a href="{{ $bayar->urlBukti() }}" target="_blank" data-foto rel="noopener" class="flex-shrink-0">
                                     <img src="{{ $bayar->urlBukti() }}" alt="Bukti bayar" class="rounded" width="44" height="44" style="object-fit: cover" loading="lazy">
                                 </a>
                             @else

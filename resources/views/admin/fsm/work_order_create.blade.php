@@ -4,6 +4,7 @@
 @php
     $cakupanLama = old('cakupan', 'pelanggan');
     $kodeLama = old('pelanggan_kode', []);
+    $alamatLama = (array) old('pelanggan_alamat', []);
     $wajibBilling = $wajibBilling ?? false;
     $manualLama = $wajibBilling ? [] : old('manual', []);
     $tiketLama = old('tiket_ids', $tiketDipilih);
@@ -48,8 +49,8 @@
                         <textarea class="form-control" id="deskripsi" name="deskripsi" rows="4" maxlength="2000" required placeholder="mis. Kabel fiber putus di Dusun Krajan, 12 pelanggan down sejak 07.00">{{ old('deskripsi', $deskripsiAwal) }}</textarea>
                     </div>
                     <div class="col-12">
-                        <label class="form-label" for="alamat">Lokasi / alamat pekerjaan <span class="text-muted small">(opsional)</span></label>
-                        <input type="text" class="form-control" id="alamat" name="alamat" maxlength="255" value="{{ old('alamat') }}" placeholder="kosongkan = alamat pelanggan / desa">
+                        <label class="form-label" for="alamat">Lokasi / alamat pekerjaan</label>
+                        @include('partials.lokasi_wo', ['nilai' => old('alamat')])
                     </div>
                     <div class="col-12">
                         <label class="form-label" for="titik">Titik lokasi (koordinat) <span class="text-muted small">(opsional)</span></label>
@@ -73,7 +74,7 @@
                         <input type="search" class="form-control form-control-sm mb-2" id="saringTiket" placeholder="saring: nama, desa, nomor tiket">
                         <div class="border rounded" style="max-height: 260px; overflow-y: auto">
                             @foreach ($tiket as $t)
-                                <label class="d-flex gap-2 p-2 border-bottom small baris-tiket" data-desa="{{ mb_strtolower($t->desa ?? '') }}" data-cari="{{ mb_strtolower($t->nomor . ' ' . $t->namaPelanggan() . ' ' . $t->desa) }}">
+                                <label class="d-flex gap-2 p-2 border-bottom small baris-tiket" data-alamat="{{ $t->pelanggan ? \App\Models\WorkOrder::alamatPelanggan($t->pelanggan) : '' }}" data-kode-pelanggan="{{ $t->pelanggan['kode'] ?? '' }}" data-desa="{{ mb_strtolower($t->desa ?? '') }}" data-cari="{{ mb_strtolower($t->nomor . ' ' . $t->namaPelanggan() . ' ' . $t->desa) }}">
                                     <input class="form-check-input mt-1 cek-tiket" type="checkbox" name="tiket_ids[]" value="{{ $t->id }}" {{ in_array($t->id, $tiketLama) ? 'checked' : '' }}>
                                     <span>
                                         <strong>{{ $t->nomor }}</strong> · {{ $t->namaPelanggan() }} <span class="text-muted">{{ $t->desa }}</span>
@@ -116,6 +117,7 @@
                                 <li class="list-group-item d-flex justify-content-between align-items-center" data-kode="{{ $kode }}">
                                     <span>{{ $kode }}</span>
                                     <input type="hidden" name="pelanggan_kode[]" value="{{ $kode }}">
+                                    <input type="hidden" name="pelanggan_alamat[]" value="{{ $alamatLama[$loop->index] ?? '' }}">
                                     <button type="button" class="btn btn-sm btn-link text-danger p-0 hapus-baris">hapus</button>
                                 </li>
                             @endforeach
@@ -168,7 +170,31 @@
     const $ = (s) => document.querySelector(s);
     const kotak = $('#cariPelanggan'), daftar = $('#daftarPelanggan');
 
+    // Lokasi mengikuti sasaran, urutannya sama dengan penyimpanan: pelanggan Billing, tiket, isi manual (WorkOrder::alamatTampil)
+    const lokasi = LokasiOtomatis($('[data-lokasi]'));
+    function aturLokasi() {
+        const cakupan = document.querySelector('.pilih-cakupan:checked')?.value;
+        if (cakupan === 'desa') {
+            const d = $('#desa').value.trim();
+            return lokasi.atur(d ? { teks: 'Desa ' + d, ket: 'Sesuai desa terdampak' } : { tunggu: 'Terisi otomatis setelah desa dipilih.' });
+        }
+        if (cakupan !== 'pelanggan') return lokasi.atur({ petunjuk: 'Opsional. Isi bila pekerjaan punya lokasi tertentu.' });
+        const kode = new Set(), daftarAlamat = [];
+        daftar.querySelectorAll('li').forEach((li) => { kode.add(li.dataset.kode); daftarAlamat.push(li.querySelector('[name="pelanggan_alamat[]"]')?.value.trim() || ''); });
+        document.querySelectorAll('.cek-tiket:checked').forEach((c) => {
+            const b = c.closest('.baris-tiket').dataset;
+            if (b.kodePelanggan && kode.has(b.kodePelanggan)) return;
+            if (b.kodePelanggan) kode.add(b.kodePelanggan);
+            daftarAlamat.push(b.alamat.trim());
+        });
+        document.querySelectorAll('#daftarManual [name$="[alamat]"]').forEach((i) => daftarAlamat.push(i.value.trim()));
+        if (!daftarAlamat.length) return lokasi.atur({ tunggu: 'Terisi otomatis setelah pelanggan dipilih.' });
+        if (!daftarAlamat[0]) return lokasi.atur({ petunjuk: 'Pelanggan pertama belum punya alamat. Isi lokasinya bila perlu.' });
+        lokasi.atur({ teks: daftarAlamat[0], ket: daftarAlamat.length > 1 ? 'Alamat pelanggan pertama dari ' + daftarAlamat.length + ' pelanggan' : 'Sesuai alamat pelanggan' });
+    }
+
     function hitung() {
+        aturLokasi();
         $('#jumlahPelanggan').textContent = daftar.children.length + $('#daftarManual').children.length;
         $('#jumlahTiket').textContent = document.querySelectorAll('.cek-tiket:checked').length + ' dipilih';
     }
@@ -186,6 +212,7 @@
                 li.dataset.kode = p.kode;
                 li.innerHTML = '<span><strong>' + esc(p.nama) + '</strong> <span class="text-muted">' + esc([p.kode, p.desa].filter(Boolean).join(' · ')) + '</span></span>' +
                     '<input type="hidden" name="pelanggan_kode[]" value="' + esc(p.kode) + '">' +
+                    '<input type="hidden" name="pelanggan_alamat[]" value="' + esc([p.alamat, p.desa].filter(Boolean).join(', ')) + '">' +
                     '<button type="button" class="btn btn-sm btn-link text-danger p-0 hapus-baris">hapus</button>';
                 daftar.appendChild(li);
                 hitung();
@@ -230,6 +257,8 @@
         const h = e.target.closest('.hapus-baris');
         if (h) { h.closest('li, .baris-manual').remove(); hitung(); if (pilihan) pilihan.segarkan(); }
     });
+    $('#daftarManual').addEventListener('input', aturLokasi);
+    ['input', 'change'].forEach((n) => $('#desa').addEventListener(n, aturLokasi));
     let nomorManual = {{ count($manualLama) + 100 }};
     $('#tambahManual')?.addEventListener('click', () => {
         const div = document.createElement('div');
@@ -246,6 +275,7 @@
             el.classList.toggle('d-none', !aktif);
             el.querySelectorAll('input, select').forEach((i) => { if (i.id !== 'cariPelanggan') i.disabled = !aktif; });
         });
+        aturLokasi();
     }
     document.querySelectorAll('.pilih-cakupan').forEach((r) => r.addEventListener('change', tampilCakupan));
     tampilCakupan();
