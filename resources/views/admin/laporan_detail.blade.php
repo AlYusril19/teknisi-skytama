@@ -69,8 +69,12 @@
                 <h6 class="text-muted text-uppercase small mb-2">Tim</h6>
                 <ul class="list-unstyled mb-0">
                     <li><i class="bx bx-user me-1"></i> <strong>{{ $laporan->user['name'] ?? '-' }}</strong> <span class="text-muted small">pembuat laporan</span></li>
+                    @php $k = $kantor[(string) $laporan->user_id] ?? null; @endphp
+                    @include('admin.partials.kantor_orang')
                     @foreach ($tim as $t)
                         <li><i class="bx bx-user me-1"></i> {{ $t['nama'] }} <span class="text-muted small">{{ $t['helper'] ? 'helper' : 'teknisi' }}</span></li>
+                        @php $k = $kantor[$t['id']] ?? null; @endphp
+                        @include('admin.partials.kantor_orang')
                     @endforeach
                 </ul>
                 @include('admin.partials.garis_waktu_tim')
@@ -92,6 +96,7 @@
                 </button>
             </div>
         </div>
+        @include('admin.partials.klaim_kendaraan')
         @if ($tagihan->isNotEmpty())
             <div class="card">
                 <div class="card-body">

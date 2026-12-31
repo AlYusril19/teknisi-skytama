@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Schema;
  * memakai Biaya Transport mitra, jadi tidak terpengaruh.
  *
  *  - Batas: biaya.transport_min_km / transport_max_km per mitra, kosong = kunci yang sama di Pengaturan Tagihan. 0 = tanpa batas (default).
- *  - Yang dibandingkan: jarak sekali jalan yang diisi admin (tanpa toleransi). Tepat di batas = masih di dalam rentang.
+ *  - Yang dibandingkan: jarak sekali jalan dari kantor orang itu (KantorLaporan), diisi admin, tanpa toleransi. Tepat di batas = masih di dalam rentang.
  *  - Jarak kosong / 0 = belum diisi: tetap gaji transport, admin diberi peringatan.
  *  - Biaya Transport mitra kosong: admin diminta mengisi manual saat Setujui (transport_manual) atau lewat Ubah tagihan. 0 = memang gratis.
  */
@@ -60,15 +60,35 @@ class BatasTransport
      * Bandingkan jarak mitra dengan batasnya. Null = di dalam rentang / tanpa batas.
      *
      * @param float|null $manual uang transport per orang isian admin, hanya dipakai bila Biaya Transport mitra kosong
-     * @return array{di_luar: bool, pesan: string, alasan: ?string, jarak_km: float, transport: float, perlu_manual: bool}|null
+     * @param array $jarakOrang hasil KantorLaporan::jarak(); batas dicek per orang dari kantornya sendiri. Kosong = biaya.jarak_tempuh untuk semua
+     * @return array{di_luar: bool, pesan: string, alasan: ?string, jarak_km: float, transport: float, perlu_manual: bool, orang?: array<string, bool>}|null
      */
-    public static function cek(?Biaya $biaya, ?float $manual = null): ?array
+    public static function cek(?Biaya $biaya, ?float $manual = null, array $jarakOrang = []): ?array
+    {
+        $jarak = collect($jarakOrang)->groupBy(fn ($j) => (string) round($j['km'], 2));
+        if ($jarak->count() <= 1) {
+            return self::cekJarak($biaya, (float) ($jarak->first()[0]['km'] ?? $biaya->jarak_tempuh ?? 0), $manual);
+        }
+        // tim campuran: beberapa orang bisa di luar batas, yang lain tidak
+        $hasil = $jarak->map(fn ($j) => self::cekJarak($biaya, (float) $j[0]['km'], $manual));
+        $kena = $hasil->filter();
+        if ($kena->isEmpty()) {
+            return null;
+        }
+        $gabung = fn (string $k) => $kena->filter(fn ($h) => ! empty($h[$k]))->map(fn ($h, $km) => $jarak[$km]->pluck('nama')->unique()->implode(', ') . ': ' . $h[$k])->implode(' ') ?: null;
+        $utama = $kena->firstWhere('perlu_manual', true) ?? $kena->firstWhere('di_luar', true) ?? $kena->first();
+
+        return ['alasan' => $gabung('alasan'), 'pesan' => $gabung('pesan'),
+            'orang' => collect($jarakOrang)->map(fn ($j) => ! empty($hasil[(string) round($j['km'], 2)]['di_luar']))->all()] + $utama;
+    }
+
+    private static function cekJarak(?Biaya $biaya, float $jarak, ?float $manual): ?array
     {
         [$min, $maks] = [self::batas('transport_min_km', $biaya), self::batas('transport_max_km', $biaya)];
         if ($min <= 0 && $maks <= 0) {
             return null;
         }
-        $jarak = round((float) ($biaya->jarak_tempuh ?? 0), 2);
+        $jarak = round($jarak, 2);
         if ($jarak <= 0) {
             return ['di_luar' => false, 'alasan' => null, 'jarak_km' => 0.0, 'transport' => 0.0, 'perlu_manual' => false,
                 'pesan' => 'Jarak tempuh mitra ini belum diisi, jadi batas transport (' . self::rentang($min, $maks) . ') belum bisa dicek. Gaji transport tetap dipakai.'];
@@ -112,7 +132,8 @@ class BatasTransport
             return ($min > 0 || $maks > 0) && self::biayaKosong($biaya)
                 ? 'Transport cadangan belum diatur. Bila jaraknya di luar batas (' . self::rentang($min, $maks) . '), isi uang transport di sini.' : null;
         }
-        $cek = self::cek(Biaya::where('customer_id', $laporan->customer_id)->first());
+        $biaya = Biaya::where('customer_id', $laporan->customer_id)->first();
+        $cek = self::cek($biaya, null, KantorLaporan::jarak($laporan, $biaya));
 
         return ! empty($cek['perlu_manual'])
             ? 'Jarak ' . self::km($cek['jarak_km']) . ' km di luar batas transport (' . self::rentang($cek['minimum_km'], $cek['maksimum_km'])

@@ -19,6 +19,15 @@
   </div>
 @endif
 
+{{-- laporan yang baru disetujui memakai kendaraan pribadi: klaimnya ada di halaman detail laporan --}}
+@if (is_numeric($kk = session('klaimKendaraan')) && punyaIzin('reimburse'))
+  <div class="alert alert-info alert-dismissible fade show alert-tetap d-flex flex-wrap align-items-center gap-2" role="alert">
+    <span class="me-auto"><i class="bx bx-gas-pump me-1"></i> Laporan #{{ $kk }} memakai kendaraan pribadi.</span>
+    <a href="{{ route('laporan-admin.show', $kk) }}#klaim-kendaraan" class="btn btn-sm btn-outline-primary me-4">Buka klaim</a>
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  </div>
+@endif
+
 {{-- invoice mitra tidak terdaftar baru terbit (setelah laporan disetujui): tawarkan kirim ke mitra --}}
 @if (is_array($inv = session('invoiceTerbit')))
   <div class="alert alert-info alert-dismissible fade show alert-tetap d-flex flex-wrap align-items-center gap-2" role="alert">

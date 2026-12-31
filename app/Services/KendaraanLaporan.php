@@ -6,7 +6,6 @@ use App\Models\Biaya;
 use App\Models\Kendaraan;
 use App\Models\LaporanKendaraan;
 use App\Models\LaporanKerja;
-use App\Models\Reimburse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -15,13 +14,12 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Kendaraan per orang (pelapor + teknisi/helper yang di-tag) dan reimburse BBM kendaraan mandiri.
+ * Kendaraan per orang (pelapor + teknisi/helper yang di-tag). Reimburse kendaraan pribadi tidak lagi diisi teknisi di form
+ * laporan: admin menekan Klaim setelah laporan disetujui (KlaimKendaraan).
  *
  * Form teknisi:
  *   kendaraan_id                      kendaraan pelapor
  *   kendaraan_rekan[<user_id>]        '' = bersama, atau id kendaraan sendiri
- *   reimburse[<user_id>][nominal]     nominal nota BBM (hanya kendaraan pribadi/mandiri)
- *   reimburse[<user_id>][nota]        foto nota
  * Form approval admin:
  *   koreksi_kendaraan[<user_id>]      '' = bersama, atau id kendaraan
  */
@@ -55,9 +53,6 @@ class KendaraanLaporan
             'kendaraan_id' => [$wajib ? 'required' : 'nullable', 'integer', 'exists:kendaraan,id'],
             'kendaraan_rekan' => 'nullable|array',
             'kendaraan_rekan.*' => 'nullable|integer|exists:kendaraan,id',
-            'reimburse' => 'nullable|array',
-            'reimburse.*.nominal' => 'nullable|numeric|min:0|max:' . self::MAKS_REIMBURSE,
-            'reimburse.*.nota' => 'nullable|file|mimes:jpg,jpeg,png,webp|max:10240',
         ];
     }
 
@@ -65,26 +60,18 @@ class KendaraanLaporan
     {
         return [
             'kendaraan_id.required' => 'Pilih kendaraan yang Anda pakai untuk kegiatan mitra.',
-            'reimburse.*.nota.mimes' => 'Foto nota harus berupa gambar (jpg, png, webp).',
-            'reimburse.*.nota.max' => 'Foto nota maksimal 10MB.',
-            'reimburse.*.nominal.max' => 'Nominal reimburse terlalu besar.',
         ];
     }
 
-    /** Simpan kendaraan per orang + reimburse dari form teknisi (create/update). */
+    /** Simpan kendaraan per orang dari form teknisi (create/update). Reimburse yang sudah ada tidak pernah disentuh. */
     public static function simpanDariForm(LaporanKerja $laporan, Request $request, string $pelaporId): array
     {
         $pesan = [];
         if (! self::tersedia()) {
             return $pesan;
         }
-
-        if ($request->jenis_kegiatan !== 'mitra') {
-            LaporanKendaraan::where('laporan_id', $laporan->id)->delete();
-            Reimburse::where('laporan_id', $laporan->id)->whereNotIn('status', Reimburse::TERKUNCI)->get()->each(fn ($r) => self::hapusReimburse($r));
-            $laporan->update(['kendaraan_per_orang' => false]);
-
-            return $pesan;
+        if (collect((array) $request->input('reimburse', []))->contains(fn ($r) => is_array($r) && (float) ($r['nominal'] ?? 0) > 0)) {
+            $pesan[] = 'Nota BBM kendaraan pribadi tidak disimpan: sekarang diurus admin, tidak lewat form laporan.'; // form lama di cache browser
         }
 
         $peserta = [$pelaporId => ['peran' => 'pelapor', 'kendaraan_id' => $request->kendaraan_id ?: null]];
@@ -94,6 +81,14 @@ class KendaraanLaporan
         }
         foreach ((array) $request->input('helper_ids', []) as $id) {
             $peserta[(string) $id] ??= ['peran' => 'helper', 'kendaraan_id' => ($rekan[$id] ?? '') ?: null];
+        }
+
+        // kegiatan selain mitra: kendaraan boleh dikosongkan, dan tanpa kendaraan tidak ada yang dicatat
+        if ($request->jenis_kegiatan !== 'mitra' && ! array_filter(array_column($peserta, 'kendaraan_id'))) {
+            LaporanKendaraan::where('laporan_id', $laporan->id)->delete();
+            $laporan->update(['kendaraan_per_orang' => false]);
+
+            return $pesan;
         }
 
         // satu kendaraan di satu laporan hanya berangkat sekali: pemakai berikutnya otomatis "Bersama"
@@ -107,50 +102,6 @@ class KendaraanLaporan
             );
         }
         $laporan->update(['kendaraan_per_orang' => true]);
-
-        // ---------- reimburse BBM kendaraan mandiri ----------
-        $kendaraan = Kendaraan::whereIn('id', array_filter(array_column($peserta, 'kendaraan_id')))->get()->keyBy('id');
-        $input = (array) $request->input('reimburse', []);
-        foreach ($peserta as $userId => $p) {
-            $k = $p['kendaraan_id'] ? $kendaraan->get($p['kendaraan_id']) : null;
-            $lama = Reimburse::where('laporan_id', $laporan->id)->where('user_id', (string) $userId)->where('jenis', 'bbm')->first();
-            if ($lama && in_array($lama->status, Reimburse::TERKUNCI, true)) {
-                continue; // sudah diproses admin, tidak diubah dari form teknisi
-            }
-            $nominal = (float) ($input[$userId]['nominal'] ?? 0);
-            $file = $request->file("reimburse.$userId.nota");
-
-            if (! $k || $k->kepemilikan !== 'pribadi' || $nominal <= 0) {
-                if ($lama) {
-                    self::hapusReimburse($lama);
-                }
-                continue;
-            }
-            if (! $file && ! ($lama && $lama->foto_nota)) {
-                $pesan[] = 'Reimburse belum disimpan: foto nota BBM wajib diunggah.';
-                continue;
-            }
-
-            $data = [
-                'kendaraan_id' => $k->id,
-                'nominal' => $nominal,
-                'status' => 'diajukan',
-                'nominal_disetujui' => null,
-                'catatan_admin' => null,
-                'diproses_oleh' => null,
-                'diproses_pada' => null,
-            ];
-            if ($file) {
-                $data['foto_nota'] = self::kompresGambar($file, 'nota_reimburse');
-                if ($lama && $lama->foto_nota) {
-                    Storage::disk('public')->delete($lama->foto_nota);
-                }
-            }
-            Reimburse::updateOrCreate(
-                ['laporan_id' => $laporan->id, 'user_id' => (string) $userId, 'jenis' => 'bbm'],
-                $data
-            );
-        }
 
         return $pesan;
     }
@@ -182,14 +133,6 @@ class KendaraanLaporan
         }
 
         return $peserta;
-    }
-
-    private static function hapusReimburse(Reimburse $r): void
-    {
-        if ($r->foto_nota) {
-            Storage::disk('public')->delete($r->foto_nota);
-        }
-        $r->delete();
     }
 
     /**
@@ -303,10 +246,20 @@ class KendaraanLaporan
      * Laporan lama (tanpa kendaraan per orang): semua ikut kendaraan laporan (atau tarif default, centang mobil),
      * kendaraan dikali "jumlah kendaraan" dari form lama.
      *
+     * Jarak: BBM & penyusutan memakai jarak dari kantor pembawa kendaraan, ganti waktu dari kantor orangnya sendiri ($jarakOrang).
+     *
      * @param array $lama ['mobil' => bool, 'jumlah' => int] input lama halaman approval
+     * @param array $jarakOrang hasil KantorLaporan::jarak(); kosong = semua orang memakai biaya.jarak_tempuh (kantor pusat)
      */
-    public static function rumus(LaporanKerja $laporan, ?Biaya $biaya, bool $mesinBaru, array $koreksi = [], array $lama = []): array
+    public static function rumus(LaporanKerja $laporan, ?Biaya $biaya, bool $mesinBaru, array $koreksi = [], array $lama = [], array $jarakOrang = []): array
     {
+        $kmPusat = (float) ($biaya->jarak_tempuh ?? 0);
+        $km = fn ($uid) => $jarakOrang[(string) $uid]['km'] ?? $kmPusat;
+        $kmPelapor = $km($laporan->user_id);
+        $adaCabang = collect($jarakOrang)->contains(fn ($j) => ! $j['pusat']);
+        // keterangan kantor hanya ditulis bila ada yang berangkat dari cabang
+        $dari = fn ($uid) => $adaCabang && isset($jarakOrang[(string) $uid])
+            ? ['kantor' => $jarakOrang[(string) $uid]['nama'], 'km' => round($km($uid), 2), 'jarak_cadangan' => $jarakOrang[(string) $uid]['cadangan']] : [];
         $perOrang = (bool) $laporan->kendaraan_per_orang && self::tersedia();
         $orang = $perOrang ? self::daftar($laporan, $koreksi) : self::daftarLama($laporan);
         $hasil = [
@@ -324,41 +277,28 @@ class KendaraanLaporan
             'peringatan' => [],
             'keterangan' => 'Tidak ada jarak tempuh',
         ];
-        if (! $biaya || $biaya->jarak_tempuh === null || (float) $biaya->jarak_tempuh <= 0) {
+        $kmAcuan = $kmPelapor > 0 ? $kmPelapor : (float) $orang->max(fn ($o) => $km($o['user_id'])); // ringkasan; rinciannya per orang
+        if (! $biaya || $kmAcuan <= 0) {
             return $hasil;
         }
+        $hasil['peringatan'] = KantorLaporan::peringatanJarak($jarakOrang);
 
         $toleransi = $mesinBaru ? PengaturanTagihan::angka('toleransi_jarak_persen') : 5;
-        $jarak = (float) $biaya->jarak_tempuh * (1 + $toleransi / 100);
-        $pp = $jarak * 2;
-        $ppWaktu = $mesinBaru ? (float) $biaya->jarak_tempuh * 2 : $pp;
+        $ppKendaraan = fn (float $d) => $d * (1 + $toleransi / 100) * 2;
+        $ppOrang = fn (float $d) => $mesinBaru ? $d * 2 : $ppKendaraan($d);
+        $jarak = $kmAcuan * (1 + $toleransi / 100);
+        [$pp, $ppWaktu] = [$ppKendaraan($kmAcuan), $ppOrang($kmAcuan)];
         $hasil['jarak_km'] = round($jarak, 2);
         $hasil['keterangan'] = 'Jarak ' . round($jarak, 2) . ' km (termasuk toleransi ' . $toleransi . '%) x 2 pulang pergi = ' . round($pp, 2) . ' km'
             . ($mesinBaru && $toleransi > 0 ? '. Ganti waktu tanpa toleransi: ' . round($ppWaktu / 2, 2) . ' km x 2 = ' . round($ppWaktu, 2) . ' km' : '');
+        if ($adaCabang) {
+            $hasil['keterangan'] = 'Jarak sekali jalan: ' . collect($jarakOrang)->unique(fn ($j) => $j['nama'] . '|' . $j['km'])
+                ->map(fn ($j) => $j['nama'] . ' ' . BatasTransport::km($j['km']) . ' km' . ($j['cadangan'] ? ' (jarak kantor pusat)' : ''))->implode(', ')
+                . '. Dihitung pulang pergi' . ($toleransi > 0 ? ', kendaraan ditambah toleransi ' . $toleransi . '%' : '') . '.';
+        }
 
         $mobilLama = ! $perOrang && ! empty($lama['mobil']);
-        $info = function (?Kendaraan $k) use ($mesinBaru, $mobilLama) {
-            $mobil = $k ? stripos((string) $k->jenis, 'mobil') !== false : $mobilLama;
-            if ($k && $k->konsumsi_bbm > 0) {
-                $bbmPerKm = (float) $k->harga_bbm / (float) $k->konsumsi_bbm;
-                $sumberBbm = 'Rp' . number_format((float) $k->harga_bbm, 0, ',', '.') . ' / ' . (float) $k->konsumsi_bbm . ' km per liter';
-            } else {
-                $bbmPerKm = $mesinBaru ? PengaturanTagihan::angka($mobil ? 'bbm_per_km_mobil' : 'bbm_per_km_motor') : ($mobil ? 667 : 232);
-                $sumberBbm = 'tarif default ' . ($mobil ? 'mobil' : 'motor');
-            }
-            $menitPerKm = $mesinBaru
-                ? (($k && $k->menit_per_km > 0) ? (float) $k->menit_per_km : PengaturanTagihan::angka($mobil ? 'menit_per_km_mobil' : 'menit_per_km_motor'))
-                : ($mobil ? 1.76 : 1.56);
-
-            return [
-                'label' => $k ? $k->nama . ' (' . ($k->jenis ?? '-') . ')' : ($mobil ? 'Mobil' : 'Motor') . ' (tarif default)',
-                'mobil' => $mobil,
-                'pribadi' => $k && $k->kepemilikan === 'pribadi',
-                'bbm_per_km' => $bbmPerKm,
-                'sumber_bbm' => $sumberBbm,
-                'menit_per_km' => $menitPerKm,
-            ];
-        };
+        $info = fn (?Kendaraan $k) => self::tarif($k, $mesinBaru, $mobilLama);
 
         // ---------- kendaraan yang berangkat ----------
         $kendaraanPelapor = $orang->firstWhere('peran', 'pelapor')['kendaraan'] ?? null;
@@ -391,6 +331,7 @@ class KendaraanLaporan
         foreach ($berangkat as $o) {
             $k = $o['kendaraan'];
             $i = $info($k);
+            $pp = $ppKendaraan($km($o['user_id'] ?? $laporan->user_id));
             $bbm = $i['bbm_per_km'] * $pp;
             $penyusutan = ($mesinBaru && $i['pribadi'] && $k->penyusutan_per_km > 0) ? (float) $k->penyusutan_per_km * $pp : 0;
             $hasil['kendaraan_list'][] = [
@@ -405,15 +346,19 @@ class KendaraanLaporan
                 'bbm' => round($bbm),
                 'penyusutan' => round($penyusutan),
                 'subtotal' => round($bbm + $penyusutan),
-            ];
+            ] + $dari($o['user_id'] ?? $laporan->user_id);
             $hasil['total_kendaraan'] += $bbm + $penyusutan;
         }
 
         // ---------- ganti waktu perjalanan per orang ----------
+        // "Bersama" = ikut pelapor; bila berangkat dari kantor lain yang jaraknya berbeda, ikut kendaraan dari kantornya sendiri (bila ada)
+        $kantor = fn ($uid) => $jarakOrang[(string) $uid]['area_id'] ?? null;
+        $tumpangan = fn ($uid) => $kantor($uid) === $kantor($laporan->user_id) || $km($uid) === $kmPelapor ? $kendaraanPelapor
+            : ($berangkat->first(fn ($b) => isset($b['user_id']) && $kantor($b['user_id']) === $kantor($uid))['kendaraan'] ?? $kendaraanPelapor);
         foreach ($orang as $o) {
-            $naik = $o['kendaraan'] ?? $kendaraanPelapor;
+            $naik = $o['kendaraan'] ?? $tumpangan($o['user_id']);
             $i = $info($naik);
-            $menit = $i['menit_per_km'] * $ppWaktu;
+            $menit = $i['menit_per_km'] * $ppOrang($km($o['user_id']));
             $tarifJam = self::tarifPerJam($o['user_id'], $mesinBaru);
             if ($tarifJam === null) {
                 $hasil['peringatan'][] = 'Gaji ' . $o['nama'] . ' belum diatur; ganti waktu perjalanannya Rp0.';
@@ -429,7 +374,7 @@ class KendaraanLaporan
                 'menit' => round($menit),
                 'tarif_jam' => round($tarifJam),
                 'waktu' => round($waktu),
-            ];
+            ] + $dari($o['user_id']);
             $hasil['total_waktu'] += $waktu;
         }
 
@@ -439,6 +384,31 @@ class KendaraanLaporan
         $hasil['jumlah_kendaraan'] = count($hasil['kendaraan_list']);
 
         return $hasil;
+    }
+
+    /** Tarif BBM & menit perjalanan per km satu kendaraan (null = motor / mobil tarif default). */
+    public static function tarif(?Kendaraan $k, bool $mesinBaru = true, bool $mobilLama = false): array
+    {
+        $mobil = $k ? stripos((string) $k->jenis, 'mobil') !== false : $mobilLama;
+        if ($k && $k->konsumsi_bbm > 0) {
+            $bbmPerKm = (float) $k->harga_bbm / (float) $k->konsumsi_bbm;
+            $sumberBbm = 'Rp' . number_format((float) $k->harga_bbm, 0, ',', '.') . ' / ' . (float) $k->konsumsi_bbm . ' km per liter';
+        } else {
+            $bbmPerKm = $mesinBaru ? PengaturanTagihan::angka($mobil ? 'bbm_per_km_mobil' : 'bbm_per_km_motor') : ($mobil ? 667 : 232);
+            $sumberBbm = 'tarif default ' . ($mobil ? 'mobil' : 'motor');
+        }
+        $menitPerKm = $mesinBaru
+            ? (($k && $k->menit_per_km > 0) ? (float) $k->menit_per_km : PengaturanTagihan::angka($mobil ? 'menit_per_km_mobil' : 'menit_per_km_motor'))
+            : ($mobil ? 1.76 : 1.56);
+
+        return [
+            'label' => $k ? $k->nama . ' (' . ($k->jenis ?? '-') . ')' : ($mobil ? 'Mobil' : 'Motor') . ' (tarif default)',
+            'mobil' => $mobil,
+            'pribadi' => $k && $k->kepemilikan === 'pribadi',
+            'bbm_per_km' => $bbmPerKm,
+            'sumber_bbm' => $sumberBbm,
+            'menit_per_km' => $menitPerKm,
+        ];
     }
 
     /** Orang pada laporan lama: pelapor (kendaraan laporan) + teknisi/helper yang di-tag (bersama). */
@@ -462,30 +432,38 @@ class KendaraanLaporan
     /** Tarif gaji per jam seseorang (null = komponen gaji belum diatur). */
     public static function tarifPerJam($userId, bool $mesinBaru): ?float
     {
-        static $cache = [];
-        $kunci = $userId . '|' . (int) $mesinBaru;
-        if (array_key_exists($kunci, $cache)) {
-            return $cache[$kunci];
+        // disimpan selama satu permintaan saja (di container, bukan static, agar tidak terbawa ke permintaan / tes berikutnya)
+        $kunci = 'kendaraan.tarif_jam.' . $userId . '|' . (int) $mesinBaru;
+        if (app()->bound($kunci)) {
+            return app($kunci)[0];
         }
+        $tarif = self::hitungTarifPerJam($userId, $mesinBaru);
+        app()->instance($kunci, [$tarif]);
+
+        return $tarif;
+    }
+
+    private static function hitungTarifPerJam($userId, bool $mesinBaru): ?float
+    {
         try {
             $role = \App\Models\User::find($userId)?->role ?? (\App\Models\UserApi::getUserById($userId)['role'] ?? null);
         } catch (\Throwable $e) {
             $role = null;
         }
         if ($mesinBaru) {
-            return $cache[$kunci] = (new KalkulatorTagihan())->tarifKerjaPerJam((int) $userId, $role);
+            return (new KalkulatorTagihan())->tarifKerjaPerJam((int) $userId, $role);
         }
         $gaji = \App\Models\GajiDetailDefault::where('teknisi_id', $userId)->where('aktif', 1)->get();
         if ($gaji->isEmpty() && $role) {
             $gaji = \App\Models\GajiDetailDefault::where('role', $role)->where('aktif', 1)->get();
         }
         if ($gaji->isEmpty()) {
-            return $cache[$kunci] = null;
+            return null;
         }
         // sama dengan rumusGaji() di LaporanKerjaAdminController
         $total = $gaji->where('jenis', 'tambah')->sum('jumlah') - $gaji->where('jenis', 'potong')->sum('jumlah');
 
-        return $cache[$kunci] = $total / 26 / 8;
+        return $total / 26 / 8;
     }
 
     /** Simpan koreksi kendaraan dari admin saat Accept (dicatat siapa & sebelumnya apa). */

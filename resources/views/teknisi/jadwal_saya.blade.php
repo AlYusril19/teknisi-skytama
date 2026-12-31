@@ -45,6 +45,7 @@
                         @if ($saya)
                             <div class="small fw-semibold">{{ $saya['label'] }}{{ $saya['terkunci'] ? ' 🔒' : '' }}</div>
                             @if ($saya['jam'])<div class="small">{{ $saya['jam'] }}</div>@endif
+                            @if ($saya['kantor'] ?? null)<div class="small text-truncate" title="{{ $saya['kantor'] }}">{{ \Illuminate\Support\Str::beforeLast($saya['kantor'], ', oleh ') }}</div>@endif
                         @endif
                         <div class="small text-muted">{{ $masuk }} masuk</div>
                     </td>
@@ -168,7 +169,7 @@
         isi.sort((a, b) => (a[1].status === 'kerja' ? 0 : 1) - (b[1].status === 'kerja' ? 0 : 1) || a[1].jam.localeCompare(b[1].jam));
         document.getElementById('timJudul').textContent = hari[new Date(tgl + 'T00:00:00').getDay()] + ', ' + tgl.split('-').reverse().join('-');
         document.getElementById('timBaris').innerHTML = isi.map(([id, x]) => '<tr class="' + (x.status === 'kerja' ? '' : 'text-muted') + '"><td>' + esc(nama[id] || ('#' + id))
-            + '</td><td>' + esc(x.label) + '</td><td>' + esc(x.jam) + '</td></tr>').join('') || '<tr><td class="text-muted">Tidak ada data.</td></tr>';
+            + (x.kantor ? '<div class="small text-muted">' + esc(x.kantor) + '</div>' : '') + '</td><td>' + esc(x.label) + '</td><td>' + esc(x.jam) + '</td></tr>').join('') || '<tr><td class="text-muted">Tidak ada data.</td></tr>';
         modal.show();
     }));
     const j = document.getElementById('pjJenis'), w = document.getElementById('pjWajib');

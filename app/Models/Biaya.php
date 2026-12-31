@@ -20,5 +20,13 @@ class Biaya extends Model
         'transport_min_km',
         'transport_max_km',
         'markup_persen',
+        'lat',
+        'lng',
     ];
+
+    /** Jarak dari kantor cabang (kantor pusat = jarak_tempuh). */
+    public function jarakKantor()
+    {
+        return $this->hasMany(BiayaJarakKantor::class, 'biaya_id');
+    }
 }

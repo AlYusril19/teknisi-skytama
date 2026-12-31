@@ -142,7 +142,7 @@ class CatatanAbsen
         $c->forceFill(['status' => 'diajukan', 'alasan' => mb_substr(trim($alasan), 0, 1000), 'diajukan_at' => now()])->save();
         $nama = User::where('id', $uid)->value('name') ?? ('#' . $uid);
         IzinAbsen::kabariAdmin($c->divisi, 'Alasan catatan absen ' . $nama . ': ' . $c->uraian() . ' (' . $c->tanggal->format('d-m-Y') . ')',
-            $c->alasan, 'catatan');
+            $c->alasan, 'catatan', $uid, $c->tanggal);
     }
 
     /** Admin memutuskan alasan: dikecualikan (tidak mengurangi KPI) atau tetap berlaku. */

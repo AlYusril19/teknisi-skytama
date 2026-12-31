@@ -294,9 +294,9 @@ class AbsenWajah
             $nama = User::where('id', $w->user_id)->value('name') ?? ('#' . $w->user_id);
             $judul = 'Pendaftaran wajah ' . $nama . ' menunggu persetujuan';
             if ($w->divisi === 'magang') {
-                $p = DivisiMagang::pengelolaAktif();
-                PushWeb::catat(($p->isNotEmpty() ? $p : DivisiMagang::evaluator())->pluck('id'), 'absensi', $judul, null,
-                    route('magang-absensi.index', ['tab' => 'wajah']));
+                [$ids, $rute] = PicMagang::penerima((int) $w->user_id);
+                PushWeb::catat($ids, 'absensi', $judul, null,
+                    route($rute, ['tab' => 'wajah']));
             } else {
                 PushWeb::catat(Absensi::penyetuju()->pluck('id'), 'absensi', $judul, null, route('absensi.index', ['tab' => 'wajah']));
             }

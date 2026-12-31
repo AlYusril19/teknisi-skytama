@@ -119,6 +119,24 @@ Route::middleware(['auth.api', 'portal:teknisi'])->group(function () {
     Route::post('/jadwal-saya/pengajuan', [\App\Http\Controllers\JadwalSayaController::class, 'ajukan'])->name('jadwal-saya.ajukan');
     Route::post('/jadwal-saya/pengajuan/{pengajuan}/batal', [\App\Http\Controllers\JadwalSayaController::class, 'batal'])->name('jadwal-saya.batal');
     Route::post('/jadwal-saya/pengajuan/{pengajuan}/bukti', [\App\Http\Controllers\JadwalSayaController::class, 'unggahBukti'])->name('jadwal-saya.bukti');
+    // PIC magang: jadwal anak magang di kantornya (App\Services\JadwalKantor; bukan PIC = 404)
+    Route::prefix('jadwal-magang-kantor')->name('pic-jadwal.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\JadwalKantorController::class, 'index'])->name('index');
+        Route::post('/', [\App\Http\Controllers\JadwalKantorController::class, 'simpan'])->name('simpan');
+        Route::post('/izin/{izin}/putuskan', [\App\Http\Controllers\JadwalKantorController::class, 'putuskan'])->name('putuskan');
+        Route::post('/izin/{izin}/batal', [\App\Http\Controllers\JadwalKantorController::class, 'batal'])->name('batal');
+    });
+    // PIC magang: absensi anak magang di kantornya (App\Services\PicMagang; bukan PIC = 404)
+    Route::prefix('absensi-magang-cabang')->name('pic-absensi.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\AbsensiController::class, 'index'])->name('index');
+        Route::post('/{absensi}/{jenis}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskan'])->whereIn('jenis', ['masuk', 'pulang'])->name('putuskan');
+        Route::post('/{absensi}/urgensi', [\App\Http\Controllers\AbsensiController::class, 'urgensi'])->name('urgensi');
+        Route::post('/wajah/{wajah}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanWajah'])->name('wajah.putuskan')->whereNumber('wajah');
+        Route::delete('/wajah/{wajah}', [\App\Http\Controllers\AbsensiController::class, 'hapusWajah'])->name('wajah.hapus');
+        Route::post('/izin/{izin}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanIzin'])->name('izin.putuskan');
+        Route::post('/izin-telepon', [\App\Http\Controllers\AbsensiController::class, 'izinTelepon'])->name('izin.telepon');
+        Route::post('/catatan/{catatan}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanCatatan'])->name('catatan.putuskan');
+    });
     // absensi (selfie + lokasi), hanya bila saklar absensi aktif
     Route::get('/absen-saya', [\App\Http\Controllers\AbsenSayaController::class, 'index'])->name('absen-saya.index');
     Route::post('/absen-saya/{jenis}', [\App\Http\Controllers\AbsenSayaController::class, 'kirim'])->whereIn('jenis', ['masuk', 'pulang'])->name('absen-saya.kirim')->middleware('throttle:absen-kirim');
@@ -221,6 +239,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::resource('/laporan-admin', LaporanKerjaAdminController::class)->except(['index', 'show'])->middleware('izin:laporan.approve');
     Route::resource('/laporan-admin', LaporanKerjaAdminController::class)->only(['index', 'show'])->middleware('izin:laporan.lihat');
     Route::get('/laporan-admin/{laporan}/pratinjau', [LaporanKerjaAdminController::class, 'pratinjau'])->name('laporan-admin.pratinjau')->middleware('izin:laporan.opsi_tagihan,tagihan.ubah');
+    Route::post('/laporan-admin/{laporan}/klaim-kendaraan', [LaporanKerjaAdminController::class, 'klaimKendaraan'])->name('laporan-admin.klaim-kendaraan')->middleware('izin:reimburse');
     Route::get('/laporan-admin/{laporan}/tagihan', [TagihanLaporanController::class, 'edit'])->name('tagihan-laporan.edit')->middleware('izin:tagihan.ubah');
     Route::put('/laporan-admin/{laporan}/tagihan', [TagihanLaporanController::class, 'update'])->name('tagihan-laporan.update')->middleware('izin:tagihan.ubah');
 
@@ -305,6 +324,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/absensi-area', [\App\Http\Controllers\AbsensiController::class, 'simpanArea'])->name('absensi.area.store');
         Route::put('/absensi-area/{area}', [\App\Http\Controllers\AbsensiController::class, 'ubahArea'])->name('absensi.area.update');
         Route::delete('/absensi-area/{area}', [\App\Http\Controllers\AbsensiController::class, 'hapusArea'])->name('absensi.area.destroy');
+        Route::post('/absensi-kantor-tetap', [\App\Http\Controllers\AbsensiController::class, 'simpanKantorTetap'])->name('absensi.kantor-tetap');
         Route::post('/absensi-pengaturan', [\App\Http\Controllers\AbsensiController::class, 'simpanPengaturan'])->name('absensi.pengaturan');
         Route::post('/absensi-sapaan', [\App\Http\Controllers\AbsensiController::class, 'simpanSapaan'])->name('absensi.sapaan.store');
         Route::put('/absensi-sapaan/{sapaan}', [\App\Http\Controllers\AbsensiController::class, 'ubahSapaan'])->name('absensi.sapaan.update');
@@ -335,6 +355,9 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
     Route::put('/divisi-magang-user/{user}', [\App\Http\Controllers\DivisiMagangController::class, 'aturPeran'])->name('magang-user.peran')->middleware('izin:magang.user');
     Route::middleware(['izin:magang.divisi', 'pengelola.magang'])->prefix('magang')->group(function () {
         Route::get('/jadwal', [\App\Http\Controllers\JadwalKerjaController::class, 'index'])->name('magang-jadwal.index');
+        Route::get('/jadwal-kantor', [\App\Http\Controllers\JadwalKantorController::class, 'index'])->name('magang-jadwal.kantor');
+        Route::post('/jadwal-kantor', [\App\Http\Controllers\JadwalKantorController::class, 'simpan'])->name('magang-jadwal.kantor.simpan');
+        Route::post('/jadwal-kantor/izin/{izin}/putuskan', [\App\Http\Controllers\JadwalKantorController::class, 'putuskan'])->name('magang-jadwal.kantor.putuskan');
         Route::post('/jadwal/{user}/pola', [\App\Http\Controllers\JadwalKerjaController::class, 'pola'])->name('magang-jadwal.pola');
         Route::post('/jadwal-tanggal', [\App\Http\Controllers\JadwalKerjaController::class, 'simpanTanggal'])->name('magang-jadwal.tanggal.store');
         Route::delete('/jadwal-tanggal/{jadwalTanggal}', [\App\Http\Controllers\JadwalKerjaController::class, 'hapusTanggal'])->name('magang-jadwal.tanggal.destroy');
@@ -361,9 +384,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/absensi-izin-telepon', [\App\Http\Controllers\AbsensiController::class, 'izinTelepon'])->name('magang-absensi.izin.telepon');
         Route::post('/absensi-catatan/{catatan}/putuskan', [\App\Http\Controllers\AbsensiController::class, 'putuskanCatatan'])->name('magang-absensi.catatan.putuskan');
         Route::post('/absensi/{absensi}/urgensi', [\App\Http\Controllers\AbsensiController::class, 'urgensi'])->name('magang-absensi.urgensi');
-        Route::post('/absensi-area', [\App\Http\Controllers\AbsensiController::class, 'simpanArea'])->name('magang-absensi.area.store');
-        Route::put('/absensi-area/{area}', [\App\Http\Controllers\AbsensiController::class, 'ubahArea'])->name('magang-absensi.area.update');
-        Route::delete('/absensi-area/{area}', [\App\Http\Controllers\AbsensiController::class, 'hapusArea'])->name('magang-absensi.area.destroy');
+        Route::post('/absensi-pic', [\App\Http\Controllers\AbsensiController::class, 'simpanPic'])->name('magang-absensi.pic');
     });
 
     Route::middleware('izin:gaji')->group(function () {

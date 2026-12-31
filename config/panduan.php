@@ -112,7 +112,7 @@ return [
                 'Tambahkan **rekan** yang ikut. Rekan mengikuti jam dan tunda Anda; bila berbeda, centang **Beda jam** dan laporan baru bisa dikirim setelah rekan itu mengisi jamnya.',
                 'Bila **Anda yang di-tag**, klik **Jam & barang saya** di daftar laporan untuk mengisi jam, tunda, dan barang Anda sendiri. Laporan utamanya hanya bisa diubah pembuatnya.',
                 'Isi **barang keluar** (barang yang dipakai) dan **barang kembali** (barang bekas yang dibawa pulang). Stok baru berkurang setelah admin menyetujui laporan.',
-                'Pilih **kendaraan**. Bila memakai kendaraan pribadi, Anda boleh melampirkan **nota BBM** untuk reimburse.',
+                'Pilih **kendaraan** yang Anda bawa, dan kendaraan rekan (**Bersama** bila ikut kendaraan orang lain). Untuk kegiatan selain mitra boleh dikosongkan.',
                 'Unggah **foto dokumentasi**.',
                 'Klik **Simpan draft** bila belum selesai, atau **Kirim** agar diperiksa admin (status jadi *pending*).',
             ],
@@ -207,13 +207,12 @@ return [
             'judul' => 'Reimburse BBM',
             'ikon' => 'bx-gas-pump',
             'kelompok' => 'keuangan',
-            'ringkas' => 'Mengajukan penggantian uang bensin, lewat laporan kerja atau langsung (mandiri).',
+            'ringkas' => 'Mengajukan penggantian uang bensin kendaraan kantor.',
             'untuk' => ['portal' => ['teknisi']],
-            'kata_kunci' => 'reimburse bbm bensin nota struk ganti uang klaim mandiri kendaraan pribadi pencairan rekening ditolak',
+            'kata_kunci' => 'reimburse bbm bensin nota struk ganti uang klaim mandiri kendaraan kantor pencairan rekening ditolak',
             'langkah' => [
                 'Pastikan **rekening** Anda sudah diisi di Profil → Rekening. Tanpa rekening, uang tidak bisa dicairkan.',
-                'Cara 1 — lewat laporan: saat membuat laporan dengan kendaraan pribadi, isi **nominal** dan foto **nota BBM**.',
-                'Cara 2 — mandiri: buka menu **Reimburse BBM**, klik **Ajukan reimburse**, isi nominal dan foto nota.',
+                'Buka menu **Reimburse BBM**, klik **Ajukan reimburse**, pilih kendaraan kantor, lalu isi nominal dan foto nota.',
                 'Status awal **diajukan**. Admin akan **menyetujui** atau **menolak**.',
                 'Ada pertanyaan dari admin? Balas lewat **komentar** pada reimburse itu.',
                 'Reimburse yang disetujui dicairkan **sekali di akhir bulan** ke rekening Anda.',
@@ -238,6 +237,32 @@ return [
         ],
 
         // ================= KEHADIRAN =================
+        'pic-magang' => [
+            'judul' => 'Mengurus absensi & jadwal magang (PIC)',
+            'ikon' => 'bx-user-check',
+            'kelompok' => 'kehadiran',
+            'ringkas' => 'Memeriksa absen anak magang di kantor Anda dan menjadwalkan mereka.',
+            'untuk' => ['portal' => ['teknisi']],
+            'syarat' => 'pic_magang',
+            'kata_kunci' => 'pic magang cabang pusat absensi jadwal setujui tolak wajah izin telat kantor ambil alih minta',
+            'langkah' => [
+                'Buka menu **Absensi Magang Kantor**. Angka merah = yang menunggu keputusan Anda.',
+                'Tab **Menunggu persetujuan**: lihat selfie, lokasi, dan alasannya, lalu setujui atau tolak.',
+                'Tab **Data wajah** dan **Izin telat**: periksa pengajuan anak magang di kantor Anda.',
+                'Menu **Jadwal Magang Kantor**: pilih tanggal, centang anak magang, pilih shift, lalu **Simpan jadwal**.',
+                'Anak yang sudah dijadwalkan di kantor lain: PIC pusat bisa langsung mengambil alih, PIC cabang mengirim permintaan izin dulu.',
+            ],
+            'tips' => [
+                'Absensi hanya menampilkan anak magang di kantor Anda. Absen dan jadwal Anda sendiri diatur admin magang.',
+                'Anak magang baru muncul setelah dijadwalkan atau absen di kantor ini. Sebelum itu ia diurus admin magang.',
+            ],
+            'tautan' => [
+                ['Absensi magang kantor', 'pic-absensi.index', 'portal' => 'teknisi', 'syarat' => 'pic_magang'],
+                ['Jadwal magang kantor', 'pic-jadwal.index', 'portal' => 'teknisi', 'syarat' => 'pic_magang'],
+            ],
+            'bantuan' => ['pic-absensi.*', 'pic-jadwal.*'],
+        ],
+
         'absensi' => [
             'judul' => 'Absensi & daftar wajah',
             'ikon' => 'bx-fingerprint',
@@ -260,7 +285,7 @@ return [
                 'Wajah tidak cocok atau absen ditolak? Anda bisa mengulang absen.',
             ],
             'catatan_peran' => [
-                'magang' => 'Untuk peserta magang, persetujuan wajah dan absen dilakukan oleh admin magang.',
+                'magang' => 'Untuk peserta magang, persetujuan wajah dan absen dilakukan oleh PIC magang di kantornya, atau admin magang.',
             ],
             'tautan' => [
                 ['Absen saya', 'absen-saya.index', 'portal' => 'teknisi', 'syarat' => 'absensi'],
@@ -624,16 +649,18 @@ return [
             'judul' => 'Persetujuan & pencairan reimburse',
             'ikon' => 'bx-money-withdraw',
             'kelompok' => 'admin',
-            'ringkas' => 'Menyetujui nota BBM teknisi dan mencairkannya di akhir bulan.',
+            'ringkas' => 'Menyetujui nota BBM, mengklaim kendaraan pribadi, dan mencairkannya di akhir bulan.',
             'untuk' => ['portal' => ['admin'], 'izin' => ['reimburse']],
-            'kata_kunci' => 'reimburse pencairan cair setujui tolak nota bbm akhir bulan transfer teknisi rekening komentar',
+            'kata_kunci' => 'reimburse pencairan cair setujui tolak nota bbm akhir bulan transfer teknisi rekening komentar kendaraan pribadi jarak penyusutan',
             'langkah' => [
                 'Buka **Reimburse → Pengajuan Reimburse**.',
                 'Periksa nominal dan foto nota, lalu **Setujui** atau **Tolak** (tulis alasan). Tanya jawab lewat komentar.',
+                'Kendaraan **pribadi**: buka detail laporan yang sudah disetujui, periksa hitungan di **Klaim kendaraan pribadi** (nominal boleh diubah), lalu klik **Klaim**. Hasilnya langsung siap dicairkan.',
                 'Di akhir bulan buka **Reimburse → Pencairan Reimburse**: reimburse yang disetujui dikumpulkan per teknisi.',
                 'Bayar ke teknisi, lalu catat pencairannya: isi **tanggal bayar** sesuai hari uangnya keluar, dan pilih **rekening** (transfer) atau **kas** (tunai) yang dipakai.',
             ],
             'tips' => [
+                'Klaim tidak pernah otomatis. Salah klaim? Klik **Batalkan klaim** di Pengajuan Reimburse sebelum dicairkan.',
                 'Teknisi tanpa rekening ditandai; minta mereka mengisi di Profil → Rekening.',
             ],
             'tautan' => [
@@ -696,6 +723,8 @@ return [
                 'Bandingkan foto **pendaftaran wajah** dengan orangnya, lalu **Setujui** atau **Tolak**.',
                 'Absen **di luar area** atau wajah tidak cocok masuk antrean; periksa lalu setujui atau tolak.',
                 'Pemegang izin kelola: atur **area kerja** (titik + radius), toleransi telat, dan saklar absensi.',
+                'Buka cabang baru? Tambah satu area lalu pilih **Kantor cabang**. Tagihan mitra baru memakai jarak dari cabang bila saklar **Kantor cabang** di Pengaturan Tagihan dihidupkan; selama mati, jaraknya seperti biasa.',
+                'Saklar hidup dan staf kadang ditugaskan absen di kantor lain: isi **Kantor tetap staf** di tab Area kerja, supaya transportnya tetap dihitung dari kantornya sendiri.',
                 'Izin telat dari staf: pilih **tanpa potongan** atau **potongan ringan**.',
             ],
             'tautan' => [['Absensi', 'absensi.index']],
@@ -736,6 +765,8 @@ return [
                 'Buka grup menu **Divisi Magang**.',
                 '**Ringkasan Magang** menampilkan kondisi semua peserta.',
                 'Pengelola mengatur **Jadwal & Cuti**, **KPI**, **Catatan Disiplin**, dan **Absensi** magang.',
+                'Tunjuk PIC tiap kantor di **Absensi → PIC kantor**. PIC mengurus absensi dan jadwal anak magang di kantornya.',
+                '**Jadwal → Jadwal per kantor** menampilkan siapa ditugaskan di kantor mana dan permintaan izin antar kantor.',
                 'Keputusan akhir ada di **Persetujuan & Evaluasi**.',
             ],
             'tautan' => [

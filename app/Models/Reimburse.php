@@ -6,8 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * Pengajuan reimburse teknisi. Tidak masuk tagihan mitra.
- * - dari laporan kerja (laporan_id terisi): BBM kendaraan mandiri, lewat form laporan
- * - mandiri (laporan_id NULL): teknisi mengajukan sendiri di menu Reimburse BBM, kendaraan kantor maupun mandiri
+ * - dari laporan kerja (laporan_id terisi): kendaraan pribadi, dibuat admin lewat tombol Klaim (App\Services\KlaimKendaraan, kolom klaim terisi).
+ *   Tanpa klaim = nota BBM yang dulu diajukan teknisi lewat form laporan (sebelum 29 Des 2026).
+ * - mandiri (laporan_id NULL): teknisi mengajukan sendiri di menu Reimburse BBM untuk kendaraan kantor
  */
 class Reimburse extends Model
 {
@@ -20,7 +21,7 @@ class Reimburse extends Model
 
     protected $fillable = [
         'laporan_id', 'user_id', 'kendaraan_id', 'jenis', 'tanggal_beli', 'nominal', 'foto_nota', 'keterangan',
-        'status', 'nominal_disetujui', 'catatan_admin', 'diproses_oleh', 'diproses_pada', 'pencairan_id',
+        'status', 'nominal_disetujui', 'catatan_admin', 'diproses_oleh', 'diproses_pada', 'pencairan_id', 'klaim', 'klaim_kunci',
     ];
 
     protected $casts = [
@@ -28,6 +29,7 @@ class Reimburse extends Model
         'nominal_disetujui' => 'decimal:2',
         'diproses_pada' => 'datetime',
         'tanggal_beli' => 'date',
+        'klaim' => 'array',
     ];
 
     public function laporan()

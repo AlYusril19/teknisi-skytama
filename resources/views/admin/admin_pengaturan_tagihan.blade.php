@@ -219,6 +219,18 @@
                         BBM dan ganti waktu tetap ditagih. Bisa ditimpa per mitra di menu <a href="{{ route('biaya-admin.index') }}">Biaya</a>.
                         Hanya untuk mesin baru; rumus lama memang selalu memakai Biaya Transport mitra.</div>
                 </div>
+                @if (\App\Services\KantorLaporan::tersedia())
+                <div class="col-12" id="kantor-cabang">
+                    <div class="form-check form-switch">
+                        <input type="hidden" name="kantor_cabang_aktif" value="0">
+                        <input class="form-check-input" type="checkbox" name="kantor_cabang_aktif" value="1" id="kantor_cabang_aktif" @checked((string) $v('kantor_cabang_aktif') === '1')>
+                        <label class="form-check-label" for="kantor_cabang_aktif">Kantor cabang</label>
+                    </div>
+                    <div class="form-text"><strong>Mati</strong>: tagihan mitra memakai Jarak tempuh mitra di menu Biaya untuk semua orang, seperti sebelumnya.
+                        <strong>Hidup</strong>: jarak dihitung dari kantor tiap orang (kantor tetapnya, atau tempat ia absen). Isi dulu jarak dari cabang di menu <a href="{{ route('biaya-admin.index') }}">Biaya</a>.
+                        Tagihan yang sudah dibuat tidak berubah.</div>
+                </div>
+                @endif
                 <div class="col-12">
                     <label class="form-label">Ganti waktu perjalanan</label>
                     <div class="form-text mt-0">Dihitung per orang yang ikut: tarif gaji per jam ÷ 60 × menit perjalanan pulang-pergi (menit/km kendaraan yang dinaiki × km asli, tanpa toleransi jarak). Tidak lagi memakai tarif tetap per menit.</div>

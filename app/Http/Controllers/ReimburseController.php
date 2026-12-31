@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 
 /**
  * Reimburse BBM teknisi: admin menyetujui / menolak nota yang diunggah teknisi,
- * baik dari laporan kerja (kendaraan mandiri) maupun pengajuan sendiri (menu Reimburse BBM, kendaraan kantor/mandiri).
+ * yaitu pengajuan sendiri (menu Reimburse BBM, kendaraan kantor). Kendaraan pribadi masuk lewat tombol Klaim di laporan (KlaimKendaraan).
  * Alasan penolakan & keputusan tercatat di komentar pengajuan dan dikabarkan ke teknisi lewat Telegram.
  */
 class ReimburseController extends Controller
@@ -45,6 +45,11 @@ class ReimburseController extends Controller
 
         if ($reimburse->status === 'dicairkan') { // sudah ditransfer: koreksi lewat Batalkan pencairan
             return back()->with('error', 'Reimburse ini sudah dicairkan. Batalkan pencairannya dulu di menu Pencairan Reimburse.');
+        }
+        if ($data['aksi'] === 'batal' && $reimburse->klaim) { // klaim admin (kendaraan pribadi): dihapus, bisa diklaim lagi dari laporannya
+            return \App\Services\KlaimKendaraan::batalkan($reimburse, 'dibatalkan admin')
+                ? back()->with('success', 'Klaim dibatalkan. Kendaraannya bisa diklaim lagi dari laporan #' . $reimburse->laporan_id . '.')
+                : back()->with('error', 'Klaim ini sudah masuk pencairan, jadi tidak bisa dibatalkan.');
         }
         if ($data['aksi'] === 'batal') {
             $reimburse->update([

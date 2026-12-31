@@ -91,7 +91,7 @@ class PengingatAbsen
 
                     if ($x['keadaan'] === 'tidak_hadir' && $belumMasuk && self::tandai($uid, $d, 'tidak_hadir')) {
                         self::catatan($uid, $d, $t, 'Tidak hadir ' . $d->format('d-m-Y'), 'Tidak ada absen masuk sampai lewat setengah shift ' . $j['label'] . '.');
-                        $alpa[Absensi::divisi($uid)][] = $uid;
+                        $alpa[Absensi::divisi($uid)][] = [$uid, $d];
                         $hitung['tidak_hadir']++;
                     }
 
@@ -105,9 +105,15 @@ class PengingatAbsen
             }
         }
 
-        foreach ($alpa as $divisi => $ids) {
-            $nama = User::whereIn('id', $ids)->orderBy('name')->pluck('name')->implode(', ');
-            IzinAbsen::kabariAdmin($divisi, count($ids) . ' staf tidak hadir (tanpa absen & izin)', $nama, 'hari');
+        foreach ($alpa as $divisi => $semua) {
+            // anak magang dikelompokkan per PIC kantornya; tanpa PIC (kunci kosong) ke admin magang
+            $kelompok = $divisi === 'magang' ? collect($semua)->groupBy(fn ($x) => implode(',', PicMagang::untuk($x[0], $x[1])))->map->all() : [$semua];
+            foreach ($kelompok as $baris) {
+                [$pertama, $tanggal] = $baris[0];
+                $ids = array_column($baris, 0);
+                $nama = User::whereIn('id', $ids)->orderBy('name')->pluck('name')->implode(', ');
+                IzinAbsen::kabariAdmin($divisi, count($ids) . ' staf tidak hadir (tanpa absen & izin)', $nama, 'hari', $pertama, $tanggal);
+            }
         }
 
         return $hitung;

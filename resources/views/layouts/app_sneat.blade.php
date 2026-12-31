@@ -243,6 +243,28 @@
             {{-- ============ KINERJA & JADWAL ============ --}}
             @if ($jumlahTugas !== null)
             <li class="menu-header small text-uppercase"><span class="menu-header-text"><i class="bx bx-trophy me-1"></i>Kinerja &amp; Jadwal</span></li>
+            @php
+              try { $picMenunggu = \App\Services\Absensi::siap() && \App\Services\PicMagang::kantorDipegang((int) session('user_id')) ? \App\Services\PicMagang::menunggu((int) session('user_id')) : null; } catch (\Throwable $e) { $picMenunggu = null; }
+            @endphp
+            @if ($picMenunggu !== null)
+            <li class="menu-item {{ \Route::is('pic-absensi.*') ? 'active' : '' }}">
+              <a href="{{ route('pic-absensi.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-user-check"></i>
+                <div>Absensi Magang Kantor</div>
+                @if ($picMenunggu > 0)<span class="badge rounded-pill bg-danger ms-auto" title="menunggu keputusan Anda">{{ $picMenunggu }}</span>@endif
+              </a>
+            </li>
+            @if (\App\Services\JadwalKantor::tersedia())
+            @php $izinJadwal = \App\Services\JadwalKantor::izinMasuk(\App\Services\PicMagang::kantorDipegang((int) session('user_id')))->count(); @endphp
+            <li class="menu-item {{ \Route::is('pic-jadwal.*') ? 'active' : '' }}">
+              <a href="{{ route('pic-jadwal.index') }}" class="menu-link">
+                <i class="menu-icon tf-icons bx bx-calendar-edit"></i>
+                <div>Jadwal Magang Kantor</div>
+                @if ($izinJadwal > 0)<span class="badge rounded-pill bg-danger ms-auto" title="meminta izin Anda">{{ $izinJadwal }}</span>@endif
+              </a>
+            </li>
+            @endif
+            @endif
             @if ($absenSaya)
             <li class="menu-item {{ \Route::is('absen-saya.*') ? 'active' : '' }}">
               <a href="{{ route('absen-saya.index') }}" class="menu-link">

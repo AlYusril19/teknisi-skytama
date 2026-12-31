@@ -200,15 +200,17 @@ class AbsensiTest extends TestCase
             ->assertSee('hanya baca')->assertDontSee('Setujui');
         $this->admin()->get(route('absensi.foto', [$a->id, 'masuk']))->assertOk(); // izin absen.pantau_magang
 
-        // admin magang memutuskan & menambah area khusus magang
+        // admin magang memutuskan; area kerja hanya diatur admin Skytama, area khusus magang yang sudah ada tetap berlaku
         $am = fn () => $this->masuk(self::ADMIN_MAGANG, 'magang_admin', 'User ' . self::ADMIN_MAGANG);
         $am()->get(route('magang-absensi.index', ['tab' => 'menunggu']))->assertOk()->assertSee('User ' . self::MAGANG)->assertSee('Setujui');
         $am()->post(route('magang-absensi.putuskan', [$a->id, 'masuk']), ['keputusan' => 'disetujui'])->assertSessionHas('success');
-        $am()->post(route('magang-absensi.area.store'), ['nama' => 'Lab magang', 'titik' => (self::LAT + 0.02) . ',' . self::LNG, 'radius_m' => 50, 'aktif' => 1])
+        AbsenArea::create(['nama' => 'Lab magang', 'lat' => self::LAT + 0.02, 'lng' => self::LNG, 'radius_m' => 50, 'divisi' => 'magang']);
+        $am()->get(route('magang-absensi.index', ['tab' => 'area']))->assertOk()->assertSee('Lab magang')->assertDontSee('Tambah area')->assertDontSee('Hapus area');
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('magang-absensi.area.store'));
+        $am()->post('/magang/absensi-area', ['nama' => 'X', 'titik' => '-7,112', 'radius_m' => 50])->assertNotFound();
+        $this->admin()->put(route('absensi.area.update', AbsenArea::where('nama', 'Lab magang')->value('id')), ['nama' => 'Lab magang', 'titik' => (self::LAT + 0.02) . ',' . self::LNG, 'radius_m' => 60, 'aktif' => 1])
             ->assertSessionHas('success');
-        $this->assertSame('magang', AbsenArea::where('nama', 'Lab magang')->value('divisi'));
-        // area Skytama tidak bisa diubah admin magang
-        $am()->delete(route('magang-absensi.area.destroy', AbsenArea::where('nama', 'Kantor')->value('id')))->assertNotFound();
+        $this->assertSame(['magang', 60], [AbsenArea::where('nama', 'Lab magang')->value('divisi'), (int) AbsenArea::where('nama', 'Lab magang')->value('radius_m')]);
         $am()->post(route('absensi.pengaturan'), ['absen_aktif' => '0'])->assertForbidden();
         Absensi::reset();
         $this->assertTrue(Absensi::aktif());

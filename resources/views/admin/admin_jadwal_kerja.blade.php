@@ -23,6 +23,10 @@
             Staf yang terdaftar melihat jadwalnya di menu <em>Jadwal Saya</em>, menerima pengingat H-1 di Telegram, dan bisa mengajukan cuti / izin / sakit.
             Orang tanpa jadwal mengikuti jam kantor bawaan @if ($magang)perusahaan@else di <a href="{{ route('kpi.pengaturan') }}">Pengaturan KPI</a>@endif.</p>
     </div>
+    @if ($magang && \App\Services\JadwalKantor::tersedia())
+        @php $izinKantor = \App\Services\JadwalKantor::izinMasuk(null)->count(); @endphp
+        <a href="{{ route('magang-jadwal.kantor') }}" class="btn btn-outline-primary btn-sm"><i class="bx bx-buildings"></i> Jadwal per kantor @if ($izinKantor)<span class="badge rounded-pill bg-danger ms-1" title="permintaan izin antar kantor">{{ $izinKantor }}</span>@endif</a>
+    @endif
     @unless ($magang)<a href="{{ route($rp . '.index', array_merge(['tab' => $tab], $semua ? [] : ['semua' => 1])) }}" class="btn btn-outline-secondary btn-sm">{{ $semua ? 'Hanya operator & yang berjadwal' : 'Tampilkan semua pengguna' }}</a>@endunless
 </div>
 
@@ -140,7 +144,7 @@
 </div>
 
 <div class="card mb-4">
-    <h5 class="card-header">Roster {{ $bulan->translatedFormat('F Y') }}<small class="text-muted d-block fw-normal mt-1">Huruf tebal = diatur per tanggal; 🔒 = dari absensi / pengajuan yang disetujui.</small></h5>
+    <h5 class="card-header">Roster {{ $bulan->translatedFormat('F Y') }}<small class="text-muted d-block fw-normal mt-1">Huruf tebal = diatur per tanggal; 🔒 = dari absensi / pengajuan yang disetujui.@if ($magang) * = sudah ditugaskan ke satu kantor (arahkan kursor untuk melihat kantor dan yang menjadwalkan).@endif</small></h5>
     <div class="table-responsive">
         <table class="table table-sm table-bordered mb-0 small text-center" style="white-space: nowrap">
             <thead><tr><th class="text-start">Nama</th>
@@ -151,8 +155,8 @@
                 <tr><td class="text-start">{{ $u->name }}</td>
                 @for ($d = $awal->copy(); $d->month === $awal->month; $d->addDay())
                     @php $x = $kalender[$d->toDateString()][$u->id] ?? null; @endphp
-                    <td class="{{ ! $x ? '' : ($x['status'] === 'kerja' ? 'bg-label-success' : 'bg-label-secondary') }} {{ $x && $x['sumber'] !== 'pola' && $x['sumber'] !== 'hari_libur' ? 'fw-bold' : '' }}" title="{{ $x ? $x['label'] . ' ' . $x['jam'] . ($x['catatan'] ? ' · ' . $x['catatan'] : '') : '' }}">
-                        {{ ! $x ? '' : ($x['status'] === 'kerja' ? (str_starts_with($x['nilai'], 'shift:') ? substr($x['nilai'], 6) : 'J') : strtoupper(substr($x['status'], 0, 1))) }}{{ $x && $x['terkunci'] ? '🔒' : '' }}
+                    <td class="{{ ! $x ? '' : ($x['status'] === 'kerja' ? 'bg-label-success' : 'bg-label-secondary') }} {{ $x && $x['sumber'] !== 'pola' && $x['sumber'] !== 'hari_libur' ? 'fw-bold' : '' }}" title="{{ $x ? $x['label'] . ' ' . $x['jam'] . (($x['kantor'] ?? null) ? ' · ' . $x['kantor'] : '') . ($x['catatan'] ? ' · ' . $x['catatan'] : '') : '' }}">
+                        {{ ! $x ? '' : ($x['status'] === 'kerja' ? (str_starts_with($x['nilai'], 'shift:') ? substr($x['nilai'], 6) : 'J') : strtoupper(substr($x['status'], 0, 1))) }}{{ $x && $x['terkunci'] ? '🔒' : '' }}{{ $x['kantor'] ?? null ? '*' : '' }}
                     </td>
                 @endfor
                 </tr>
@@ -563,6 +567,7 @@
             const pilih = opsi.map(o => '<option value="' + o.v + '"' + (o.v === x.nilai ? ' selected' : '') + '>' + esc(o.t) + '</option>').join('');
             return '<tr><td>' + esc(u.n) + '</td><td class="small">' + esc(x.label) + ' ' + esc(x.jam)
                 + (x.sumber !== 'pola' && x.sumber !== 'hari_libur' ? ' <span class="badge bg-label-info">' + esc(x.sumber) + '</span>' : '')
+                + (x.kantor ? '<div class="text-primary">Sudah ditugaskan di ' + esc(x.kantor) + '</div>' : '')
                 + (x.catatan ? '<div class="text-muted">' + esc(x.catatan) + '</div>' : '') + '</td><td>'
                 + (x.terkunci ? '<span class="small text-muted">🔒 terkunci (' + esc(x.sumber) + ')</span>'
                     : '<select name="nilai[' + u.id + ']" class="form-select form-select-sm" data-kini="' + esc(x.nilai) + '" data-pola="' + esc(x.pola || x.nilai) + '">'

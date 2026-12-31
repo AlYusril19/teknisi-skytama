@@ -524,9 +524,8 @@ class Absensi
             $judul = 'Absen ' . $jenis . ' ' . $nama . ' menunggu persetujuan';
             $isi = $a->{$jenis . '_alasan'};
             if ($a->divisi === 'magang') {
-                $p = DivisiMagang::pengelolaAktif();
-                $ids = ($p->isNotEmpty() ? $p : DivisiMagang::evaluator())->pluck('id');
-                PushWeb::catat($ids, 'absensi', $judul, $isi, route('magang-absensi.index', ['tanggal' => $a->tanggal->toDateString()]));
+                [$ids, $rute] = PicMagang::penerima((int) $a->user_id, $a->tanggal);
+                PushWeb::catat($ids, 'absensi', $judul, $isi, route($rute, ['tanggal' => $a->tanggal->toDateString()]));
             } else {
                 PushWeb::catat(self::penyetuju()->pluck('id'), 'absensi', $judul, $isi, route('absensi.index', ['tanggal' => $a->tanggal->toDateString()]));
             }

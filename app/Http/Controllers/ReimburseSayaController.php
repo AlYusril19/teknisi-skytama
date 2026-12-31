@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Reimburse BBM yang diajukan teknisi sendiri (menu "Reimburse BBM"):
- * teknisi membeli bensin dengan uang sendiri untuk kendaraan kantor atau kendaraan mandiri,
+ * teknisi membeli bensin dengan uang sendiri untuk kendaraan kantor (kendaraan pribadi diklaim admin dari laporannya),
  * mengunggah foto struk, lalu admin menyetujui / menolak (dengan alasan) di menu Reimburse admin.
  */
 class ReimburseSayaController extends Controller
@@ -59,7 +59,7 @@ class ReimburseSayaController extends Controller
         if ($tolak = $this->tolakUbah($reimburse)) {
             return $tolak;
         }
-        $data = $this->validasi($request, false);
+        $data = $this->validasi($request, false, $reimburse);
         $ubah = [
             'kendaraan_id' => $data['kendaraan_id'],
             'tanggal_beli' => $data['tanggal_beli'],
@@ -117,9 +117,10 @@ class ReimburseSayaController extends Controller
         return null;
     }
 
-    private function validasi(Request $request, bool $baru): array
+    private function validasi(Request $request, bool $baru, ?Reimburse $lama = null): array
     {
-        $kendaraanIds = $this->kendaraanPilihan()->pluck('id')->all();
+        // pengajuan lama yang memakai kendaraan pribadi tetap bisa diperbaiki
+        $kendaraanIds = $this->kendaraanPilihan()->pluck('id')->push($lama?->kendaraan_id)->filter()->all();
 
         return $request->validate([
             'kendaraan_id' => ['required', 'integer', \Illuminate\Validation\Rule::in($kendaraanIds)],
@@ -129,7 +130,7 @@ class ReimburseSayaController extends Controller
             'foto_nota' => ($baru ? 'required' : 'nullable') . '|file|mimes:jpg,jpeg,png,webp|max:10240',
         ], [
             'kendaraan_id.required' => 'Pilih kendaraan yang diisi bensin.',
-            'kendaraan_id.in' => 'Kendaraan tidak dikenal atau sudah tidak aktif.',
+            'kendaraan_id.in' => 'Pilih kendaraan kantor yang masih aktif.',
             'tanggal_beli.before_or_equal' => 'Tanggal beli tidak boleh setelah hari ini.',
             'tanggal_beli.after_or_equal' => 'Struk lebih dari 60 hari tidak bisa diajukan.',
             'nominal.min' => 'Nominal minimal Rp1.000.',
@@ -142,6 +143,6 @@ class ReimburseSayaController extends Controller
 
     private function kendaraanPilihan()
     {
-        return Kendaraan::where('aktif', true)->orderByRaw("kepemilikan = 'pribadi'")->orderBy('nama')->get();
+        return Kendaraan::where('aktif', true)->where(fn ($q) => $q->where('kepemilikan', '!=', 'pribadi')->orWhereNull('kepemilikan'))->orderBy('nama')->get();
     }
 }

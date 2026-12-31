@@ -344,6 +344,7 @@ class JadwalKerjaController extends Controller
     /** Notifikasi Telegram hanya bila admin mencentang "kirim notifikasi". Mengembalikan keterangan untuk pesan sukses. */
     private function kabari(bool $kirim): string
     {
+        \App\Services\JadwalKantor::kabariDiubah();
         try {
             $n = RosterJadwal::kabariPerubahan($kirim);
         } catch (\Throwable $e) {

@@ -335,13 +335,13 @@ class LaporanKerjaController extends Controller
             $message .= 'dan tag helper ';
         }
 
-        // kendaraan per orang + reimburse BBM kendaraan mandiri (tidak boleh menggagalkan simpan laporan)
+        // kendaraan per orang (tidak boleh menggagalkan simpan laporan)
         $peringatanKendaraan = [];
         try {
             $peringatanKendaraan = KendaraanLaporan::simpanDariForm($laporan, $request, (string) session('user_id'));
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('Simpan kendaraan/reimburse laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
-            $peringatanKendaraan[] = 'Data kendaraan/reimburse gagal disimpan, silakan edit laporan atau hubungi admin.';
+            \Illuminate\Support\Facades\Log::error('Simpan kendaraan laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+            $peringatanKendaraan[] = 'Data kendaraan gagal disimpan, silakan edit laporan atau hubungi admin.';
         }
         $peringatanKendaraan = $peringatanKendaraan ? ' ' . implode(' ', array_unique($peringatanKendaraan)) : '';
         $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request) . $menungguJam;
@@ -363,6 +363,7 @@ class LaporanKerjaController extends Controller
             \App\Services\LaporanDariWorkOrder::salinFoto($woTaut);
         }
 
+        \App\Services\KantorLaporan::catat($laporan); // kantor keberangkatan tiap orang dari absensinya
         \App\Services\IsianLaporan::tandaiBeres($request);
 
         // $messageTelegram = $userName . " Telah mengirim laporan, harap segera dicek";
@@ -445,12 +446,10 @@ class LaporanKerjaController extends Controller
         if ($laporan->status === PengajuanWo::LAPORAN_DITUTUP) {
             return redirect()->route('laporan.index')->with('error', 'Laporan ini ditutup karena work order-nya ditolak admin.');
         }
-        // kendaraan & reimburse per orang yang sudah tersimpan (kosong untuk laporan lama / sebelum migrate)
+        // kendaraan per orang yang sudah tersimpan (kosong untuk laporan lama / sebelum migrate)
         $kendaraanOrang = [];
-        $reimburseOrang = [];
         if (KendaraanLaporan::tersedia()) {
             $kendaraanOrang = \App\Models\LaporanKendaraan::where('laporan_id', $laporan->id)->pluck('kendaraan_id', 'user_id')->all();
-            $reimburseOrang = \App\Models\Reimburse::where('laporan_id', $laporan->id)->get()->keyBy('user_id');
         }
         $kendaraans = Kendaraan::where('aktif', true)
             ->orWhereIn('id', array_filter(array_merge([$laporan->kendaraan_id], array_values($kendaraanOrang))))
@@ -495,7 +494,6 @@ class LaporanKerjaController extends Controller
             'existingHelper',
             'kendaraans',
             'kendaraanOrang',
-            'reimburseOrang',
         ]));
     }
 
@@ -610,13 +608,13 @@ class LaporanKerjaController extends Controller
             $message .= 'dan tag helper ';
         }
 
-        // kendaraan per orang + reimburse BBM kendaraan mandiri (tidak boleh menggagalkan simpan laporan)
+        // kendaraan per orang (tidak boleh menggagalkan simpan laporan)
         $peringatanKendaraan = [];
         try {
             $peringatanKendaraan = KendaraanLaporan::simpanDariForm($laporan, $request, (string) session('user_id'));
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('Simpan kendaraan/reimburse laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
-            $peringatanKendaraan[] = 'Data kendaraan/reimburse gagal disimpan, silakan edit laporan atau hubungi admin.';
+            \Illuminate\Support\Facades\Log::error('Simpan kendaraan laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+            $peringatanKendaraan[] = 'Data kendaraan gagal disimpan, silakan edit laporan atau hubungi admin.';
         }
         $peringatanKendaraan = $peringatanKendaraan ? ' ' . implode(' ', array_unique($peringatanKendaraan)) : '';
 
@@ -625,6 +623,7 @@ class LaporanKerjaController extends Controller
         }
         $laporan->update($data);
         $peringatanKendaraan .= $this->simpanJamOrang($laporan, $request) . $menungguJam;
+        \App\Services\KantorLaporan::catat($laporan); // kantor keberangkatan tiap orang dari absensinya
         \App\Services\IsianLaporan::tandaiBeres($request);
         if ($request->status === 'draft') {
             return redirect()->route('laporan.index')->with('success', 'Laporan ' .$message. 'disimpan di draft.' . $peringatanKendaraan);
@@ -650,6 +649,11 @@ class LaporanKerjaController extends Controller
         }
         if ($laporan->status === PengajuanWo::LAPORAN_DITUTUP) {
             return redirect()->back()->with('error', 'Laporan yang ditutup admin tetap disimpan sebagai riwayat.');
+        }
+
+        // reimburse ikut terhapus bersama laporannya: jangan sampai pengajuan / klaim yang masih berlaku hilang
+        if (KendaraanLaporan::tersedia() && \App\Models\Reimburse::where('laporan_id', $laporan->id)->where('status', '!=', 'ditolak')->exists()) {
+            return redirect()->back()->with('error', 'Laporan ini punya reimburse, jadi tidak bisa dihapus. Hubungi admin bila laporannya memang keliru.');
         }
 
         // Hapus gambar-gambar terkait

@@ -26,6 +26,10 @@
         return el;
     }
 
+    /** " · dari Kantor Cabang 12 km": hanya ada bila timnya berangkat dari kantor cabang. */
+    const dari = (x) => x.kantor ? '<div class="text-muted">dari ' + esc(x.kantor) + ', ' + esc(String(x.km).replace('.', ',')) + ' km' +
+        (x.jarak_cadangan ? ' <span class="text-warning">(jarak kantor pusat)</span>' : '') + '</div>' : '';
+
     /** Rumus perjalanan: kendaraan + ganti waktu perjalanan per orang. */
     function renderPerjalanan(p, ringkas) {
         if (!p) return '';
@@ -38,13 +42,13 @@
                 (k.kepemilikan === 'mandiri' ? ' <span class="badge bg-label-warning">Mandiri</span>' : '') +
                 (k.dikoreksi ? ' <span class="badge bg-label-info">dikoreksi</span>' : '') +
                 '<div class="text-muted">BBM ' + rupiah(k.bbm) + ' (' + esc(k.sumber_bbm) + ')' +
-                (k.penyusutan > 0 ? ' + penyusutan ' + rupiah(k.penyusutan) : '') + '</div></div>' +
+                (k.penyusutan > 0 ? ' + penyusutan ' + rupiah(k.penyusutan) : '') + '</div>' + dari(k) + '</div>' +
                 '<div class="text-nowrap">' + rupiah(k.subtotal) + '</div></div>';
         });
         h += '<div class="fw-semibold border-top pt-1 mt-1">Ganti waktu perjalanan <span class="fw-normal text-muted">(gaji per jam ÷ 60 × menit)</span></div>';
         (p.waktu_list || []).forEach((w) => {
             h += '<div class="d-flex justify-content-between gap-2"><div>' + esc(w.nama) + ' <span class="text-muted">(' + esc(w.naik) + ')</span>' +
-                '<div class="text-muted">' + rupiah(w.tarif_jam) + '/jam × ' + esc(w.menit) + ' menit</div></div>' +
+                '<div class="text-muted">' + rupiah(w.tarif_jam) + '/jam × ' + esc(w.menit) + ' menit</div>' + dari(w) + '</div>' +
                 '<div class="text-nowrap">' + rupiah(w.waktu) + '</div></div>';
         });
         if (p.potongan_waktu > 0) {

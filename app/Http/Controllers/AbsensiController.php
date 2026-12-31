@@ -8,6 +8,7 @@ use App\Models\AbsenIzin;
 use App\Models\AbsenSapaan;
 use App\Models\AbsenWajah as WajahModel;
 use App\Models\Absensi as AbsensiModel;
+use App\Models\KantorTetap;
 use App\Models\User;
 use App\Services\AbsenWajah;
 use App\Services\Absensi;
@@ -19,15 +20,18 @@ use App\Services\Audit;
 use App\Services\DivisiMagang;
 use App\Services\DisiplinWorkOrder;
 use App\Services\HakAkses;
+use App\Services\KantorLaporan;
+use App\Services\PicMagang;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 
 /**
- * Absensi (panel admin), tiga lingkup dengan controller & tampilan yang sama:
+ * Absensi, empat lingkup dengan controller & tampilan yang sama:
  * - absensi.*               : staf Skytama (tanpa anggota magang), izin absen.setujui / absen.kelola;
  * - magang-absensi.*        : anak magang, dikelola admin magang (izin magang.divisi + disetujui);
+ * - pic-absensi.*           : anak magang satu kantor, diurus PIC-nya di portal teknisi (App\Services\PicMagang);
  * - pantau-absensi-magang.* : admin Skytama memantau absensi magang, hanya baca (izin absen.pantau_magang).
  * docs/RANCANGAN-ABSENSI.md tahap A1.
  */
@@ -36,18 +40,23 @@ class AbsensiController extends Controller
     public function index(Request $request)
     {
         abort_unless(Absensi::siap(), 404);
+        $pic = $this->pic($request);
+        abort_unless(! $request->routeIs('pic-absensi.*') || $pic, 404);
         $lingkup = $this->lingkup($request);
         $rp = $this->rp($request);
-        $tab = in_array($request->query('tab'), ['hari', 'bulan', 'menunggu', 'izin', 'catatan', 'wajah', 'area', 'sapaan', 'pengaturan'], true) ? $request->query('tab') : 'hari';
+        $tab = in_array($request->query('tab'), ['hari', 'bulan', 'menunggu', 'izin', 'catatan', 'wajah', 'area', 'pic', 'sapaan', 'pengaturan'], true) ? $request->query('tab') : 'hari';
+        $tab = $pic && in_array($tab, ['area', 'pic'], true) ? 'hari' : $tab;
         $tanggal = $this->tanggal($request->query('tanggal'));
         $b = (string) $request->query('bulan');
         $bulan = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $b) ? Carbon::createFromFormat('Y-m-d', $b . '-01')->startOfDay() : now()->startOfMonth();
-        $pengguna = Absensi::wajibDalam($lingkup);
+        $pengguna = Absensi::wajibDalam($lingkup)->when($pic, fn ($q) => $q->whereIn('id', $tab === 'hari' ? PicMagang::anggotaPada((int) session('user_id'), $tanggal) : PicMagang::anggota((int) session('user_id')))->values());
         $idLingkup = $this->idLingkup($lingkup);
 
         return view('admin.absensi.index', [
             'rp' => $rp,
             'lingkup' => $lingkup,
+            'pic' => $pic,
+            'bolehPic' => $rp === 'magang-absensi' && PicMagang::tersedia(),
             'bacaSaja' => $this->bacaSaja($request),
             'bolehPutus' => $this->bolehPutus($request),
             'bolehArea' => $this->bolehArea($request),
@@ -58,11 +67,13 @@ class AbsensiController extends Controller
             'pengguna' => $pengguna,
             'rekap' => $tab === 'hari' ? Absensi::rekapHari($pengguna, $tanggal) : [],
             'rekapBulan' => $tab === 'bulan' ? Absensi::rekapBulan($pengguna, $bulan) : [],
-            'menunggu' => AbsensiModel::whereIn('user_id', $idLingkup)
+            'menunggu' => $this->saring(AbsensiModel::whereIn('user_id', $idLingkup)
                 ->where(fn ($q) => $q->where('masuk_sah', 'menunggu')->orWhere('pulang_sah', 'menunggu'))
-                ->orderBy('tanggal')->limit(200)->get(),
+                ->orderBy('tanggal')->limit(200)->get(), $lingkup),
             'area' => AbsenArea::orderByRaw('divisi is null desc')->orderBy('divisi')->orderBy('nama')->get(),
             'nama' => User::pluck('name', 'id'),
+            'stafKantor' => $tab === 'area' && $lingkup === 'skytama' && HakAkses::punya('absen.kelola') && KantorLaporan::tetapTersedia() && KantorLaporan::perluTampil()
+                ? User::aktif()->where('role', '!=', 'mitra')->orderBy('name')->get(['id', 'name', 'role']) : collect(),
             'pengaturan' => Absensi::semua(),
             'aktif' => Absensi::aktif(),
             'wajahSiap' => AbsenWajah::siap(),
@@ -85,7 +96,7 @@ class AbsensiController extends Controller
 
     public function putuskan(Request $request, AbsensiModel $absensi, string $jenis)
     {
-        abort_unless($this->bolehPutus($request) && DivisiMagang::dalamLingkup($absensi->user_id, $this->lingkup($request)), 404);
+        abort_unless($this->bolehPutus($request) && $this->dalam($request, $absensi->user_id, $absensi->tanggal), 404);
         $data = $request->validate([
             'keputusan' => 'required|in:disetujui,ditolak',
             'catatan' => 'nullable|string|max:255|required_if:keputusan,ditolak',
@@ -104,7 +115,7 @@ class AbsensiController extends Controller
 
     public function putuskanWajah(Request $request, WajahModel $wajah)
     {
-        abort_unless($this->bolehPutus($request) && DivisiMagang::dalamLingkup($wajah->user_id, $this->lingkup($request)), 404);
+        abort_unless($this->bolehPutus($request) && $this->dalam($request, $wajah->user_id), 404);
         $data = $request->validate([
             'keputusan' => 'required|in:disetujui,ditolak',
             'catatan' => 'nullable|string|max:255|required_if:keputusan,ditolak',
@@ -120,7 +131,7 @@ class AbsensiController extends Controller
 
     public function hapusWajah(Request $request, WajahModel $wajah)
     {
-        abort_unless($this->bolehPutus($request) && DivisiMagang::dalamLingkup($wajah->user_id, $this->lingkup($request)) && $wajah->status === 'disetujui', 404);
+        abort_unless($this->bolehPutus($request) && $this->dalam($request, $wajah->user_id) && $wajah->status === 'disetujui', 404);
         AbsenWajah::hapus($wajah, (int) session('user_id'));
 
         return back()->with('success', 'Data wajah ' . (User::where('id', $wajah->user_id)->value('name') ?? '') . ' dihapus. Staf perlu mendaftar ulang.');
@@ -128,7 +139,7 @@ class AbsensiController extends Controller
 
     public function putuskanIzin(Request $request, AbsenIzin $izin)
     {
-        abort_unless($this->bolehPutus($request) && DivisiMagang::dalamLingkup($izin->user_id, $this->lingkup($request)), 404);
+        abort_unless($this->bolehPutus($request) && $this->dalam($request, $izin->user_id, $izin->tanggal), 404);
         $data = $request->validate([
             'keputusan' => 'required|in:tanpa,ringan,ditolak',
             'catatan' => 'nullable|string|max:255|required_if:keputusan,ditolak',
@@ -153,7 +164,7 @@ class AbsensiController extends Controller
             'potongan' => 'required|in:tanpa,ringan',
             'alasan' => 'required|string|max:500',
         ]);
-        abort_unless(DivisiMagang::dalamLingkup((int) $data['user_id'], $this->lingkup($request)), 404);
+        abort_unless($this->dalam($request, (int) $data['user_id'], $data['tanggal']), 404);
         try {
             IzinAbsen::catatTelepon((int) session('user_id'), (int) $data['user_id'], Carbon::createFromFormat('Y-m-d', $data['tanggal'])->startOfDay(), $data['jenis'], $data['alasan'], $data['potongan']);
         } catch (InvalidArgumentException $e) {
@@ -165,7 +176,7 @@ class AbsensiController extends Controller
 
     public function putuskanCatatan(Request $request, AbsenCatatan $catatan)
     {
-        abort_unless($this->bolehPutus($request) && DivisiMagang::dalamLingkup($catatan->user_id, $this->lingkup($request)), 404);
+        abort_unless($this->bolehPutus($request) && $this->dalam($request, $catatan->user_id, $catatan->tanggal), 404);
         $data = $request->validate([
             'keputusan' => 'required|in:dikecualikan,aktif',
             'catatan' => 'nullable|string|max:255|required_if:keputusan,aktif',
@@ -182,7 +193,7 @@ class AbsensiController extends Controller
     /** Tandai / hapus urgensi (diminta datang lebih awal), boleh setelah kejadian. */
     public function urgensi(Request $request, AbsensiModel $absensi)
     {
-        abort_unless($this->bolehUrgensi($request) && DivisiMagang::dalamLingkup($absensi->user_id, $this->lingkup($request)), 404);
+        abort_unless($this->bolehUrgensi($request) && $this->dalam($request, $absensi->user_id, $absensi->tanggal), 404);
         $data = $request->validate(['nyala' => 'required|boolean', 'catatan' => 'nullable|string|max:255']);
         try {
             CatatanAbsen::urgensi($absensi, $request->boolean('nyala'), $data['catatan'] ?? null, (int) session('user_id'));
@@ -193,33 +204,82 @@ class AbsensiController extends Controller
         return back()->with('success', $request->boolean('nyala') ? 'Absen ditandai urgensi.' : 'Tanda urgensi dihapus.');
     }
 
+    /** Admin magang: tunjuk PIC magang tiap kantor. */
+    public function simpanPic(Request $request)
+    {
+        abort_unless($request->routeIs('magang-absensi.*') && PicMagang::tersedia() && DivisiMagang::bolehKelola(), 404);
+        $data = $request->validate([
+            'pic' => 'required|array',
+            'pic.*' => ['nullable', 'integer', \Illuminate\Validation\Rule::in(PicMagang::kantor()->keys()->all())],
+        ], ['pic.*.in' => 'Kantor yang dipilih tidak dikenal.']);
+        $jumlah = PicMagang::simpan($data['pic']);
+
+        return redirect()->route('magang-absensi.index', ['tab' => 'pic'])->with('success', $jumlah ? 'PIC magang disimpan (' . $jumlah . ' orang berubah).' : 'Tidak ada PIC yang berubah.');
+    }
+
     public function simpanArea(Request $request)
     {
         abort_unless($this->bolehArea($request), 404);
         $data = $this->validasiArea($request);
-        $area = AbsenArea::create($data + ['divisi' => $this->lingkup($request) === 'magang' ? 'magang' : null, 'diubah_oleh' => session('user_id')]);
+        $kantor = $this->isianKantor($request);
+        $area = AbsenArea::create($data + $kantor + ['diubah_oleh' => session('user_id')]);
+        $pesanKantor = $this->setelahKantor($area);
         Audit::catat('absensi.area', $area, null, 'Area kerja absensi ditambah: ' . $area->nama . ' (' . $area->radius_m . ' m)');
 
-        return redirect()->route($this->rp($request) . '.index', ['tab' => 'area'])->with('success', 'Area ' . $area->nama . ' ditambahkan.');
+        return redirect()->route($this->rp($request) . '.index', ['tab' => 'area'])->with('success', 'Area ' . $area->nama . ' ditambahkan.' . $pesanKantor);
     }
 
     public function ubahArea(Request $request, AbsenArea $area)
     {
-        abort_unless($this->bolehArea($request) && $this->areaMilik($request, $area), 404);
-        $lama = $area->only(['nama', 'lat', 'lng', 'radius_m', 'aktif']);
-        $area->fill($this->validasiArea($request) + ['diubah_oleh' => session('user_id')])->save();
+        abort_unless($this->bolehArea($request), 404);
+        $kantor = $this->isianKantor($request, $area);
+        $lama = $area->only(array_merge(['nama', 'lat', 'lng', 'radius_m', 'aktif'], array_keys($kantor)));
+        $jenisLama = $area->jenisKantor();
+        $area->fill($this->validasiArea($request) + $kantor + ['diubah_oleh' => session('user_id')])->save();
+        $pesanKantor = $area->jenisKantor() !== $jenisLama ? $this->setelahKantor($area) : '';
         Audit::catat('absensi.area', $area, null, 'Area kerja absensi diubah: ' . $area->nama, $lama, $area->only(array_keys($lama)));
 
-        return redirect()->route($this->rp($request) . '.index', ['tab' => 'area'])->with('success', 'Area ' . $area->nama . ' disimpan.');
+        return redirect()->route($this->rp($request) . '.index', ['tab' => 'area'])->with('success', 'Area ' . $area->nama . ' disimpan.' . $pesanKantor);
     }
 
     public function hapusArea(Request $request, AbsenArea $area)
     {
-        abort_unless($this->bolehArea($request) && $this->areaMilik($request, $area), 404);
+        abort_unless($this->bolehArea($request), 404);
+        if (KantorLaporan::tersedia() && $masalah = $this->masalahLepasKantor($area)) {
+            return redirect()->route($this->rp($request) . '.index', ['tab' => 'area'])->with('error', 'Area ' . $area->nama . ' belum bisa dihapus. ' . $masalah);
+        }
         $area->delete();
         Audit::catat('absensi.area', $area, null, 'Area kerja absensi dihapus: ' . $area->nama, $area->only(['nama', 'lat', 'lng', 'radius_m']), null);
 
         return redirect()->route($this->rp($request) . '.index', ['tab' => 'area'])->with('success', 'Area ' . $area->nama . ' dihapus. Catatan absen lama tetap tersimpan.');
+    }
+
+    /** Kantor tetap per staf: kantor_tetap[user_id] = id area kantor, kosong = mengikuti absen. */
+    public function simpanKantorTetap(Request $request)
+    {
+        abort_unless(KantorLaporan::tetapTersedia(), 404);
+        $kantor = KantorLaporan::daftar();
+        $data = $request->validate([
+            'kantor_tetap' => 'required|array',
+            'kantor_tetap.*' => ['nullable', 'integer', \Illuminate\Validation\Rule::in($kantor->keys()->all())],
+        ], ['kantor_tetap.*.in' => 'Kantor yang dipilih tidak dikenal.']);
+        $lama = KantorLaporan::tetap();
+        $nama = User::aktif()->where('role', '!=', 'mitra')->pluck('name', 'id');
+        $berubah = collect($data['kantor_tetap'])->map(fn ($v) => (int) $v)->filter(fn ($v, $id) => $nama->has($id) && $v !== (int) $lama->get($id));
+        \Illuminate\Support\Facades\DB::transaction(function () use ($berubah) {
+            foreach ($berubah as $id => $area) {
+                $area ? KantorTetap::updateOrCreate(['user_id' => $id], ['area_id' => $area, 'diubah_oleh' => session('user_id')])
+                    : KantorTetap::where('user_id', $id)->get()->each->delete();
+            }
+        });
+        if ($berubah->isNotEmpty()) {
+            $sebut = fn ($id) => $kantor->get((int) $id)->nama ?? 'mengikuti absen';
+            Audit::catat('absensi.kantor_tetap', null, null, 'Kantor tetap diubah: ' . $berubah->map(fn ($v, $id) => $nama[$id] . ' (' . $sebut($v) . ')')->implode(', '),
+                $berubah->map(fn ($v, $id) => $sebut($lama->get($id)))->all(), $berubah->map($sebut)->all());
+        }
+
+        return redirect()->route('absensi.index', ['tab' => 'area'])->with('success', $berubah->isEmpty() ? 'Tidak ada kantor tetap yang berubah.'
+            : 'Kantor tetap ' . $berubah->count() . ' staf disimpan. Berlaku untuk laporan yang belum disetujui dan seterusnya.');
     }
 
     public function simpanPengaturan(Request $request)
@@ -317,7 +377,7 @@ class AbsensiController extends Controller
     /** Foto selfie: pemiliknya, atau admin yang berwenang atas divisi orang itu. */
     public function foto(AbsensiModel $absensi, string $jenis)
     {
-        abort_unless($this->bolehLihatFoto($absensi->user_id, $absensi->divisi), 403);
+        abort_unless($this->bolehLihatFoto($absensi->user_id, $absensi->divisi, $absensi->tanggal), 403);
         $path = $absensi->{$jenis . '_foto'};
         abort_unless($path && Storage::disk('local')->exists($path), 404);
 
@@ -333,12 +393,13 @@ class AbsensiController extends Controller
         return Storage::disk('local')->response($wajah->foto, null, ['Cache-Control' => 'private, max-age=600']);
     }
 
-    private function bolehLihatFoto(int $pemilik, ?string $divisi): bool
+    private function bolehLihatFoto(int $pemilik, ?string $divisi, $tanggal = null): bool
     {
         $magang = $divisi === 'magang' || DivisiMagang::adalahAnggota($pemilik);
 
         return $pemilik === (int) session('user_id')
             || (! $magang && HakAkses::punyaSalahSatu(['absen.setujui', 'absen.kelola']))
+            || ($magang && in_array($pemilik, PicMagang::anggotaPada((int) session('user_id'), $tanggal), true))
             || ($magang && (HakAkses::punya('absen.pantau_magang') || (HakAkses::punya(DivisiMagang::IZIN_KELOLA) && DivisiMagang::bolehKelola())));
     }
 
@@ -348,6 +409,10 @@ class AbsensiController extends Controller
             return false;
         }
 
+        if ($request->routeIs('pic-absensi.*')) {
+            return $this->pic($request) !== null;
+        }
+
         return $this->lingkup($request) === 'magang' ? DivisiMagang::bolehKelola() : HakAkses::punya('absen.urgensi');
     }
 
@@ -355,7 +420,10 @@ class AbsensiController extends Controller
     private function saring($baris, string $lingkup)
     {
         $ids = $baris->pluck('user_id')->map(fn ($x) => (int) $x)->unique()->values()->all();
-        $ids = DivisiMagang::siap() ? DivisiMagang::saring($ids, $lingkup) : ($lingkup === 'magang' ? [] : $ids);
+        if (request()->routeIs('pic-absensi.*')) {
+            return PicMagang::saringBaris((int) session('user_id'), $baris);
+        }
+        $ids = $this->idDalam($ids, $lingkup);
 
         return $baris->filter(fn ($x) => in_array((int) $x->user_id, $ids, true))->values();
     }
@@ -367,7 +435,7 @@ class AbsensiController extends Controller
         }
         $semua = WajahModel::whereIn('status', $status)->orderBy('created_at')->limit(500)->get();
         $ids = $semua->pluck('user_id')->map(fn ($x) => (int) $x)->unique()->values()->all();
-        $ids = DivisiMagang::siap() ? DivisiMagang::saring($ids, $lingkup) : ($lingkup === 'magang' ? [] : $ids);
+        $ids = $this->idDalam($ids, $lingkup);
 
         return $semua->filter(fn ($w) => in_array((int) $w->user_id, $ids, true))->values();
     }
@@ -390,20 +458,75 @@ class AbsensiController extends Controller
         return ['nama' => $data['nama'], 'lat' => $titik[0], 'lng' => $titik[1], 'radius_m' => (int) $data['radius_m'], 'aktif' => $request->boolean('aktif', true)];
     }
 
-    private function areaMilik(Request $request, AbsenArea $area): bool
+    /**
+     * Isian "Kantor" area: pusat | cabang | bagian:<id> | bukan (App\Services\KantorLaporan).
+     * Tidak dikirim: area Skytama pertama otomatis kantor pusat, area lain tidak diubah.
+     */
+    private function isianKantor(Request $request, ?AbsenArea $area = null): array
     {
-        return $this->lingkup($request) === 'magang' ? $area->divisi === 'magang' : $area->divisi !== 'magang';
+        if (! KantorLaporan::tersedia()) {
+            return [];
+        }
+        $isi = (string) $request->input('kantor', '');
+        if ($isi === '') {
+            return ! $area && KantorLaporan::daftar()->isEmpty() ? ['kantor' => 'pusat', 'kantor_id' => null] : [];
+        }
+        $gagal = fn (string $pesan) => throw \Illuminate\Validation\ValidationException::withMessages(['kantor' => $pesan]);
+        [$jenis, $induk] = array_pad(explode(':', $isi, 2), 2, null);
+        if (! isset(KantorLaporan::JENIS[$jenis]) || ($area?->divisi === 'magang' && in_array($jenis, ['pusat', 'cabang'], true))) {
+            $gagal('Pilihan kantor tidak dikenal.');
+        }
+        if ($jenis === 'bagian' && (! KantorLaporan::daftar()->has((int) $induk) || (int) $induk === $area?->id)) {
+            $gagal('Pilih kantor yang menaungi area ini.');
+        }
+        if ($area && $area->jenisKantor() !== $jenis && $masalah = $this->masalahLepasKantor($area, $jenis)) {
+            $gagal($masalah);
+        }
+
+        return ['kantor' => $jenis, 'kantor_id' => $jenis === 'bagian' ? (int) $induk : null];
+    }
+
+    /** Alasan area ini belum boleh dihapus / berhenti menjadi kantor (null = boleh). */
+    private function masalahLepasKantor(AbsenArea $area, ?string $menjadi = null): ?string
+    {
+        if ($area->jenisKantor() === 'pusat' && KantorLaporan::daftar()->count() > 1) {
+            return 'Area ini kantor pusat. Tandai area lain sebagai kantor pusat dulu.';
+        }
+        if (! in_array($menjadi, ['pusat', 'cabang'], true) && AbsenArea::where('kantor', 'bagian')->where('kantor_id', $area->id)->exists()) {
+            return 'Masih ada area lain yang menjadi bagian dari kantor ini. Ubah area itu dulu.';
+        }
+        if (! in_array($menjadi, ['pusat', 'cabang'], true) && $jumlah = KantorLaporan::tetap()->filter(fn ($id) => (int) $id === $area->id)->count()) {
+            return 'Area ini masih menjadi kantor tetap ' . $jumlah . ' staf. Ubah kantor tetap mereka dulu.';
+        }
+
+        return null;
+    }
+
+    /** Hanya satu kantor pusat; kembalikan tambahan pesan untuk admin. */
+    private function setelahKantor(AbsenArea $area): string
+    {
+        if ($area->jenisKantor() === 'pusat') {
+            $dulu = AbsenArea::where('kantor', 'pusat')->where('id', '!=', $area->id)->get();
+            $dulu->each(fn ($a) => $a->update(['kantor' => 'cabang']));
+
+            return $dulu->isEmpty() ? '' : ' Kantor pusat sekarang ' . $area->nama . ', dan ' . $dulu->pluck('nama')->implode(', ') . ' menjadi cabang. Periksa lagi jarak tiap mitra di menu Biaya.';
+        }
+
+        return $area->jenisKantor() === 'cabang' && KantorLaporan::pusat() && KantorLaporan::aktif() ? ' Isi jarak tiap mitra dari kantor ini di menu Biaya.' : '';
     }
 
     private function lingkup(Request $request): string
     {
-        return $request->routeIs('magang-absensi.*', 'pantau-absensi-magang.*') ? 'magang' : 'skytama';
+        return $request->routeIs('magang-absensi.*', 'pantau-absensi-magang.*', 'pic-absensi.*') ? 'magang' : 'skytama';
     }
 
     private function rp(Request $request): string
     {
         if ($request->routeIs('pantau-absensi-magang.*')) {
             return 'pantau-absensi-magang';
+        }
+        if ($request->routeIs('pic-absensi.*')) {
+            return 'pic-absensi';
         }
 
         return $this->lingkup($request) === 'magang' ? 'magang-absensi' : 'absensi';
@@ -420,16 +543,38 @@ class AbsensiController extends Controller
             return false;
         }
 
+        if ($request->routeIs('pic-absensi.*')) {
+            return $this->pic($request) !== null;
+        }
+
         return $this->lingkup($request) === 'magang' ? DivisiMagang::bolehKelola() : HakAkses::punya('absen.setujui');
     }
 
+    /** Area kerja hanya diatur admin Skytama, termasuk area khusus anak magang (keputusan owner 29 Des 2026). */
     private function bolehArea(Request $request): bool
     {
-        if ($this->bacaSaja($request)) {
-            return false;
-        }
+        return $this->lingkup($request) === 'skytama' && HakAkses::punya('absen.kelola');
+    }
 
-        return $this->lingkup($request) === 'magang' ? DivisiMagang::bolehKelola() : HakAkses::punya('absen.kelola');
+    /** Kantor yang dipegang PIC di halaman PIC; null di halaman lain / bukan PIC. */
+    private function pic(Request $request): ?AbsenArea
+    {
+        return $request->routeIs('pic-absensi.*') ? PicMagang::kantorDipegang((int) session('user_id')) : null;
+    }
+
+    /** Orang ini termasuk lingkup halaman? PIC: hanya anak magang kantornya, tanpa dirinya sendiri. */
+    private function dalam(Request $request, $uid, $tanggal = null): bool
+    {
+        return DivisiMagang::dalamLingkup($uid, $this->lingkup($request))
+            && (! $request->routeIs('pic-absensi.*') || in_array((int) $uid, PicMagang::anggotaPada((int) session('user_id'), $tanggal), true));
+    }
+
+    /** Saring id pengguna ke lingkup halaman. */
+    private function idDalam(array $ids, string $lingkup): array
+    {
+        $ids = DivisiMagang::siap() ? DivisiMagang::saring($ids, $lingkup) : ($lingkup === 'magang' ? [] : $ids);
+
+        return request()->routeIs('pic-absensi.*') ? array_values(array_intersect($ids, PicMagang::anggota((int) session('user_id')))) : $ids;
     }
 
     private function idLingkup(string $lingkup): array

@@ -115,7 +115,7 @@
                                         @if (punyaIzin('reimburse'))<a href="{{ route('pencairan-reimburse.index', ['periode' => $r->pencairan?->periode]) }}">Lihat pencairan</a>@endif
                                     </small>
                                 @else
-                                    <button name="aksi" value="batal" class="btn btn-sm btn-outline-secondary" onclick="return confirm('Kembalikan ke status diajukan?')">Batalkan keputusan</button>
+                                    <button name="aksi" value="batal" class="btn btn-sm btn-outline-secondary" onclick="return confirm('{{ $r->klaim ? 'Batalkan klaim ini? Kendaraannya bisa diklaim lagi dari laporannya.' : 'Kembalikan ke status diajukan?' }}')">{{ $r->klaim ? 'Batalkan klaim' : 'Batalkan keputusan' }}</button>
                                 @endif
                             </form>
                         </td>

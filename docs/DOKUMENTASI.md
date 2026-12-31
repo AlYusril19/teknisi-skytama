@@ -104,7 +104,9 @@ app/
     ├── AlurWorkOrder, PrioritasWorkOrder          (work order)
     ├── PantauJaringan                             (gangguan jaringan)
     ├── KalkulatorTagihan, PengaturanTagihan       (tagihan)
-    ├── KehadiranLaporan, KendaraanLaporan         (laporan tim, kendaraan & reimburse)
+    ├── KehadiranLaporan, KendaraanLaporan         (laporan tim, kendaraan per orang)
+    ├── KantorLaporan, KlaimKendaraan              (kantor keberangkatan & jarak per kantor, klaim kendaraan pribadi)
+    ├── PicMagang, JadwalKantor                    (PIC magang per kantor: absensi & jadwal anak magang, ambil alih / minta izin antar kantor)
     ├── JadwalKerja, RosterJadwal                  (jadwal kerja)
     ├── Kpi/{HitungKpi, HitungKpiOperator, SkemaKpi, PengaturanKpi, JamKantor}
     ├── HakAkses, Audit, NotifikasiService, KomentarReimburse, UserMirror
@@ -240,7 +242,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/tugas-ajukan` (+`/pelanggan`, `/cek`) | `PengajuanWoController` | Teknisi mengajukan WO sendiri dan langsung mengerjakannya (§10.7) |
 | `/kpi-saya` | `KpiSayaController` | Nilai KPI sendiri |
 | `/jadwal-saya` (+ajukan, batal) | `JadwalSayaController` | Jadwal sendiri, ajukan cuti/izin/sakit |
-| `/reimburse-saya` (CRUD) | `ReimburseSayaController` | Reimburse BBM mandiri |
+| `/reimburse-saya` (CRUD) | `ReimburseSayaController` | Reimburse BBM kendaraan kantor (kendaraan pribadi: Klaim oleh admin, §9) |
 
 ### 4.4 Portal admin (`portal:admin` + `izin:...`)
 
@@ -252,6 +254,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/laporan-admin` index/show | laporan.lihat | `LaporanKerjaAdminController` |
 | `/laporan-admin` create (antrean) / update (approve) | laporan.approve | idem |
 | `/laporan-admin/{laporan}/pratinjau` | laporan.opsi_tagihan | idem `pratinjau` (hitung tagihan live) |
+| `POST /laporan-admin/{laporan}/klaim-kendaraan` (nama rute `laporan-admin.klaim-kendaraan`) | reimburse | idem `klaimKendaraan` (§9) |
 | `/laporan-admin/{laporan}/tagihan` edit/update (nama rute `tagihan-laporan.*`) | tagihan.ubah | `TagihanLaporanController` (laporan mitra saja) |
 | `/biaya-admin` | biaya | `BiayaController` |
 | `/penagihan-admin`, `/tagihan-show/{id}` | penagihan | `PenagihanController` |
@@ -291,7 +294,7 @@ File: `resources/views/layouts/app_sneat_admin.blade.php`. Menu dan **judul grup
 | **Operasional** | Laporan Kerja + badge menunggu approval → Menunggu Approval (laporan.approve) / Riwayat Laporan (laporan.lihat) · Work Order + Booking Mitra (work_order) · Tiket Pelanggan · Gangguan Jaringan + badge (tiket) · Pelanggan Billing (pelanggan.lihat) |
 | **Keuangan** | Penagihan (penagihan) · Pembayaran (pembayaran) · Aduan Mitra + badge (penagihan) · Reimburse → Klaim per Teknisi / Pengajuan / Pencairan (reimburse) · Mitra Tidak Terdaftar (penagihan) · Rekening Bank (rekening_bank) |
 | **SDM & Kinerja** | Absensi + badge (absen.setujui/absen.kelola, modul siap) · Jadwal & Jam Kerja → Jadwal Kerja / Shift Kerja / Periode Kerja (shift) / Hari Libur (hari_libur) · KPI → Nilai KPI Bulanan / Catatan Disiplin + badge / Skema KPI / Pengaturan KPI (gaji) · Gaji → Gaji Staff / Item Gaji (gaji) |
-| **Divisi Magang** | tidak berubah (lihat RANCANGAN magang) |
+| **Divisi Magang** | tidak berubah (lihat RANCANGAN magang); PIC magang & jadwal per kantor di §7.2c |
 | **Master Data** | Tarif & Tagihan → Biaya Customer (biaya) / Pengaturan Tagihan (pengaturan_tagihan) · Jenis Pekerjaan · Kendaraan |
 | **Sistem** | Pengaturan Umum (pengaturan_tagihan) · Role & Akses, Integrasi Finance (superadmin) · Audit Log (audit.lihat) · Status Server (sistem.status) |
 | **Akun Saya** | KPI Saya (hanya bila `SkemaKpi::dinilai`) · Absen Saya · Jadwal Saya (hanya bila `JadwalKerja::punyaJadwal`) · Profil Akun |
@@ -410,7 +413,7 @@ stateDiagram-v2
    - Foto ke `storage/app/public/dokumentasi_foto` + tabel `galeri`.
    - Kegiatan `mitra` tidak memakai barang kembali: bagian form disembunyikan, dan baris barang kembali yang tertinggal dari pilihan kegiatan sebelumnya **diabaikan server** (`store`/`update`, juga form gabung untuk laporan mitra), dengan peringatan di form. Dulu baris itu ikut tersimpan dan terkirim ke Gudang (`pembelian`) saat Accept.
    - Tag rekan → tabel `teknisi`. Rekan dengan jam berbeda dicentang "Beda jam" → baris `laporan_kehadiran` (`KehadiranLaporan::simpanDariForm`).
-   - Kendaraan per orang & reimburse nota BBM (`KendaraanLaporan::simpanDariForm`, §9).
+   - Kendaraan per orang (`KendaraanLaporan::simpanDariForm`, §9): wajib untuk kegiatan mitra, boleh kosong untuk kegiatan lain. Kantor tiap orang dicatat saat laporan disimpan (§7.2b).
 3. `index` menampilkan laporan milik user atau yang men-tag user, urutan `reject → draft → pending → selesai`.
 
 ### 6.3 Laporan tim: jam per orang, tim susulan, serah terima (RANCANGAN §12)
@@ -482,7 +485,7 @@ flowchart TD
 ```
 
 - **Antrean dipisah dua tab** (`?kelompok=mitra|biasa`, `LaporanKerja::kelompokMitra`): laporan mitra = jenis `mitra` atau punya `customer_id` / `mitra_luar_id`; sisanya laporan biasa. Tanpa parameter = tab mitra bila ada isinya, selain itu tab biasa.
-- Di antrean, kendaraan per orang & nota reimburse laporan ditampilkan agar rumusnya bisa dicek sebelum Accept.
+- Di antrean, kendaraan & kantor per orang (dan nota BBM lama bila ada) ditampilkan agar rumusnya bisa dicek sebelum Accept.
 - **Label tombol (C5, Beta 1.9.7):** di antrean tombol bernama **Setujui** (= Accept, `status=selesai`) dan **Minta revisi** (= Reject, `status=reject`). Nilai yang dikirim sama seperti dulu.
 - **Minta revisi wajib catatan** (K-5): tombol membuka kolom `catatan_revisi` lalu "Kirim permintaan revisi". Kosong → ditolak validasi (status tidak berubah). Catatan disimpan sebagai **komentar laporan** (`chat_laporan`, isi "Minta revisi: …", sudah ditandai dibaca untuk admin), ikut di pesan Telegram ke teknisi, dan di audit `laporan.reject` (`sesudah.catatan`), karena komentar laporan dihapus saat laporan akhirnya di-Accept. KPI "revisi" tetap membaca `sesudah.user_id`.
 - **Kartu "Data pekerjaan"** (C5): laporan yang tertaut WO menampilkan nomor & jenis WO, prioritas, pelanggan (nama, kode, paket, alamat), tiket, dan catatan hasil teknisi (hanya baca). Tidak ada tautan "Detail lengkap" (dihapus di revisi C5).
@@ -521,7 +524,7 @@ Semua angka dari `PengaturanTagihan::DEFAULTS` (bisa diubah di menu *Pengaturan 
 | Lembur | Jam di luar jam normal, dibulatkan ke atas, pengali bertingkat `lembur_tingkat`; hari libur (menu Hari Libur) pakai `libur_tingkat` |
 | Tim | Dihitung per orang dengan jam masing-masing (§6.3); helper/magang memakai tarifnya sendiri |
 | Transport | 1× per mitra per hari (laporan berikutnya hanya bila admin mencentang); per orang dari komponen gaji (gaji transport), atau Biaya Transport mitra bila jaraknya di luar batas KM (§7.2a) |
-| Perjalanan | **Biaya kendaraan**: jarak `biaya.jarak_tempuh` × (1 + `toleransi_jarak_persen`) × 2; BBM dari kendaraan (atau `bbm_per_km_motor/mobil`) + penyusutan. **Ganti waktu** per orang: jarak asli × 2 (tanpa toleransi, keputusan owner 24 Des 2026: jam kerja mulai saat sampai) × menit per km × tarif gaji per jam ÷ 60. Rumus lama tetap memakai jarak × 1,05 untuk keduanya |
+| Perjalanan | Jarak per orang mengikuti kantornya (§7.2b); tanpa jarak cabang = `biaya.jarak_tempuh`. **Biaya kendaraan**: jarak × (1 + `toleransi_jarak_persen`) × 2; BBM dari kendaraan (atau `bbm_per_km_motor/mobil`) + penyusutan. **Ganti waktu** per orang: jarak asli × 2 (tanpa toleransi, keputusan owner 24 Des 2026: jam kerja mulai saat sampai) × menit per km × tarif gaji per jam ÷ 60. Rumus lama tetap memakai jarak × 1,05 untuk keduanya |
 | Kendaraan pribadi | Penyusutan per km (kolom tagihan di `kendaraan`) |
 | Markup | `markup_persen`, bisa ditimpa per mitra di halaman Biaya |
 | Diskon | Dua kolom persen di kartu approval, tersembunyi di balik tombol **Diskon** (terbuka sendiri bila sudah terisi). **Diskon gaji** (`diskon`, kedua mesin; rumusnya tidak berubah): mengenai Kerja, Lembur, dan uang transport per orang. **Diskon ganti waktu** (`diskon_waktu`, hanya mesin baru): persen khusus untuk ganti waktu perjalanan, BBM tidak ikut; tersimpan di `rincian.perjalanan` (`diskon_waktu_persen`, `potongan_waktu`) dan ikut `potongan_diskon` |
@@ -537,7 +540,7 @@ Jarak mitra di bawah **minimum** atau di atas **maksimum** KM: uang transport pe
 |---|---|
 | Batas umum | `transport_min_km` & `transport_max_km` di *Pengaturan Tagihan* → Perjalanan. Default `0` = tanpa batas (perilaku lama) |
 | Batas per mitra | Kolom bernama sama di `biaya` (menu *Biaya*): kosong = ikut umum, `0` = tanpa batas. Mitra tidak terdaftar memakai batas umum |
-| Yang dibandingkan | Jarak sekali jalan yang diisi admin (`biaya.jarak_tempuh`, atau isian Jarak saat Setujui untuk mitra tidak terdaftar), **tanpa** toleransi. Tepat di batas = masih di dalam rentang (gaji transport) |
+| Yang dibandingkan | Per orang, jarak dari kantornya sendiri (§7.2b). Jarak sekali jalan yang diisi admin (`biaya.jarak_tempuh`, atau isian Jarak saat Setujui untuk mitra tidak terdaftar), **tanpa** toleransi. Tepat di batas = masih di dalam rentang (gaji transport) |
 | Jarak 0 / kosong | Dianggap belum diisi: tetap gaji transport, pratinjau memberi peringatan |
 | Biaya Transport mitra kosong (`null`; mitra tidak terdaftar: transport cadangan `0`) | Kartu approval menampilkan pemberitahuan + kolom **Uang transport /orang** (`transport_manual`, izin `laporan.opsi_tagihan`). Tidak diisi = tetap bisa disetujui dengan uang transport Rp0, lalu admin diingatkan untuk mengisi lewat *Ubah tagihan*. Nilai `0` pada mitra terdaftar = sengaja gratis |
 | Alasan | `tagihan.rincian.batas_transport`; tampil ke admin di pratinjau, detail laporan, Riwayat, ubah tagihan, dan detail mitra tidak terdaftar. Hilang setelah barisnya diubah manual. `rincian.bebas_transport` = tagihan yang disetujui saat v1.28.4 |
@@ -545,9 +548,46 @@ Jarak mitra di bawah **minimum** atau di atas **maksimum** KM: uang transport pe
 
 Dikali jumlah orang dan kena diskon seperti uang transport biasa. Tagihan yang sudah jadi dan laporan non-mitra tidak terpengaruh. Tes: `BatasTransportTest`.
 
+### 7.2b Kantor keberangkatan & jarak per kantor (`KantorLaporan`, keputusan owner 28 Des 2026)
+
+Saklar `kantor_cabang_aktif` (Pengaturan Tagihan → Perjalanan → **Kantor cabang**, bawaan `0`; keputusan owner 30 Des 2026). Mati = sistem lama: semua jarak dari `biaya.jarak_tempuh`, isian kantor tidak tampil dan tidak dicatat di laporan, **walaupun** jarak cabang, kantor tetap, absen, atau jadwal di cabang sudah ada. Hidup = aturan di bawah. Mengubah saklar hanya berlaku untuk laporan yang disetujui sesudahnya. Dikunci `KantorTagihanTest` untuk kedua mesin. Jarak cabang di *Biaya* bisa disiapkan sebelum saklar dihidupkan.
+
+| Hal | Aturan |
+|---|---|
+| Kantor | Area absensi dengan `absen_area.kantor` = `pusat` (satu saja), `cabang`, atau `bagian` (`kantor_id` = induknya; mis. gudang di samping kantor). Kosong = bukan kantor, tidak dibaca. Cabang baru = tambah satu area |
+| Kantor tetap (opsional) | `kantor_tetap` per staf, diisi di Absensi → Area kerja (`absensi.kantor-tetap`, izin `absen.kelola`; tampil bila ada lebih dari satu kantor). Bila diisi, selalu dipakai walaupun hari itu ia ditugaskan absen di kantor lain (keputusan owner 29 Des 2026). Kosong = mengikuti absen. Selama saklar mati hanya dipakai menentukan PIC anak magang |
+| Kantor tiap orang | Kantor tetap → absen masuk sah pada tanggal laporan (shift malam: shift yang mencakup jam laporan) → absen sah terakhir sebelumnya (ditandai) → kantor pusat (ditandai). Absen di luar area yang disetujui admin tidak dipakai |
+| Disimpan | `laporan_kantor`, satu baris per orang, saat laporan dibuat / diubah / digabungi dan dikunci saat Setujui (nama, jarak yang dipakai, sumber). Tidak dibaca ulang sesudahnya. Admin dengan `laporan.opsi_tagihan` bisa mengganti saat Setujui (`koreksi_kantor[user_id]`) |
+| Jarak | `biaya.jarak_tempuh` = dari kantor pusat (makna lama). Cabang: `biaya_jarak_kantor` (km sekali jalan), diisi di menu *Biaya* atau saat Setujui (`jarak_kantor[area_id]`; isian saat Setujui hanya mengisi yang kosong). Kosong = jarak pusat + tanda `jarak_cadangan` |
+| Titik mitra | `biaya.lat/lng`, hanya untuk tombol **Lihat rute** (Google Maps di tab baru). Jarak tidak pernah dihitung sistem |
+| Rumus | BBM & penyusutan per kendaraan dari kantor pembawanya; ganti waktu dan batas KM dari kantor masing-masing. "Bersama" dari kantor lain yang jaraknya berbeda ikut kendaraan dari kantornya bila ada |
+| Transport harian | Tetap 1× per mitra per hari; bila laporan berikutnya berangkat dari kantor lain, muncul pemberitahuan agar admin bisa mencentang transport |
+| Mitra tidak terdaftar | Jarak diisi saat Setujui; satu angka untuk semua, atau per kantor |
+| Tampilan | Kolom/filter kantor di Riwayat Laporan muncul bila ada lebih dari satu kantor. Migrasi belum dijalankan = perilaku lama |
+
+Tes: `KantorTagihanTest`, `KantorLaporanTest`.
+
 **Hati-hati:** rumus lama masih aktif di production selama saklar `0`. Perubahan di `KalkulatorTagihan` tidak memengaruhi laporan yang sudah approve (tagihannya tersimpan), tetapi memengaruhi pratinjau dan approve berikutnya.
 
 ---
+
+### 7.2c PIC magang & jadwal per kantor (`PicMagang`, keputusan owner 29 Des 2026)
+
+Kantor cabang sekarang dijaga anak magang, jadi absensi anak magang di sana diurus PIC-nya sendiri.
+
+| Hal | Aturan |
+|---|---|
+| Penunjukan | Admin magang (atau role berizin penuh), Absensi Magang → **PIC kantor** (`magang-absensi.pic`, izin `magang.divisi` + `pengelola.magang`). Hanya role efektif `magang` yang aktif; kantor pusat atau cabang. Satu orang satu kantor, satu kantor boleh beberapa PIC. Tabel `pic_magang` |
+| Halaman PIC | Portal teknisi, menu **Absensi Magang Kantor** (`pic-absensi.*`, `AbsensiController` yang sama; bukan PIC = 404). Isi: harian, bulanan, setujui absen, wajah, izin telat, alasan catatan disiplin absen, urgensi. Tidak ada area kerja, cuti, atau KPI |
+| Siapa yang diurus | Anggota magang yang tanggal itu dijadwalkan di kantornya (`jadwal_kantor`); tanpa catatan, yang kantornya sama: kantor tetap (§7.2b), atau absen sah terakhirnya. Belum diketahui = admin magang |
+| Absen PIC | PIC tidak mengurus absennya sendiri maupun PIC lain; diputuskan admin magang |
+| Kabar | Ke PIC kantor anak itu; tanpa PIC ke admin magang (`PicMagang::penerima`). Admin magang tetap melihat dan bisa memutuskan semuanya |
+| Jadwal per kantor | PIC: menu **Jadwal Magang Kantor** (`pic-jadwal.*`), ke kantornya sendiri, bukan untuk dirinya. Admin magang: Jadwal → **Jadwal per kantor** (`magang-jadwal.kantor*`), semua kantor. Shift tetap disimpan lewat `RosterJadwal::atur`; `jadwal_kantor` mencatat kantor & pembuatnya. Butuh kantor pusat yang sudah ditandai |
+| Sudah dijadwalkan kantor lain | Pusat & admin magang langsung mengambil alih (PIC lama dikabari). Cabang mengirim permintaan (`jadwal_kantor_izin`) ke PIC kantor pemegang, tanpa PIC ke admin magang; jadwal baru berubah setelah diizinkan. Jadwal tanpa catatan kantor = milik kantor asalnya, belum diketahui = pusat. Hari tidak masuk = bebas |
+| Pengaruh ke tagihan | Kantor di jadwal tidak dipakai menghitung jarak; absen di cabang hanya dipakai bila saklar Kantor cabang hidup (§7.2b). Jam lembur tetap mengikuti shift orangnya (`ShiftOrang`), aturan lama yang sama seperti jadwal buatan admin |
+| Tidak bisa diubah | Tanggal lewat, cuti / izin / sakit, dan yang sudah absen. Maksimal 31 hari sekali isi |
+| Kalender admin magang | Menampilkan "Sudah ditugaskan di <kantor>, oleh PIC …". Bila jadwal buatan PIC diubah di sana, PIC-nya dikabari; dikembalikan ke jadwal tetap / tidak masuk = catatan kantornya dilepas |
+| Area kerja absensi | Hanya admin Skytama (`absen.kelola`), termasuk area khusus magang yang sudah ada. Halaman magang hanya menampilkan |
 
 ## 8. Penagihan, pembayaran, aduan mitra, portal mitra
 
@@ -640,8 +680,12 @@ Alur: mitra mengajukan (opsional menunjuk penagihan/laporan) → admin `proses` 
 **Tabel:** `kendaraan`, `laporan_kendaraan`, `reimburse`, `reimburse_komentar`, `reimburse_komentar_reads`.
 
 - Tiap orang di laporan bisa memakai kendaraan berbeda (`kendaraan_rekan[user_id]`, kosong = bersama). Admin bisa mengoreksi saat approve (`koreksi_kendaraan`).
-- Kendaraan pribadi/mandiri → boleh melampirkan nota BBM (`reimburse[user_id][nominal|nota]`, maks `MAKS_REIMBURSE` Rp5.000.000). Foto dikompres (`kompresGambar`).
-- **Reimburse mandiri** (`/reimburse-saya`): teknisi mengajukan reimburse tanpa laporan. Pemilik hanya bisa mengubah selama `diajukan`.
+- **Klaim kendaraan pribadi** (`KlaimKendaraan`, keputusan owner 28 Des 2026): tidak otomatis. Di detail laporan yang sudah disetujui, admin (izin `reimburse`) melihat hitungan per kendaraan pribadi lalu menekan **Klaim** → `reimburse` berstatus `disetujui` atas nama pembawanya, siap dicairkan.
+  - Hitungan: jarak dari kantornya × 2 × (BBM + penyusutan per km). Tanpa toleransi, ganti waktu, dan diskon mitra. "Bersama" dan kendaraan kantor tidak dapat. Nominal bisa dikoreksi; rinciannya di `reimburse.klaim`. Bukan mitra: admin mengisi jaraknya.
+  - Satu kendaraan per laporan sekali saja: `reimburse.klaim_kunci` unik + kunci baris. **Batalkan klaim** di Pengajuan menghapusnya sehingga bisa diklaim lagi.
+  - Laporan dibatalkan: klaim yang belum dicairkan ikut dihapus, yang sudah dicairkan tidak disentuh. Tagihan ke mitra tidak berubah oleh klaim.
+- **Nota BBM di form laporan dihapus.** Pengajuan lama tidak berubah saat laporan diedit, dan diproses seperti biasa di Pengajuan. Laporan yang punya reimburse (selain ditolak) tidak bisa dihapus teknisi.
+- **Reimburse mandiri** (`/reimburse-saya`): teknisi mengajukan reimburse BBM **kendaraan kantor** tanpa laporan (maks `MAKS_REIMBURSE` Rp5.000.000, foto dikompres). Pemilik hanya bisa mengubah selama `diajukan`.
 - Status: `diajukan → disetujui / ditolak` (admin, izin `reimburse`). Ada kolom komentar dua arah.
 - **Klaim per Teknisi** (`/reimburse-admin/teknisi`, `ReimburseTeknisiController`, Des 2026): rekap per teknisi (menunggu persetujuan + siap dicairkan + total).
 - **Notifikasi reimburse yang dihapus** (Des 2026): tautan "Buka" di notifikasi reimburse memakai `/notifikasi/reimburse/{id}`. Saat teknisi menghapus pengajuannya, jejaknya disimpan di tabel `reimburse_terhapus` (judul, nominal, siapa, kapan) dan admin dikabari "🗑 Reimburse BBM dihapus"; notifikasi lama tetap bisa dibuka dan menampilkan "… sudah dihapus oleh <nama> pada <waktu>". Notifikasi yang dibuat sebelum perubahan ini masih menautkan ke daftar umum.
@@ -1161,6 +1205,7 @@ Menu **Status Server** (izin `sistem.status`, kelompok Sensitif; superadmin/owne
 4. `php artisan migrate --force` — semua migrasi aditif. **Jalankan segera setelah kode baru terpasang** (atau dalam mode pemeliharaan): sejak `2027_01_16_*` halaman tagihan, pembayaran, dan pencairan membutuhkan kolom barunya.
    Bila muncul catatan bahwa index unik `penjualan.penjualan_id` dilewati karena ada data ganda, jalankan `php artisan finance:cek` untuk melihat id-nya.
 5. `php artisan config:clear`, `php artisan route:clear`, `php artisan view:clear`.
+   Rilis kantor keberangkatan (`2027_01_24_100000`): tagihan mitra tidak berubah sampai saklar **Kantor cabang** di Pengaturan Tagihan dihidupkan; sebelum itu periksa penanda **kantor pusat** di Absensi → Area kerja, isi titik & jarak cabang di *Biaya*, kantor tetap staf bila perlu, dan penyusutan per km kendaraan pribadi di *Kendaraan* (angka ini juga masuk tagihan mitra). PIC magang ditunjuk admin magang di Absensi Magang → PIC kantor (`2027_01_26_100000`, `2027_01_27_100000`).
 6. Pastikan cron `schedule:run` aktif.
 7. Pastikan `.env` berisi `BILLING_API_URL` & `BILLING_API_KEY` (diisi sendiri oleh pemilik server, tidak pernah di-commit).
 8. Cek cepat: login tiap portal, buka antrean laporan, Gangguan Jaringan → Periksa.
@@ -1192,6 +1237,8 @@ Bila langkah 5–6 gagal: cek `BILLING_API_URL` dan `BILLING_API_KEY` di `.env`,
   - Sekali di komputer pengembangan: buat database kosong `teknisi_by_claude_test` (utf8mb4). Tabel dibuat otomatis dari migrasi saat tes pertama.
   - Helper di `tests/TestCase.php`: `masuk($id, $role)` (sesi login palsu), `palsukanApi([...])` (Gudang/Billing palsu, request tercatat di `$kirimanGudang`), Telegram selalu `Bus::fake()`.
   - Berkas tes: `TagihanLamaTest`, `HapusFotoLaporanTest`, `AlurWorkOrderTest`, `AksesLaporanTeknisiTest` (C1), `TiketCekWoTest` (C2), `CloseDariDaftarTest` (close WO/tiket dari daftar, tutup lewat WO, wajib Billing), `AliasPppoeWorkOrderTest` (alias & PPPoE di WO), `RiwayatPelangganTest` (C3), `LaporanDariWorkOrderTest` (C4), `PanelApprovalTest` (C5), `BerandaKerjaTest` (C6), `PengajuanWoTest` (§10.7), `BarangWorkOrderTest` (§10.8), `ProgresWorkOrderTest` (§10.9), `SimpanIsianLaporanTest` (§6.6), `TagihanHanyaMitraTest`, `GangguanTindakLanjutTest` (revisi C6), `ShiftPerOrangTest`.
+  - Kantor & klaim: `KantorTagihanTest`, `KantorLaporanTest`, `KlaimKendaraanTest` (data uji bersama `tests/Concerns/DataKantor`).
+  - Menjalankan sebagian secara paralel: tiap proses butuh database `*_test` sendiri **dan** `TEST_TOKEN` berbeda (folder `Storage::fake` dipakai bersama).
   - `TagihanLamaTest` = **pengunci rumus tagihan lama**. Bila gagal setelah perubahan kode, tagihan mitra berubah: jangan ubah angkanya tanpa persetujuan owner.
 - Skrip uji mandiri lama (di luar repo) dipindahkan ke `tests/Feature` bertahap.
 - Uji fitur dibuat sebagai **skrip PHP mandiri** (di luar repo) yang: memuat aplikasi, membuka transaksi DB lalu **rollback** (data tidak berubah), memalsukan HTTP dengan `Http::fake` (Gudang/Billing/Telegram), `Bus::fake` untuk job, dan sesi palsu lewat `kernel->handle(Request)`.

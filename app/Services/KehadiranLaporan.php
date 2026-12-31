@@ -393,6 +393,7 @@ class KehadiranLaporan
             $laporan->unsetRelation('teknisi');
             self::terapkanRentang($laporan);
         });
+        KantorLaporan::catat($laporan->fresh());
     }
 
     /** Jam laporan = mulai paling awal s/d selesai paling akhir dari PIC dan tim gabung (bukan jam yang diisi rekan sendiri). */

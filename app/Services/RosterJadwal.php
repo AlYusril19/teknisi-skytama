@@ -47,6 +47,7 @@ class RosterJadwal
         // "kosong" = belum ada isian tanggal itu dan tidak ada jadwal tetap di hari itu: isian baru, bukan perubahan → tanpa notifikasi
         $kosong = ! $ada && ! JadwalKerja::adaPola($uid, $tgl->dayOfWeekIso);
         $sebelum = $ada ? ($ada->status === 'kerja' ? ($ada->shift_kerja_id ? 'shift:' . $ada->shift_kerja_id : 'jam') : $ada->status) : $pola;
+        JadwalKantor::sebelumDiubah($uid, $tgl, $nilai, $sebelum);
 
         if ($nilai === 'pola' || $nilai === $pola) {
             if (! $ada) {
@@ -148,6 +149,7 @@ class RosterJadwal
                     'jam' => $r['mulai'] ? $r['mulai']->format('H:i') . '–' . $r['selesai']->format('H:i') : '',
                     'sumber' => $r['sumber'], 'terkunci' => $r['terkunci'], 'catatan' => $r['catatan'],
                     'pola' => JadwalKerja::nilaiPola((int) $uid, $d),
+                    'kantor' => $r['status'] === 'kerja' ? JadwalKantor::keterangan((int) $uid, $d) : null,
                 ];
             }
         }

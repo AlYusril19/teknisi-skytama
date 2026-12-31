@@ -93,6 +93,7 @@ class LaporanDariWorkOrder
         });
         if ($laporan) {
             self::salinFoto($wo->fresh());
+            KantorLaporan::catat($laporan);
         }
 
         return $laporan;

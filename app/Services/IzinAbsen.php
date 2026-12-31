@@ -132,7 +132,7 @@ class IzinAbsen
         ]);
         $nama = User::where('id', $uid)->value('name') ?? ('#' . $uid);
         self::kabariAdmin($izin->divisi, AbsenIzin::JENIS[$izin->jenis] . ' ' . $nama . ' ' . $tanggal->format('d-m-Y') . ' menunggu persetujuan',
-            $izin->alasan, 'izin');
+            $izin->alasan, 'izin', $uid, $tanggal);
         self::setelahBerubah($izin);
 
         return $izin;
@@ -217,14 +217,14 @@ class IzinAbsen
         CatatanAbsen::sinkronAman((int) $izin->user_id, $izin->tanggal);
     }
 
-    /** Kabari penyetuju lingkup orang itu (admin Skytama / admin magang) dengan tautan ke tab halaman Absensi. */
-    public static function kabariAdmin(string $divisi, string $judul, ?string $isi, string $tab): void
+    /** Kabari penyetuju lingkup orang itu (admin Skytama / PIC magang kantornya / admin magang) dengan tautan ke tab halaman Absensi. */
+    public static function kabariAdmin(string $divisi, string $judul, ?string $isi, string $tab, ?int $uid = null, $tanggal = null): void
     {
         try {
             if ($divisi === 'magang') {
-                $p = DivisiMagang::pengelolaAktif();
-                PushWeb::catat(($p->isNotEmpty() ? $p : DivisiMagang::evaluator())->pluck('id'), 'absensi', $judul, $isi,
-                    route('magang-absensi.index', ['tab' => $tab]));
+                [$ids, $rute] = PicMagang::penerima($uid, $tanggal);
+                PushWeb::catat($ids, 'absensi', $judul, $isi,
+                    route($rute, ['tab' => $tab]));
             } else {
                 PushWeb::catat(Absensi::penyetuju()->pluck('id'), 'absensi', $judul, $isi, route('absensi.index', ['tab' => $tab]));
             }

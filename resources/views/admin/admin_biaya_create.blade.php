@@ -51,15 +51,20 @@
                         </div>
                     </div>
 
+                    @include('admin.partials.biaya_titik', ['biaya' => null])
+
                     <div class="row mb-3">
-                        <label class="col-sm-2 col-form-label" for="jarak_tempuh">Jarak Tempuh</label>
+                        <label class="col-sm-2 col-form-label" for="jarak_tempuh">{{ \App\Services\KantorLaporan::cabang()->isNotEmpty() ? 'Jarak dari ' . \App\Services\KantorLaporan::pusat()->nama : 'Jarak Tempuh' }}</label>
                         <div class="col-sm-10">
                             <div class="input-group">
-                                <input type="number" class="form-control" id="jarak_tempuh" name="jarak_tempuh" placeholder="Jarak Tempuh" value="0" max="100">
+                                <input type="number" class="form-control" id="jarak_tempuh" name="jarak_tempuh" step="0.01" placeholder="Jarak kantor ke mitra, sekali jalan" value="0" max="100">
                                 <span class="input-group-text">KM</span>
+                                @include('admin.partials.biaya_tombol_rute', ['kantor' => \App\Services\KantorLaporan::pusat()])
                             </div>
                         </div>
                     </div>
+
+                    @include('admin.partials.biaya_jarak_kantor', ['biaya' => null])
 
                     @include('admin.partials.biaya_batas_transport', ['biaya' => null])
 

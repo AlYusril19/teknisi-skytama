@@ -7,7 +7,9 @@ use App\Models\Biaya;
 use App\Models\ChatLaporan;
 use App\Models\GajiDetailDefault;
 use App\Models\HariLibur;
+use App\Services\KantorLaporan;
 use App\Services\KendaraanLaporan;
+use App\Services\KlaimKendaraan;
 use App\Models\LaporanKerja;
 use App\Models\ShiftKerja;
 use App\Models\Tagihan;
@@ -80,6 +82,13 @@ class LaporanKerjaAdminController extends Controller
             });
         }
 
+        // kantor keberangkatan (pembuat laporan atau rekannya)
+        $kantorPilihan = KantorLaporan::aktif() && KantorLaporan::perluTampil() ? KantorLaporan::daftar() : collect();
+        $kantor = $kantorPilihan->get((int) $request->input('kantor'));
+        if ($kantor) {
+            $laporanQuery->whereHas('kantorOrang', fn ($q) => $q->where('area_id', $kantor->id));
+        }
+
         // rentang tanggal & jenis kegiatan (dari klik chart dashboard); tanpa parameter = perilaku lama
         foreach (['dari' => '>=', 'sampai' => '<='] as $kunci => $op) {
             if ($request->filled($kunci) && strtotime((string) $request->input($kunci)) !== false) {
@@ -107,6 +116,9 @@ class LaporanKerjaAdminController extends Controller
             ->orderBy('jam_mulai', 'desc')
             ->paginate($perPage)
             ->withQueryString();
+        if ($kantorPilihan->isNotEmpty()) {
+            $laporan->load('kantorOrang');
+        }
 
         // Mengambil data user
         foreach ($laporan as $lap) {
@@ -124,10 +136,12 @@ class LaporanKerjaAdminController extends Controller
             'pekerjaan' => $pekerjaan,
             'kelompok' => $kelompok,
             'terkunci' => $terkunci,
+            'kantorPilihan' => $kantorPilihan,
+            'kantorDipilih' => $kantor,
         ]);
     }
 
-    private const FILTER_TERKUNCI = ['filter', 'pekerjaan', 'kelompok', 'mitra'];
+    private const FILTER_TERKUNCI = ['filter', 'pekerjaan', 'kelompok', 'mitra', 'kantor'];
 
     /**
      * Kunci filter daftar laporan (cookie per perangkat, berisi id user supaya tidak terbawa ke akun lain).
@@ -235,6 +249,7 @@ class LaporanKerjaAdminController extends Controller
         foreach ($laporans as $laporan) {
             $laporan->wo_asal = $woAsal->get($laporan->id);
             $laporan->transport_perlu_manual = BatasTransport::pemberitahuan($laporan);
+            $laporan->kantor_kartu = $this->kantorKartu($laporan);
         }
 
         // tandai laporan di hari libur (kalender Hari Libur) agar centang LibNas terisi otomatis
@@ -263,7 +278,11 @@ class LaporanKerjaAdminController extends Controller
                     $biayaCustomer = $laporan->isMitraLuar() ? MitraLuarTagihan::biaya()
                         : ($laporan->customer_id ? Biaya::where('customer_id', $laporan->customer_id)->first() : null);
                     $laporan->orang_kendaraan = KendaraanLaporan::daftar($laporan);
-                    $laporan->rumus_kendaraan = KendaraanLaporan::rumus($laporan, $biayaCustomer, $mesinBaru);
+                    $jarakOrang = KantorLaporan::jarak($laporan, $biayaCustomer);
+                    $rumus = KendaraanLaporan::rumus($laporan, $biayaCustomer, $mesinBaru, [], [], $jarakOrang);
+                    // jarak yang belum diisi sudah diperingatkan (dan bisa diisi) di bagian Kantor keberangkatan
+                    $rumus['peringatan'] = array_values(array_diff($rumus['peringatan'], KantorLaporan::peringatanJarak($jarakOrang)));
+                    $laporan->rumus_kendaraan = $rumus;
                     $laporan->daftar_reimburse = \App\Models\Reimburse::where('laporan_id', $laporan->id)->get();
                 }
             }
@@ -366,7 +385,7 @@ class LaporanKerjaAdminController extends Controller
 
             return view('admin.laporan_detail', [
                 'laporan' => $laporan,
-                'tim' => $laporan->teknisi->map(fn ($t) => ['nama' => KehadiranLaporan::nama($t->teknisi_id), 'helper' => (bool) $t->helper]),
+                'tim' => $laporan->teknisi->map(fn ($t) => ['id' => (string) $t->teknisi_id, 'nama' => KehadiranLaporan::nama($t->teknisi_id), 'helper' => (bool) $t->helper]),
                 'garisWaktu' => KehadiranLaporan::garisWaktu($laporan, true),
                 'barangKeluarView' => $barangKeluarView,
                 'barangKembaliView' => $barangKembaliView,
@@ -375,6 +394,8 @@ class LaporanKerjaAdminController extends Controller
                 'tagihan' => $laporan->ditagihkan() ? $tagihan : collect(),
                 'workOrder' => \App\Models\WorkOrder::where('laporan_kerja_id', $laporan->id)->first(),
                 'jumlahKomentar' => ChatLaporan::where('laporan_id', $laporan->id)->count(),
+                'kantor' => $this->kantorTampil($laporan),
+                'klaim' => \App\Services\HakAkses::punya('reimburse') ? KlaimKendaraan::daftar($laporan) : collect(),
             ]);
         }
 
@@ -387,6 +408,7 @@ class LaporanKerjaAdminController extends Controller
             'tagihan' => $tagihan,
             'jeda' => ['daftar' => JedaLaporan::daftar($laporan), 'bersih' => JedaLaporan::teksBersih($laporan)],
             'rekapJam' => KehadiranLaporan::rekapJam($laporan, true),
+            'kantor' => $this->kantorTampil($laporan)->map(fn ($k, $id) => KehadiranLaporan::nama($id) . ': ' . $k['nama'] . ($k['tanda'] ? ' (' . $k['tanda'] . ')' : ''))->values(),
         ]);
     }
 
@@ -485,6 +507,10 @@ class LaporanKerjaAdminController extends Controller
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::warning('Gagal menyimpan koreksi kendaraan laporan ' . $laporan->id . ': ' . $e->getMessage());
             }
+            // kantor tiap orang + jarak yang dipakai tagihan; jarak yang diisi di kartu ini disimpan ke menu Biaya
+            $biayaJarak = $this->biayaLaporan($laporan, $request);
+            KantorLaporan::simpanIsian($biayaJarak, KantorLaporan::jarakDariRequest($request));
+            KantorLaporan::terapkan($laporan, $biayaJarak, KantorLaporan::koreksiDariRequest($request), KantorLaporan::jarakDariRequest($request), session('user_name'));
             // catat shift yang dipakai menghitung tagihan (kolom opsional, aman jika belum dimigrasi)
             if ($shiftKerja) {
                 try {
@@ -588,6 +614,7 @@ class LaporanKerjaAdminController extends Controller
                 $laporan->update($data);
                 $this->terbitkanMitraLuar($laporan);
                 $this->ingatkanTransportManual($laporan);
+                $this->tawarkanKlaim($laporan);
                 if ($barangKembali) {
                     if ($responseKembali->failed()) {
                         $laporan->komentar()->delete();
@@ -603,6 +630,7 @@ class LaporanKerjaAdminController extends Controller
             $laporan->update($data);
             $this->terbitkanMitraLuar($laporan);
             $this->ingatkanTransportManual($laporan);
+            $this->tawarkanKlaim($laporan);
             return redirect()->back()->with('success', 'Laporan berhasil di post.')
                 ->with('whatsappLink', $linkWhatsApp);
         }
@@ -642,6 +670,7 @@ class LaporanKerjaAdminController extends Controller
             }
             $laporan->tagihan()->delete();
             $laporan->update(['status' => 'pending']);
+            $message .= KlaimKendaraan::laporanDibatalkan($laporan);
             PengajuanWo::kembaliMenunggu($laporan);
         }else {
             $laporan->update($data);
@@ -719,7 +748,7 @@ class LaporanKerjaAdminController extends Controller
             $perjalanan = KendaraanLaporan::rumus($laporan, $biaya, false, KendaraanLaporan::koreksiDariRequest($request), [
                 'mobil' => $request->boolean('mobil'),
                 'jumlah' => (int) $request->kendaraan,
-            ]);
+            ], KantorLaporan::jarak($laporan, $biaya, KantorLaporan::koreksiDariRequest($request), KantorLaporan::jarakDariRequest($request)));
             $biayaJarakTempuh = $perjalanan['total'];
 
             $biayaTransport = $biaya->transport;
@@ -965,6 +994,75 @@ class LaporanKerjaAdminController extends Controller
         }
     }
 
+    /** Biaya mitra yang dipakai menghitung jarak laporan ini (null = bukan pekerjaan mitra). */
+    private function biayaLaporan(LaporanKerja $laporan, Request $request): ?Biaya
+    {
+        if ($laporan->isMitraLuar()) {
+            return MitraLuarTagihan::biaya(...array_values(MitraLuarTagihan::isianAdmin($request)));
+        }
+
+        return $laporan->customer_id ? Biaya::where('customer_id', $laporan->customer_id)->first() : null;
+    }
+
+    /** Kantor keberangkatan tiap orang untuk ditampilkan (kosong bila kantornya hanya satu). */
+    private function kantorTampil(LaporanKerja $laporan): \Illuminate\Support\Collection
+    {
+        return KantorLaporan::perluTampil() ? KantorLaporan::untuk($laporan)->map(fn ($k) => $k + ['tanda' => KantorLaporan::tanda($k)]) : collect();
+    }
+
+    /** Data bagian "Kantor keberangkatan" di kartu approval (null = hanya ada satu kantor). */
+    private function kantorKartu(LaporanKerja $laporan): ?array
+    {
+        $orang = $this->kantorTampil($laporan);
+        if ($orang->isEmpty()) {
+            return null;
+        }
+        $biaya = $laporan->customer_id ? Biaya::where('customer_id', $laporan->customer_id)->first() : null;
+        $terisi = $biaya ? \App\Models\BiayaJarakKantor::where('biaya_id', $biaya->id)->pluck('area_id')->all() : [];
+
+        return [
+            'orang' => $orang->map(fn ($k, $id) => $k + ['nama_orang' => KehadiranLaporan::nama($id)]),
+            'pilihan' => KantorLaporan::daftar(),
+            // cabang yang jaraknya ke mitra ini belum diisi: isiannya muncul bila ada orang yang berangkat dari sana
+            'belum' => $biaya || $laporan->isMitraLuar() ? KantorLaporan::cabang()->reject(fn ($k) => in_array($k->id, $terisi, true)) : collect(),
+            'jarak_pusat' => $biaya ? (float) $biaya->jarak_tempuh : null,
+            'titik' => $biaya && $biaya->lat !== null ? [$biaya->lat, $biaya->lng] : [null, null],
+            'catatan_transport' => $laporan->transport_hari_ini ? KantorLaporan::catatanTransport($laporan) : null,
+        ];
+    }
+
+    /** Ada kendaraan pribadi yang bisa diklaim: tautan ke laporannya (hanya admin berizin reimburse). */
+    private function tawarkanKlaim(LaporanKerja $laporan): void
+    {
+        try {
+            if (\App\Services\HakAkses::punya('reimburse') && KlaimKendaraan::daftar($laporan->fresh())->contains('keadaan', 'belum')) {
+                session()->flash('klaimKendaraan', $laporan->id);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Cek klaim kendaraan laporan ' . $laporan->id . ' gagal: ' . $e->getMessage());
+        }
+    }
+
+    /** Tombol Klaim: reimburse kendaraan pribadi satu orang di laporan yang sudah disetujui. */
+    public function klaimKendaraan(Request $request, LaporanKerja $laporan)
+    {
+        $data = $request->validate([
+            'user_id' => 'required|string|max:20',
+            'jarak_km' => 'required|numeric|gt:0|max:' . KantorLaporan::MAKS_KM,
+            'nominal' => 'required|numeric|min:1|max:' . KendaraanLaporan::MAKS_REIMBURSE,
+        ], [
+            'jarak_km.*' => 'Isi jarak sekali jalan dalam km (lebih dari 0, paling jauh ' . KantorLaporan::MAKS_KM . ').',
+            'nominal.*' => 'Isi nominal klaim, paling besar ' . formatRupiah(KendaraanLaporan::MAKS_REIMBURSE) . '.',
+        ]);
+        if (! KlaimKendaraan::tersedia()) {
+            return back()->with('error', 'Klaim kendaraan belum siap: jalankan migrasi database dulu.');
+        }
+        $hasil = KlaimKendaraan::klaim($laporan, $data['user_id'], (float) $data['jarak_km'], round((float) $data['nominal']));
+
+        return is_string($hasil) ? back()->with('error', $hasil)
+            : back()->with('success', 'Klaim ' . formatRupiah($hasil->nominal_disetujui) . ' untuk ' . KehadiranLaporan::nama($hasil->user_id) . ' tersimpan dan siap dicairkan.');
+    }
+
     /** Opsi dari form Accept yang dipakai mesin hitung tagihan. */
     private function opsiTagihan(Request $request): array
     {
@@ -981,6 +1079,8 @@ class LaporanKerjaAdminController extends Controller
             'diskon_waktu' => (float) $request->input('diskon_waktu'),
             'transport_manual' => $request->filled('transport_manual') ? (float) $request->input('transport_manual') : null,
             'koreksi_kendaraan' => KendaraanLaporan::koreksiDariRequest($request),
+            'koreksi_kantor' => KantorLaporan::koreksiDariRequest($request),
+            'jarak_kantor' => KantorLaporan::jarakDariRequest($request),
             // mitra tidak terdaftar: Biaya sementara (markup & jarak dari form Accept); diabaikan untuk mitra terdaftar
             'biaya_luar' => MitraLuarTagihan::biaya(...array_values(MitraLuarTagihan::isianAdmin($request))),
         ];
@@ -1012,7 +1112,7 @@ class LaporanKerjaAdminController extends Controller
                     'error' => $lama['error'],
                     'baris' => $baris,
                     'total' => array_sum(array_column($baris, 'total')),
-                    'peringatan' => $lama['perjalanan']['peringatan'] ?? [],
+                    'peringatan' => array_values(array_filter(array_merge($lama['perjalanan']['peringatan'] ?? [], [KantorLaporan::catatanTransport($laporan, KantorLaporan::koreksiDariRequest($request))]))),
                     'ringkasan' => [
                         'hari_libur' => $libur ? (HariLibur::JENIS[$libur->jenis] ?? $libur->jenis) . ': ' . $libur->nama : null,
                         'perjalanan' => $lama['perjalanan'] ?? null,
@@ -1037,7 +1137,7 @@ class LaporanKerjaAdminController extends Controller
         if (\App\Services\HakAkses::punya('laporan.opsi_tagihan')) {
             return;
         }
-        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan', 'markup_luar', 'jarak_luar', 'transport_manual', 'diskon_waktu'] as $kunci) {
+        foreach (['diskon', 'kendaraan', 'mobil', 'transport', 'transport_mitra', 'shift', 'koreksi_kendaraan', 'markup_luar', 'jarak_luar', 'transport_manual', 'diskon_waktu', 'koreksi_kantor', 'jarak_kantor'] as $kunci) {
             $request->request->remove($kunci);
             $request->query->remove($kunci);
         }
@@ -1084,6 +1184,10 @@ class LaporanKerjaAdminController extends Controller
             'jenis_pekerjaan_mitra' => ['nullable', \Illuminate\Validation\Rule::in(array_keys(LaporanKerja::JENIS_MITRA))],
             'koreksi_kendaraan' => 'nullable|array',
             'koreksi_kendaraan.*' => 'nullable|integer|exists:kendaraan,id',
+            'koreksi_kantor' => 'nullable|array',
+            'koreksi_kantor.*' => 'nullable|integer|min:1',
+            'jarak_kantor' => 'nullable|array',
+            'jarak_kantor.*' => 'nullable|numeric|min:0|max:' . KantorLaporan::MAKS_KM,
             // mitra tidak terdaftar: markup & jarak tempuh lokasi diisi admin saat Accept, koreksi nama/HP
             'markup_luar' => 'nullable|numeric|min:0|max:1000',
             'jarak_luar' => 'nullable|numeric|min:0|max:1000',
@@ -1092,6 +1196,7 @@ class LaporanKerjaAdminController extends Controller
             'mitra_luar_nama' => 'nullable|string|max:100',
             'mitra_luar_telepon' => 'nullable|string|max:30',
         ], [  
+            'jarak_kantor.*' => 'Jarak dari kantor harus berupa angka 0 sampai ' . KantorLaporan::MAKS_KM . ' km.',
             'diskon.min' => 'Diskon gaji tidak boleh kurang dari 0.',  
             'diskon_waktu.*' => 'Diskon ganti waktu harus berupa angka 0 sampai 100.',
             'diskon.max' => 'Diskon gaji tidak boleh lebih dari 100.',  

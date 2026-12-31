@@ -228,6 +228,9 @@
                     <div class="text-muted mt-1">Tagihan langsung terbit setelah Setujui, lihat menu Mitra Tidak Terdaftar.</div>
                   </div>
                 @endif
+                @if ($laporan->kantor_kartu)
+                  @include('admin.partials.kantor_approval', ['laporan' => $laporan, 'kantor' => $laporan->kantor_kartu, 'bisaKoreksi' => $opsiTagihan])
+                @endif
                 @if ($laporan->transport_perlu_manual)
                   {{-- jarak di luar batas KM & Biaya Transport mitra kosong: admin mengisi uang transport sendiri --}}
                   <div class="alert alert-warning small p-2 mb-2" data-transport-manual>
@@ -321,6 +324,9 @@
                       <small class="text-danger ms-2">
                         (Sudah ada Transport ⚠️)
                       </small>
+                      @if ($laporan->kantor_kartu['catatan_transport'] ?? null)
+                        <div class="small text-warning">{{ $laporan->kantor_kartu['catatan_transport'] }}</div>
+                      @endif
                     @endif
                     @endif {{-- akhir opsi tagihan --}}
                   </div>
@@ -471,6 +477,7 @@ document.addEventListener('DOMContentLoaded', function () {
 </script>
 
 {{-- pratinjau tagihan sebelum Accept --}}
+@include('admin.partials.kantor_approval_js')
 <script src="{{ asset('js/pratinjau-tagihan.js') }}?v={{ filemtime(public_path('js/pratinjau-tagihan.js')) }}"></script>
 
  {{-- Script Transport Exist Mitra --}}

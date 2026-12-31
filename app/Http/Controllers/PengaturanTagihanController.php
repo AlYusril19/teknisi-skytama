@@ -78,6 +78,9 @@ class PengaturanTagihanController extends Controller
                 $data[$kunci] = $request->filled($kunci) ? $request->input($kunci) : '0';
             }
         }
+        if ($request->has('kantor_cabang_aktif')) {
+            $data['kantor_cabang_aktif'] = $request->boolean('kantor_cabang_aktif') ? '1' : '0';
+        }
         if ($request->has('invoice_nama_usaha')) {
             $data['invoice_nama_usaha'] = trim((string) $request->input('invoice_nama_usaha')) ?: 'Skytama';
         }

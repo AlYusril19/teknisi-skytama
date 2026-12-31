@@ -10,7 +10,7 @@
             <h5 class="mb-0">Daftar Laporan Kerja</h5>
             <form action="{{ route('laporan-admin.index') }}" method="GET">
                 <div class="d-flex flex-wrap gap-2" data-filter-laporan>
-                    @php $adaFilter = request('filter') || $pekerjaan || $kelompok || request('mitra'); @endphp
+                    @php $adaFilter = request('filter') || $pekerjaan || $kelompok || request('mitra') || $kantorDipilih; @endphp
                     <div class="input-group w-auto flex-grow-1">
                         <input type="search" name="search" class="form-control" style="min-width: 10rem" placeholder="{{ $adaFilter ? 'Cari di hasil filter' : 'Cari kegiatan' }}" aria-label="Cari laporan" value="{{ request('search') }}">
                         <button type="submit" class="btn btn-outline-primary" title="Cari" aria-label="Cari"><i class="bx bx-search"></i></button>
@@ -45,6 +45,14 @@
                             <option value="luar" @selected(request('mitra') === 'luar')>Mitra tidak terdaftar</option>
                         @endif
                     </select>
+                    @if ($kantorPilihan->isNotEmpty())
+                        <select name="kantor" class="form-select w-auto flex-grow-1" onchange="this.form.submit()" aria-label="Kantor keberangkatan">
+                            <option value="">Semua Kantor</option>
+                            @foreach ($kantorPilihan as $k)
+                                <option value="{{ $k->id }}" @selected($kantorDipilih?->id === $k->id)>{{ $k->nama }}</option>
+                            @endforeach
+                        </select>
+                    @endif
                     @if ($terkunci)
                         <button type="submit" name="kunci" value="0" class="btn btn-primary" title="Filter terkunci. Klik untuk membuka kunci"><i class="bx bx-lock-alt me-1"></i>Terkunci</button>
                     @elseif ($adaFilter)
@@ -129,6 +137,9 @@
                                     <br>
                                     <h4 class="d-inline-block me-1">🚲</h4><small>{{ $data->kendaraan->jenis }} {{ $data->kendaraan->nama }}</small>
                                     @endif
+                                @endif
+                                @if ($kantorPilihan->isNotEmpty() && $data->kantorOrang->isNotEmpty())
+                                    <div class="small text-muted"><i class="bx bx-buildings"></i> {{ $data->kantorOrang->pluck('nama')->unique()->implode(', ') }}</div>
                                 @endif
                                 @if ($data->diskon != null)
                                     <div class="badge bg-danger rounded-pill ms-auto">{{ $data->diskon }}% Off</div>
@@ -224,6 +235,7 @@
         <p><strong>Jam Selesai:</strong> <span id="laporanJamSelesai"></span></p>
         <div class="mb-3" id="laporanRekapJam"></div>
         <div class="mb-3 d-none" id="laporanTunda"></div>
+        <div class="mb-3 d-none" id="laporanKantor"></div>
         <p><strong>Alamat:</strong> <span id="laporanAlamat"></span></p>
 
         <!-- Daftar Barang -->
@@ -378,6 +390,10 @@
                     tunda.innerHTML = '<strong>Waktu tunda (tidak dihitung jam kerja):</strong>';
                     daftarTunda.forEach((t) => { const d = document.createElement('div'); d.textContent = t.jam + ' · ' + t.alasan + (t.catatan ? ': ' + t.catatan : '') + (t.nama ? ' (' + t.nama + ')' : '') + ' · ' + t.lama; tunda.appendChild(d); });
                     tunda.classList.toggle('d-none', !daftarTunda.length);
+                    const kantor = document.getElementById('laporanKantor');
+                    kantor.innerHTML = '<strong>Kantor keberangkatan:</strong>';
+                    (data.kantor || []).forEach((t) => { const d = document.createElement('div'); d.textContent = t; kantor.appendChild(d); });
+                    kantor.classList.toggle('d-none', !(data.kantor || []).length);
                     document.getElementById('laporanAlamat').textContent = data.laporan.alamat_kegiatan;
 
 

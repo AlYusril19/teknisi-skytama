@@ -190,6 +190,12 @@ class LaporanKerja extends Model
         return $this->hasMany(LaporanKendaraan::class, 'laporan_id');
     }
 
+    /** Kantor keberangkatan tiap orang (App\Services\KantorLaporan). */
+    public function kantorOrang()
+    {
+        return $this->hasMany(LaporanKantor::class, 'laporan_id');
+    }
+
     /** Jam hadir per orang (tim susulan / serah terima). Kosong = semua ikut jam laporan. */
     public function kehadiran()
     {

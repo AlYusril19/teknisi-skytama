@@ -9,7 +9,7 @@
 @endphp
 <h4 class="fw-bold mb-1">Absen Saya</h4>
 @if ($magang)
-    <p class="small mb-2"><span class="badge bg-label-info">Divisi Magang</span> Absen di luar area disetujui oleh admin magang.</p>
+    <p class="small mb-2"><span class="badge bg-label-info">Divisi Magang</span> Absen di luar area disetujui oleh {{ \App\Services\PicMagang::untuk((int) session('user_id')) ? 'PIC magang kantor Anda' : 'admin magang' }}.</p>
 @endif
 @if (! empty($sapaan))
     @php $ikonSapaan = ['pagi' => 'bx-sun', 'tepat' => 'bx-like', 'awal' => 'bx-trophy', 'sakit' => 'bx-plus-medical', 'izin' => 'bx-calendar-check', 'kembali' => 'bx-happy-heart-eyes', 'izin_telat' => 'bx-time-five']; @endphp

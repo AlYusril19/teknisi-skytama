@@ -12,7 +12,7 @@
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
     <div>
         <h4 class="fw-bold mb-1">Reimburse BBM</h4>
-        <p class="text-muted small mb-0">Beli bensin dengan uang sendiri untuk kendaraan kantor atau kendaraan mandiri? Unggah foto struknya di sini, admin akan memeriksa dan mengganti.</p>
+        <p class="text-muted small mb-0">Beli bensin dengan uang sendiri untuk kendaraan kantor? Unggah foto struknya di sini, admin akan memeriksa dan mengganti.</p>
     </div>
     <button class="btn btn-primary flex-grow-1 flex-sm-grow-0" type="button" data-bs-toggle="collapse" data-bs-target="#formAjukan" aria-expanded="{{ $bukaForm ? 'true' : 'false' }}">
         <i class="bx bx-plus me-1"></i> Ajukan Reimburse
@@ -119,12 +119,6 @@
                         @method('DELETE')
                         <button class="btn btn-sm btn-outline-danger" title="Hapus"><i class="bx bx-trash"></i></button>
                     </form>
-                @elseif (! $r->mandiri() && $r->laporan && ! in_array($r->laporan->status, ['pending', 'selesai'], true) && ! in_array($r->status, \App\Models\Reimburse::TERKUNCI, true))
-                    @if ((string) $r->laporan->user_id === (string) session('user_id'))
-                        <a href="{{ route('laporan.edit', $r->laporan_id) }}" class="btn btn-sm btn-outline-secondary"><i class="bx bx-edit-alt me-1"></i> Ubah di laporan</a>
-                    @else
-                        <small class="text-muted">Diubah lewat laporan {{ \App\Services\KehadiranLaporan::nama($r->laporan->user_id) }}</small>
-                    @endif
                 @endif
             </div>
         </div>
@@ -148,7 +142,8 @@
                         @if ($r->status === 'ditolak' && $r->catatan_admin)
                             <div class="alert alert-warning small mb-3">Alasan ditolak: {{ $r->catatan_admin }}</div>
                         @endif
-                        @include('teknisi.partials.form_reimburse', ['nilai' => (string) old('_edit_id') === (string) $r->id ? (object) old() : $r, 'notaLama' => $r->urlNota()])
+                        @include('teknisi.partials.form_reimburse', ['nilai' => (string) old('_edit_id') === (string) $r->id ? (object) old() : $r, 'notaLama' => $r->urlNota(),
+                            'kendaraans' => $r->kendaraan && ! $kendaraans->contains('id', $r->kendaraan_id) ? $kendaraans->concat([$r->kendaraan]) : $kendaraans])
                     </div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>

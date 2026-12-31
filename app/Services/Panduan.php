@@ -40,7 +40,7 @@ class Panduan
         $portal = HakAkses::portal($role);
         $hasil = [];
         foreach (config('panduan.topik', []) as $id => $t) {
-            if (! self::boleh($t['untuk'] ?? [], $role)) {
+            if (! self::boleh($t['untuk'] ?? [], $role) || ! self::syarat($t['syarat'] ?? null)) {
                 continue;
             }
             $t['id'] = $id;
@@ -167,6 +167,7 @@ class Panduan
                 null => true,
                 'pesan' => PesanPribadi::bolehPakai(),
                 'absensi' => Absensi::aktif(),
+                'pic_magang' => Absensi::siap() && PicMagang::kantorDipegang((int) session('user_id')) !== null,
                 default => false,
             };
         } catch (\Throwable $e) {

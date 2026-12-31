@@ -227,7 +227,11 @@ class DivisiMagang
                 'catatan_putus' => 'Role diubah ke Magang oleh ' . (session('user_name') ?: '#' . session('user_id')),
             ]);
         }
+        if ($kode === self::PERAN_ADMIN && PicMagang::tersedia()) {
+            \App\Models\PicMagang::where('user_id', $user->id)->get()->each->delete(); // tidak otomatis jadi PIC lagi bila kelak diturunkan
+        }
         self::reset();
+        PicMagang::lupakan();
 
         $namaLama = HakAkses::peran($lama)['nama'] ?? $lama;
         $namaBaru = HakAkses::peran($kode)['nama'] ?? $kode;

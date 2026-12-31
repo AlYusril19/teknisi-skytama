@@ -1,4 +1,4 @@
-@extends('layouts.app_sneat_admin')
+@extends($pic ? 'layouts.app_sneat' : 'layouts.app_sneat_admin')
 
 @section('title', $lingkup === 'magang' ? 'Absensi Magang' : 'Absensi')
 
@@ -7,7 +7,8 @@
     $tabs = ['hari' => 'Harian', 'bulan' => 'Bulanan', 'menunggu' => 'Menunggu persetujuan'];
     if ($izinSiap) { $tabs['izin'] = 'Izin telat'; $tabs['catatan'] = 'Catatan disiplin'; }
     if ($wajahSiap) { $tabs['wajah'] = 'Data wajah'; }
-    if (! $bacaSaja) { $tabs['area'] = 'Area kerja'; }
+    if (! $bacaSaja && ! $pic) { $tabs['area'] = 'Area kerja'; }
+    if ($bolehPic) { $tabs['pic'] = 'PIC kantor'; }
     if ($bolehAtur && $sapaanSiap) { $tabs['sapaan'] = 'Sapaan'; }
     if ($bolehAtur) { $tabs['pengaturan'] = 'Pengaturan'; }
     $keadaanLabel = [
@@ -24,10 +25,11 @@
 
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
     <div>
-        <h4 class="fw-bold mb-1">{{ $lingkup === 'magang' ? 'Absensi Divisi Magang' : 'Absensi Staf' }}
+        <h4 class="fw-bold mb-1">{{ $pic ? 'Absensi Magang ' . $pic->nama : ($lingkup === 'magang' ? 'Absensi Divisi Magang' : 'Absensi Staf') }}
             @if ($bacaSaja)<span class="badge bg-label-secondary align-middle">hanya baca</span>@endif</h4>
         <p class="text-muted mb-0 small">Absen masuk / pulang dengan selfie + lokasi, dibandingkan dengan jadwal shift.
-            @if ($lingkup === 'magang') Persetujuan absen anak magang dilakukan admin magang. @endif</p>
+            @if ($pic) Anda PIC anak magang di kantor ini. Absen Anda sendiri diputuskan admin magang.
+            @elseif ($lingkup === 'magang') Persetujuan absen anak magang dilakukan admin magang, atau PIC di kantornya. @endif</p>
     </div>
     <span class="badge {{ $aktif ? 'bg-success' : 'bg-secondary' }} fs-6">Absensi {{ $aktif ? 'aktif' : 'belum aktif' }}</span>
 </div>
@@ -51,6 +53,17 @@
             @if ($k === 'wajah' && $wajahMenunggu->count())<span class="badge rounded-pill bg-warning ms-1">{{ $wajahMenunggu->count() }}</span>@endif</a></li>
     @endforeach
 </ul>
+
+{{-- PIC memutuskan lewat HP: baris yang punya tombol keputusan disusun ke bawah supaya tombolnya langsung terlihat --}}
+@if ($pic && in_array($tab, ['menunggu', 'izin', 'catatan', 'wajah'], true))
+<style>
+@media (max-width: 767.98px) {
+    table:has(td form) thead { display: none; }
+    table:has(td form) tr { display: block; padding: .5rem 0; }
+    table:has(td form) td { display: block; border: 0; padding: .2rem 1rem; }
+}
+</style>
+@endif
 
 {{-- ======================= HARIAN ======================= --}}
 @if ($tab === 'hari')
@@ -107,7 +120,7 @@
                     @endforeach
                 </tr>
             @empty
-                <tr><td colspan="5" class="text-center text-muted py-3">Belum ada yang wajib absen. Yang wajib absen = pengguna aktif yang punya jadwal kerja.</td></tr>
+                <tr><td colspan="5" class="text-center text-muted py-3">{{ $pic ? 'Belum ada anak magang di kantor ini. Anak magang muncul di sini setelah dijadwalkan atau absen di kantor ini, atau setelah kantor tetapnya diisi admin.' : 'Belum ada yang wajib absen. Yang wajib absen = pengguna aktif yang punya jadwal kerja.' }}</td></tr>
             @endforelse
             </tbody>
         </table>
@@ -402,40 +415,44 @@
 
 {{-- ======================= AREA ======================= --}}
 @if ($tab === 'area' && ! $bacaSaja)
+@php $adaKantor = \App\Services\KantorLaporan::tersedia(); @endphp
+@if ($adaKantor && \App\Services\KantorLaporan::pusatBelumDitandai())
+<div class="alert alert-warning">Belum ada area yang ditandai sebagai kantor pusat, jadi jarak dari kantor cabang belum dipakai di tagihan mitra. Tekan <strong>Ubah</strong> pada area kantor pusat, lalu pilih "Kantor pusat".</div>
+@endif
 <div class="card mb-4">
     <div class="card-header"><h6 class="mb-0">Area kerja</h6>
-        <div class="small text-muted">Absen di dalam radius salah satu area = sah. {{ $lingkup === 'magang' ? 'Area yang Anda tambahkan di sini hanya berlaku untuk anak magang; area Skytama tanpa label divisi berlaku untuk semua.' : 'Area tanpa label divisi berlaku untuk semua staf, termasuk anak magang.' }}</div></div>
+        <div class="small text-muted">Absen di dalam radius salah satu area = sah. {{ $lingkup === 'magang' ? 'Area kerja diatur admin Skytama. Hubungi admin Skytama bila perlu menambah atau mengubah area.' : 'Area berlabel "Semua" berlaku untuk semua staf, termasuk anak magang.' }}</div></div>
     <div class="table-responsive">
         <table class="table table-sm align-middle mb-0">
-            <thead><tr><th>Nama</th><th>Titik</th><th>Radius</th><th>Berlaku</th><th>Status</th>@if ($bolehArea)<th></th>@endif</tr></thead>
+            <thead><tr><th>Nama</th><th>Titik</th><th>Radius</th><th>Berlaku</th>@if ($adaKantor)<th>Kantor</th>@endif<th>Status</th>@if ($bolehArea)<th></th>@endif</tr></thead>
             <tbody>
             @forelse ($area as $ar)
-                @php $milik = $lingkup === 'magang' ? $ar->divisi === 'magang' : $ar->divisi !== 'magang'; @endphp
                 <tr>
                     <td>{{ $ar->nama }}</td>
                     <td class="small"><a href="{{ $peta($ar->lat, $ar->lng) }}" target="_blank" rel="noopener">{{ $ar->lat }}, {{ $ar->lng }}</a></td>
                     <td>{{ $ar->radius_m }} m</td>
                     <td><span class="badge bg-label-{{ $ar->divisi === 'magang' ? 'info' : 'primary' }}">{{ $ar->divisi === 'magang' ? 'Anak magang' : 'Semua' }}</span></td>
+                    @if ($adaKantor)
+                    <td class="small">{{ $ar->jenisKantor() === 'bagian' ? 'Bagian dari ' . (\App\Services\KantorLaporan::kantorArea($ar->id)->nama ?? 'kantor yang sudah dihapus') : \App\Services\KantorLaporan::JENIS[$ar->jenisKantor()] }}</td>
+                    @endif
                     <td><span class="badge bg-label-{{ $ar->aktif ? 'success' : 'secondary' }}">{{ $ar->aktif ? 'Aktif' : 'Nonaktif' }}</span></td>
                     @if ($bolehArea)
                     <td class="text-end text-nowrap">
-                        @if ($milik)
                         <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#ubahArea{{ $ar->id }}">Ubah</button>
                         <form method="POST" action="{{ route($rp . '.area.destroy', $ar->id) }}" class="d-inline" onsubmit="return confirm('Hapus area {{ e($ar->nama) }}?')">
                             @csrf @method('DELETE')
                             <button class="btn btn-sm btn-outline-danger">Hapus</button>
                         </form>
-                        @endif
                     </td>
                     @endif
                 </tr>
-                @if ($bolehArea && $milik)
-                <tr class="collapse" id="ubahArea{{ $ar->id }}"><td colspan="6">
+                @if ($bolehArea)
+                <tr class="collapse" id="ubahArea{{ $ar->id }}"><td colspan="7">
                     @include('admin.absensi.partials.form_area', ['aksi' => route($rp . '.area.update', $ar->id), 'metode' => 'PUT', 'ar' => $ar])
                 </td></tr>
                 @endif
             @empty
-                <tr><td colspan="6" class="text-center text-muted py-3">Belum ada area kerja.</td></tr>
+                <tr><td colspan="7" class="text-center text-muted py-3">Belum ada area kerja.</td></tr>
             @endforelse
             </tbody>
         </table>
@@ -449,7 +466,10 @@
     </div>
 </div>
 @endif
+@includeWhen($stafKantor->isNotEmpty(), 'admin.absensi.partials.kantor_tetap')
 @endif
+
+@includeWhen($tab === 'pic' && $bolehPic, 'admin.absensi.partials.pic_cabang')
 
 {{-- ======================= SAPAAN ======================= --}}
 @if ($tab === 'sapaan' && $bolehAtur && $sapaanSiap)

@@ -25,5 +25,27 @@
             <label class="form-check-label small">Aktif</label>
         </div>
     </div>
+    @if ($adaKantor ?? false)
+        @php
+            $kantorLain = \App\Services\KantorLaporan::daftar()->reject(fn ($k) => $ar && $k->id === $ar->id);
+            $pusatKini = \App\Services\KantorLaporan::pusat();
+            $pilihKantor = $ar ? ($ar->jenisKantor() === 'bagian' ? 'bagian:' . $ar->kantor_id : $ar->jenisKantor()) : ($pusatKini ? 'cabang' : 'pusat');
+        @endphp
+        <div class="col-md-5">
+            <label class="form-label small mb-0">Kantor</label>
+            <select name="kantor" class="form-select form-select-sm" @if ($pusatKini && $pusatKini->id !== $ar?->id) data-pusat="{{ $pusatKini->nama }}"
+                onchange="if (this.value === 'pusat' && !confirm('Kantor pusat sekarang ' + this.dataset.pusat + '. Bila dipindah, jarak tempuh yang sudah ada di menu Biaya dianggap jarak dari area ini. Lanjutkan?')) this.value = this.dataset.awal;" data-awal="{{ $pilihKantor }}" @endif>
+                @if ($ar?->divisi !== 'magang')
+                    <option value="pusat" @selected($pilihKantor === 'pusat')>Kantor pusat</option>
+                    <option value="cabang" @selected($pilihKantor === 'cabang')>Kantor cabang</option>
+                @endif
+                @foreach ($kantorLain as $k)
+                    <option value="bagian:{{ $k->id }}" @selected($pilihKantor === 'bagian:' . $k->id)>Bagian dari {{ $k->nama }}</option>
+                @endforeach
+                <option value="bukan" @selected($pilihKantor === 'bukan')>Bukan kantor</option>
+            </select>
+        </div>
+        <div class="col-md-5 small text-muted">Kantor menentukan jarak ke mitra di tagihan. Area kedua di gedung yang sama cukup dipilih "Bagian dari".</div>
+    @endif
     <div class="col-md-2"><button class="btn btn-sm btn-primary w-100">{{ $ar ? 'Simpan' : 'Tambah' }}</button></div>
 </form>

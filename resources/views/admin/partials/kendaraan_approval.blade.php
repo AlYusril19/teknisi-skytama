@@ -50,7 +50,7 @@
   @endforeach
   </div>
 
-  {{-- reimburse BBM kendaraan mandiri (tidak ditagihkan ke mitra) --}}
+  {{-- nota BBM yang dulu diajukan teknisi lewat form laporan (tidak ditagihkan ke mitra) --}}
   @if (($laporan->daftar_reimburse ?? collect())->isNotEmpty())
     <div class="border-top mt-2 pt-1">
       <strong><i class="bx bx-gas-pump"></i> Reimburse BBM</strong> <span class="text-muted">(dibayar kantor ke teknisi, tidak masuk tagihan mitra)</span>

@@ -85,7 +85,9 @@ class KalkulatorTagihan
         $totalTransportOrang = 0;
         $perOrang = [];
         // jarak di luar batas KM: uang transport memakai Biaya mitra, bukan gaji transport (BBM & ganti waktu tetap)
-        $batasKm = $tagih ? BatasTransport::cek($biaya, $opsi['transport_manual'] ?? null) : null;
+        // jarak dihitung dari kantor tiap orang; [] = semua dari kantor pusat (biaya.jarak_tempuh)
+        $jarakOrang = $tagih ? KantorLaporan::jarak($laporan, $biaya, $opsi['koreksi_kantor'] ?? [], $opsi['jarak_kantor'] ?? []) : [];
+        $batasKm = $tagih ? BatasTransport::cek($biaya, $opsi['transport_manual'] ?? null, $jarakOrang) : null;
 
         foreach ($orang as $o) {
             $komponen = $this->komponenGaji($o['id'], $o['role']);
@@ -121,7 +123,7 @@ class KalkulatorTagihan
 
             $transport = $this->komponenTransport($komponen);
             $sumberTransport = 'komponen gaji';
-            if (! empty($batasKm['di_luar'])) {
+            if ($batasKm['orang'][(string) $o['id']] ?? ! empty($batasKm['di_luar'])) {
                 $transport = $batasKm['transport'];
                 $sumberTransport = 'Biaya mitra (di luar batas KM)';
             } elseif ($tagih && $transport <= 0) {
@@ -171,7 +173,7 @@ class KalkulatorTagihan
         }
 
         // ---------- perjalanan ----------
-        $perjalanan = $this->biayaPerjalanan($laporan, $biaya, $opsi);
+        $perjalanan = $this->biayaPerjalanan($laporan, $biaya, $opsi, $jarakOrang);
         $totalTransport = $tagih ? $totalTransportOrang + $perjalanan['total'] : 0;
         $transportAsli = $tagih ? $transportOrangAsli + $perjalanan['total'] + ($perjalanan['potongan_waktu'] ?? 0) : 0;
 
@@ -223,6 +225,9 @@ class KalkulatorTagihan
             }
         } elseif ($tagih && $sudahAdaTransport) {
             $this->peringatan[] = 'Transport ke mitra ini sudah ditagihkan hari ini. Centang "Transport Mitra" jika memang perlu ditagih lagi.';
+            if ($catatan = KantorLaporan::catatanTransport($laporan, $opsi['koreksi_kantor'] ?? [])) {
+                $this->peringatan[] = $catatan;
+            }
         }
         if (! empty($opsi['transport'])) {
             $baris[] = ['nama' => 'Biaya Transport' . $comment, 'total' => round($totalTransport), 'sebelum_diskon' => round($transportAsli), 'rincian' => $rincianTransport];
@@ -398,12 +403,12 @@ class KalkulatorTagihan
     }
 
     /** Biaya kendaraan + ganti waktu perjalanan per orang (lihat KendaraanLaporan::rumus). */
-    private function biayaPerjalanan(LaporanKerja $laporan, ?Biaya $biaya, array $opsi): array
+    private function biayaPerjalanan(LaporanKerja $laporan, ?Biaya $biaya, array $opsi, array $jarakOrang): array
     {
         $hasil = KendaraanLaporan::rumus($laporan, $biaya, true, $opsi['koreksi_kendaraan'] ?? [], [
             'mobil' => ! empty($opsi['mobil']),
             'jumlah' => (int) ($opsi['kendaraan'] ?? 1),
-        ]);
+        ], $jarakOrang);
         foreach ($hasil['peringatan'] as $p) {
             $this->peringatan[] = $p;
         }
