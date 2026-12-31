@@ -57,15 +57,20 @@ class DisiplinTeknisi
      *
      * @return array{dari: ?string, wo_min: int, orang: array<int, array>}
      */
-    public static function hasil(int $bulan): array
+    public static function hasil(int $bulan, ?Carbon $hanya = null): array
     {
         $dari = $bulan ? now()->startOfDay()->subMonths($bulan)->startOfMonth() : null;
+        $sampai = now();
+        if ($hanya) { // rekap satu bulan (RekapTim)
+            $dari = $hanya->copy()->startOfMonth();
+            $sampai = min($sampai, $hanya->copy()->endOfMonth());
+        }
         $woMin = max(1, (int) PerformaTeknisi::pengaturan()['performa_min_laporan']);
         $bersama = PerformaTeknisi::akunBersama();
         try {
-            $kunci = 'performa:disiplin:' . md5(json_encode([1, $bulan, now()->toDateString(), $woMin, $bersama, PengaturanKpi::semua(), self::versi()]));
+            $kunci = 'performa:disiplin:' . md5(json_encode([1, $bulan, $hanya?->format('Y-m'), now()->toDateString(), $woMin, $bersama, PengaturanKpi::semua(), self::versi()]));
 
-            return Cache::remember($kunci, now()->addMinutes(30), fn () => self::hitung($dari, $woMin, $bersama)); // singkat: jadwal kerja bisa berubah
+            return Cache::remember($kunci, now()->addMinutes(30), fn () => self::hitung($dari, $sampai, $woMin, $bersama)); // singkat: jadwal kerja bisa berubah
         } catch (\Throwable $e) {
             Log::warning('Disiplin teknisi tidak terbaca: ' . $e->getMessage());
 
@@ -84,13 +89,13 @@ class DisiplinTeknisi
         }, [AbsensiModel::class, AbsenCatatan::class, AbsenIzin::class, WorkOrder::class, WorkOrderCatatan::class, WorkOrderTeknisi::class]);
     }
 
-    private static function hitung(?Carbon $dari, int $woMin, array $bersama): array
+    private static function hitung(?Carbon $dari, Carbon $sampai, int $woMin, array $bersama): array
     {
         $user = User::whereNotIn('id', $bersama)->orderBy('name')->get()
             ->filter(fn ($u) => HakAkses::portal(HakAkses::peranUntuk($u->id, $u->role)) === 'teknisi')->keyBy('id');
         $uids = $user->keys()->map(fn ($i) => (int) $i)->all();
-        $absen = self::kehadiran($dari, $uids);
-        $kerja = self::workOrder($dari, $uids);
+        $absen = self::kehadiran($dari, $sampai, $uids);
+        $kerja = self::workOrder($dari, $sampai, $uids);
 
         $orang = [];
         foreach ($user as $u => $akun) {
@@ -123,7 +128,7 @@ class DisiplinTeknisi
     }
 
     /** Jumlah hari wajib & pelanggaran, dijumlahkan dari hitungan KPI kehadiran per bulan. */
-    private static function kehadiran(?Carbon $dari, array $uids): array
+    private static function kehadiran(?Carbon $dari, Carbon $sampai, array $uids): array
     {
         $mulai = Absensi::siap() ? Absensi::get('absen_mulai') : null;
         if (! $mulai || ! $uids) {
@@ -133,7 +138,7 @@ class DisiplinTeknisi
         $bulan = $dari && $dari->gt($bulan) ? $dari->copy() : $bulan;
         $aturan = PengaturanKpi::semua();
         $hasil = [];
-        for (; $bulan->lte(now()); $bulan->addMonthNoOverflow()) {
+        for (; $bulan->lte($sampai); $bulan->addMonthNoOverflow()) {
             foreach (HitungKpiAbsen::kumpulkan($bulan->copy(), $bulan->copy()->endOfMonth(), $uids, fn () => $aturan) as $u => $d) {
                 $hasil[$u] ??= array_fill_keys(array_merge(['wajib', 'hadir', 'menit_telat'], array_keys(self::BOBOT)), 0) + ['daftar' => []];
                 foreach ($hasil[$u] as $k => $v) {
@@ -157,7 +162,7 @@ class DisiplinTeknisi
      * WO yang menjadi tanggung jawab orang itu sejak aturan disiplin berlaku. Catatan dibebankan ke teknisi utama, jadi helper
      * hanya dihitung pada WO yang ia pegang atau yang memang mencatat namanya (kalau tidak, helper selalu tampak sempurna).
      */
-    private static function workOrder(?Carbon $dari, array $uids): array
+    private static function workOrder(?Carbon $dari, Carbon $sampai, array $uids): array
     {
         if (! DisiplinWorkOrder::siap() || ! $uids) {
             return [];
@@ -165,8 +170,8 @@ class DisiplinTeknisi
         $sejak = DisiplinWorkOrder::berlakuSejak();
         $sejak = $dari && $dari->gt($sejak) ? $dari : $sejak;
         $belumSah = PengajuanWo::belumSah();
-        $tugas = WorkOrderTeknisi::where('created_at', '>=', $sejak)->get(['work_order_id', 'user_id', 'utama']);
-        $catatan = WorkOrderCatatan::where('jenis', '!=', 'garansi')->where('status', '!=', 'dikecualikan')->where('created_at', '>=', $sejak)->get();
+        $tugas = WorkOrderTeknisi::whereBetween('created_at', [$sejak, $sampai])->get(['work_order_id', 'user_id', 'utama']);
+        $catatan = WorkOrderCatatan::where('jenis', '!=', 'garansi')->where('status', '!=', 'dikecualikan')->whereBetween('created_at', [$sejak, $sampai])->get();
         $wo = WorkOrder::whereIn('id', $tugas->pluck('work_order_id')->merge($catatan->pluck('work_order_id'))->unique())
             ->where('status', '!=', 'dibatalkan')->pluck('nomor', 'id')->diffKeys($belumSah);
         $adaUtama = $tugas->where('utama', true)->pluck('work_order_id')->flip();

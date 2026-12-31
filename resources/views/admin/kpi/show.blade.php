@@ -12,6 +12,7 @@
     </div>
     <div class="d-flex gap-2">
         <a href="{{ route($rp . '.index') }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-arrow-back me-1"></i> Kembali</a>
+        @unless ($magang)<a href="{{ route('rekap-tim', ['bulan' => $kp->periode]) }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-printer me-1"></i> Rekap / PDF</a>@endunless
         @unless ($kp->terkunci())
             <form method="POST" action="{{ route($rp . '.hitung') }}">
                 @csrf <input type="hidden" name="periode" value="{{ $kp->periode }}">

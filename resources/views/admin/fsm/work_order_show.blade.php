@@ -350,6 +350,7 @@
                     </details>
                 @endif
 
+                @includeWhen($wo->penugasan->isNotEmpty() && $wo->status !== 'dibatalkan', 'admin.fsm.partials.ganti_teknisi')
                 @if ($bisaTugaskan)
                     <details class="border-top mt-3 pt-2">
                         <summary class="small text-primary" style="cursor: pointer">Tugaskan langsung (jika tidak ada yang mengambil)</summary>

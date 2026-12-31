@@ -58,3 +58,11 @@ Diminta owner 28 Des 2026. Berdiri di samping kecepatan, tidak digabung jadi sat
 - **Nilai** = rata-rata bagian yang datanya cukup. 90 ke atas Baik, 75–89 Cukup, di bawahnya Perlu perhatian.
 - Hanya mengikuti filter periode, dibulatkan ke awal bulan. Alasan yang ditulis staf tidak ditampilkan. Bobot dan batas adalah konstanta di `DisiplinTeknisi`.
 - **Batasan:** datanya baru ada sejak absensi dan aturan disiplin WO dinyalakan; laporan lama tidak punya catatan disiplin. Helper yang belum absen dan tidak pernah memegang WO tidak muncul.
+
+## 7. Rekap bulanan KPI + performa (`/rekap-tim`)
+
+Diminta owner 30 Des 2026. Satu halaman HTML A4 mendatar yang dicetak atau disimpan PDF dari browser; tidak memakai paket PDF.
+
+- **KPI:** periode Skytama yang sudah dihitung, satu tabel per skema, dengan pembanding bulan lalu. Rekap tidak menghitung KPI baru. Draf diberi tulisan DRAF. Insentif (Rp) hanya tampil bila dicentang.
+- **Performa:** jumlah laporan, jam kerja, tarik kabel, dan disiplin untuk bulan itu saja (`PerformaTeknisi::kegiatan`, `DisiplinTeknisi::hasil(1, $bulan)`). Kecepatan memakai 3 / 6 / 12 bulan penuh yang berakhir di bulan itu, karena satu bulan terlalu sedikit untuk disimpulkan. Angkanya bisa sedikit berbeda dari halaman Performa Teknisi, yang dihitung sampai hari ini.
+- **Izin:** tiap bagian hanya untuk pemegang izinnya (`gaji`, `performa.lihat`). Bagian performa diberi tulisan "Khusus manajemen"; untuk dibagikan ke tim, pilih isi "KPI saja".

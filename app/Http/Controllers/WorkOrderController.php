@@ -352,6 +352,24 @@ class WorkOrderController extends Controller
             : 'Teknisi yang dipilih sudah ada di tim.');
     }
 
+    /** Yang mengerjakan bukan yang mengambil: ganti satu orang di tim, juga setelah WO selesai (GantiTeknisi). */
+    public function gantiTeknisi(Request $request, WorkOrder $workOrder)
+    {
+        $data = $request->validate([
+            'dari' => 'required|integer',
+            'ke' => ['required', 'integer', Rule::in($this->daftarTeknisi()->pluck('id')->all())],
+            'alasan' => 'required|string|min:5|max:255',
+        ], ['ke.required' => 'Pilih teknisi pengganti.', 'ke.in' => 'Teknisi tidak ditemukan / tidak aktif.', 'alasan.required' => 'Tulis alasan pergantian.',
+            'alasan.min' => 'Tulis alasan yang lebih jelas.']);
+        try {
+            $periksa = \App\Services\GantiTeknisi::ganti($workOrder, (int) $data['dari'], (int) $data['ke'], $data['alasan']);
+        } catch (InvalidArgumentException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Teknisi diganti dan keduanya dikabari.' . ($periksa ? ' Periksa: ' . implode('; ', $periksa) . '.' : ''));
+    }
+
     /** Admin menandai WO selesai (kendala sudah terselesaikan). Dipakai dari daftar & halaman detail. */
     public function selesaikan(Request $request, WorkOrder $workOrder)
     {

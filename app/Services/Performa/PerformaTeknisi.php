@@ -116,24 +116,28 @@ class PerformaTeknisi
     /* ===== Hasil ===== */
 
     /**
-     * Hasil lengkap satu filter (disimpan sampai laporan / pengaturan berubah).
+     * Hasil lengkap satu filter (disimpan sampai laporan / pengaturan berubah). $sampai = akhir bulan untuk rekap (RekapTim).
      *
      * @return array{jumlah: int, lewat: array, orang: array, jenis: array, kabel: array, akurasi: array, baris: array, belum_barang: int, siap: bool}
      */
-    public static function hasil(array $filter): array
+    public static function hasil(array $filter, ?string $sampai = null): array
     {
-        $dari = $filter['periode'] ? now()->startOfDay()->subMonths($filter['periode'])->toDateString() : null;
+        $dari = match (true) {
+            ! $filter['periode'] => null,
+            $sampai !== null => Carbon::parse($sampai)->startOfMonth()->subMonths($filter['periode'] - 1)->toDateString(), // N bulan penuh
+            default => now()->startOfDay()->subMonths($filter['periode'])->toDateString(),
+        };
         $atur = self::pengaturan();
-        $barang = BarangPerforma::daftar(self::idBarang($dari));
+        $barang = BarangPerforma::daftar(self::idBarang($dari, $sampai));
         $bersama = self::akunBersama();
-        $kunci = 'performa:hasil:' . md5(json_encode([1, $filter, $dari, $atur, $bersama, self::versi(), md5(serialize($barang['barang']))]));
+        $kunci = 'performa:hasil:' . md5(json_encode([1, $filter, $dari, $sampai, $atur, $bersama, self::versi(), md5(serialize($barang['barang']))]));
 
-        return Cache::remember($kunci, now()->addHours(6), fn () => self::hitung($filter, $dari, $atur, $barang['barang'], $bersama)) + ['belum_barang' => $barang['belum']];
+        return Cache::remember($kunci, now()->addHours(6), fn () => self::hitung($filter, $dari, $atur, $barang['barang'], $bersama, $sampai)) + ['belum_barang' => $barang['belum']];
     }
 
-    private static function hitung(array $filter, ?string $dari, array $atur, array $barang, array $bersama): array
+    private static function hitung(array $filter, ?string $dari, array $atur, array $barang, array $bersama, ?string $sampai = null): array
     {
-        [$semua, $lewat] = self::baca($dari, $barang, max(1.0, (float) $atur['performa_kabel_min_meter']));
+        [$semua, $lewat] = self::baca($dari, $barang, max(1.0, (float) $atur['performa_kabel_min_meter']), $sampai);
         $proyek = $filter['jenis'] === 'project';
         $baris = array_values(array_filter($semua, function ($b) use ($filter, $proyek, &$lewat) {
             $cocok = ($filter['kelompok'] === 'semua' || $b['mitra'] === ($filter['kelompok'] === 'mitra'))
@@ -263,10 +267,72 @@ class PerformaTeknisi
         return implode('|', $bagian);
     }
 
-    private static function idBarang(?string $dari): array
+    private static function laporan(?string $dari, ?string $sampai)
+    {
+        return LaporanKerja::where('status', 'selesai')->when($dari, fn ($q) => $q->where('tanggal_kegiatan', '>=', $dari))
+            ->when($sampai, fn ($q) => $q->where('tanggal_kegiatan', '<=', $sampai));
+    }
+
+    private static function relasi(): array
+    {
+        return array_merge(['teknisi'], KehadiranLaporan::tersedia() ? ['kehadiran'] : [], \App\Services\JedaLaporan::tersedia() ? ['jeda'] : []);
+    }
+
+    private static function jenis(LaporanKerja $l): string
+    {
+        $jenis = (string) $l->jenis_kegiatan;
+        if ($jenis === 'mitra') {
+            $jenis = (string) ($l->jenis_pekerjaan_mitra ?: 'mitra');
+        }
+
+        return isset(self::JENIS[$jenis]) ? $jenis : 'project';
+    }
+
+    /**
+     * Semua pekerjaan selesai dalam rentang tanggal (tanpa penyaringan untuk hitungan kecepatan).
+     *
+     * @return array{tim: array, orang: array<int, array{laporan: int, menit: float, meter: float}>, jenis: array, belum_barang: int}
+     */
+    public static function kegiatan(string $dari, string $sampai): array
+    {
+        $ambang = max(1.0, (float) self::pengaturan()['performa_kabel_min_meter']);
+        $barang = BarangPerforma::daftar(self::idBarang($dari, $sampai));
+        $kosong = ['laporan' => 0, 'menit' => 0.0, 'meter' => 0.0];
+        $tim = $kosong;
+        $orang = $jenis = [];
+        foreach (self::laporan($dari, $sampai)->with(self::relasi())->get() as $l) {
+            try {
+                $panjang = [];
+                foreach (self::isiBarang($l->barang) as [$id, $n]) {
+                    if (isset($barang['barang'][$id]) && $k = BarangPerforma::kabel($barang['barang'][$id])) {
+                        $panjang[$k] = ($panjang[$k] ?? 0) + $n;
+                    }
+                }
+                $meter = max([0, ...array_values($panjang)]) >= $ambang ? array_sum($panjang) : 0.0;
+                $tim['laporan']++;
+                $tim['meter'] += $meter;
+                $jenis[self::jenis($l)][] = $l->durasiBersihDetik() / 60;
+                foreach (KehadiranLaporan::peserta($l) as $p) {
+                    $menit = max(0, $p['selesai']->getTimestamp() - $p['mulai']->getTimestamp()
+                        - \App\Services\JedaLaporan::detik($l, (int) $p['user_id'], $p['mulai'], $p['selesai'])) / 60;
+                    $o = $orang[(int) $p['user_id']] ?? $kosong;
+                    $orang[(int) $p['user_id']] = ['laporan' => $o['laporan'] + 1, 'menit' => $o['menit'] + $menit, 'meter' => $o['meter'] + $meter];
+                    $tim['menit'] += $menit;
+                }
+            } catch (\Throwable $e) {
+                Log::info('Laporan ' . $l->id . ' dilewati di rekap tim: ' . $e->getMessage());
+            }
+        }
+        $jenis = array_map(fn ($m) => ['jumlah' => count($m), 'median' => self::median($m)], $jenis);
+        uasort($jenis, fn ($a, $b) => $b['jumlah'] <=> $a['jumlah']);
+
+        return ['tim' => $tim, 'orang' => $orang, 'jenis' => $jenis, 'belum_barang' => $barang['belum']];
+    }
+
+    private static function idBarang(?string $dari, ?string $sampai = null): array
     {
         $id = [];
-        LaporanKerja::where('status', 'selesai')->when($dari, fn ($q) => $q->where('tanggal_kegiatan', '>=', $dari))
+        self::laporan($dari, $sampai)
             ->select(['id', 'barang', 'barang_kembali'])->toBase()->orderBy('id')->each(function ($l) use (&$id) {
                 foreach (array_merge(self::isiBarang($l->barang), self::isiBarang($l->barang_kembali)) as [$i]) {
                     $id[$i] = $i;
@@ -291,12 +357,11 @@ class PerformaTeknisi
     }
 
     /** @return array{0: array, 1: array<string, int>} [baris siap hitung, jumlah yang dilewati per alasan] */
-    private static function baca(?string $dari, array $barang, float $ambang): array
+    private static function baca(?string $dari, array $barang, float $ambang, ?string $sampai = null): array
     {
         $baris = [];
         $lewat = ['durasi' => 0, 'otomatis' => 0, 'proyek' => 0];
-        $relasi = array_merge(['teknisi'], KehadiranLaporan::tersedia() ? ['kehadiran'] : [], \App\Services\JedaLaporan::tersedia() ? ['jeda'] : []);
-        LaporanKerja::with($relasi)->where('status', 'selesai')->when($dari, fn ($q) => $q->where('tanggal_kegiatan', '>=', $dari))
+        self::laporan($dari, $sampai)->with(self::relasi())
             ->chunkById(500, function ($potongan) use (&$baris, &$lewat, $barang, $ambang) {
                 $wo = WorkOrder::with(['jenis', 'pelanggan', 'log' => fn ($q) => $q->where('aksi', 'mulai')])
                     ->whereIn('laporan_kerja_id', $potongan->pluck('id'))->get()->keyBy('laporan_kerja_id');
@@ -356,12 +421,8 @@ class PerformaTeknisi
             $f['bongkar'] = log($bongkar);
         }
 
-        $jenis = (string) $l->jenis_kegiatan;
-        $mitra = $jenis === 'mitra' || $l->ditagihkan();
-        if ($jenis === 'mitra') {
-            $jenis = (string) ($l->jenis_pekerjaan_mitra ?: 'mitra');
-        }
-        $jenis = isset(self::JENIS[$jenis]) ? $jenis : 'project';
+        $jenis = self::jenis($l);
+        $mitra = $l->jenis_kegiatan === 'mitra' || $l->ditagihkan();
         $f['j_' . $jenis] = 1.0;
         if ($mitra) {
             $f['mitra'] = 1.0;

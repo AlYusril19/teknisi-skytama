@@ -29,3 +29,9 @@ All notable changes to this template will be documented in this file.
 - Biaya kendaraan, ganti waktu, dan batas KM transport dihitung dari kantor tiap orang bila saklar Kantor cabang hidup
 - Area kerja absensi hanya diatur admin Skytama, tidak lagi oleh divisi magang
 - Nota BBM kendaraan pribadi tidak lagi diisi di form laporan; Reimburse BBM teknisi khusus kendaraan kantor
+
+## [1.32.1] - [2026-12-31]
+
+### Added
+- Rekap bulanan KPI dan performa tim yang bisa dicetak atau disimpan PDF (`/rekap-tim`)
+- Ganti teknisi di detail work order: untuk WO yang diambil satu orang tetapi dikerjakan orang lain, juga setelah selesai (laporan dan KPI ikut pindah)

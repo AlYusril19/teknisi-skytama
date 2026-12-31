@@ -177,6 +177,8 @@ class LaporanDariWorkOrder
                 if (! $habisBreak) {
                     $tulis($l->created_at, 'Ditunda', $l->jeda_alasan ? Str::after($catatan, 'Break: ') : $catatan);
                 }
+            } elseif ($l->aksi === GantiTeknisi::AKSI && $l->ke_status !== 'selesai') {
+                $tulis($l->created_at, 'Ganti teknisi', ''); // alasannya hanya di riwayat WO
             } elseif ($l->aksi === 'jadwal_ulang') {
                 $habisBreak = false;
                 $tulis($l->created_at, 'Ditunda', 'pelanggan tidak di rumah');
@@ -213,6 +215,9 @@ class LaporanDariWorkOrder
 
         // yang bergabung setelah jam mulai: jam sendiri dari waktu gabung sampai selesai
         $jamOrang = [];
+        if ($rekanIds && ($ganti = GantiTeknisi::mulaiPengganti($wo, $utama, $mulai, $selesai))) { // PIC menggantikan di tengah pekerjaan
+            $jamOrang[] = ['user_id' => $pic, 'mulai' => $ganti, 'selesai' => $selesai->copy()->startOfMinute()];
+        }
         foreach ($wo->penugasan as $p) {
             if (! in_array($p->user_id, $rekanIds) || ! $p->created_at) {
                 continue;
@@ -287,7 +292,17 @@ class LaporanDariWorkOrder
             $i = count($segmen) - 1;
         }
 
-        return ['mulai' => $segmen[$i]['mulai'], 'jeda' => $jeda, 'sebelumnya' => array_slice($segmen, 0, $i)];
+        $mulai = $segmen[$i]['mulai'];
+        // satu-satunya orang di WO masuk menggantikan (GantiTeknisi): jamnya sejak pergantian, bukan sejak teknisi lama menekan Mulai
+        if ($wo->loadMissing('penugasan')->penugasan->count() === 1 && ($ganti = GantiTeknisi::mulaiPengganti($wo, $wo->penugasan->first(), $mulai, $wo->selesai_at ?? now()))) {
+            foreach ($jeda as $j) { // diganti saat break: mulai setelah break itu
+                $ganti = $ganti->betweenIncluded($j['mulai'], $j['selesai']) ? $j['selesai']->copy() : $ganti;
+            }
+            $mulai = $ganti;
+            $jeda = array_values(array_filter($jeda, fn ($j) => $j['mulai']->gte($ganti)));
+        }
+
+        return ['mulai' => $mulai, 'jeda' => $jeda, 'sebelumnya' => array_slice($segmen, 0, $i)];
     }
 
     /**

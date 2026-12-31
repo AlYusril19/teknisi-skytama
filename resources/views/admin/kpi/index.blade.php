@@ -12,7 +12,8 @@
         @endif
     </div>
     @unless ($magang)
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{{ route('rekap-tim') }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-printer me-1"></i> Rekap / PDF</a>
         <a href="{{ route('kpi-skema.index') }}" class="btn btn-outline-primary btn-sm"><i class="bx bx-sitemap me-1"></i> Skema KPI</a>
         <a href="{{ route('kpi.pengaturan') }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-cog me-1"></i> Pengaturan KPI</a>
     </div>

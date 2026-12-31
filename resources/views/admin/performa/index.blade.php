@@ -12,7 +12,10 @@
         <h4 class="fw-bold mb-1">Performa Teknisi</h4>
         <p class="text-muted mb-0">Kecepatan pada pekerjaan serupa, termasuk dari kerja tim, dan disiplin kerja. Hanya untuk analisis: tidak masuk KPI atau gaji, dan tidak terlihat oleh teknisi.</p>
     </div>
-    <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#aturPerforma"><i class="bx bx-cog me-1"></i> Pengaturan</button>
+    <div class="d-flex gap-2">
+        <a href="{{ route('rekap-tim') }}" class="btn btn-outline-secondary btn-sm"><i class="bx bx-printer me-1"></i> Rekap / PDF</a>
+        <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#aturPerforma"><i class="bx bx-cog me-1"></i> Pengaturan</button>
+    </div>
 </div>
 
 @include('admin.performa.filter', ['aksi' => route('performa.index')])

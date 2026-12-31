@@ -272,7 +272,7 @@ Semua di `routes/web.php`. Nama route dipakai di view (`route('...')`).
 | `/cari?q=` | salah satu izin di `PencarianAdmin::IZIN` | `CariController` (JSON pencarian navbar, §5c) |
 | `/pengaturan-umum` | pengaturan_tagihan | `PengaturanUmumController` (saklar tampilan admin, work order & tiket, persetujuan; dipisah dari Pengaturan Tagihan Des 2026, tabel & kunci sama) |
 | `/pelanggan-billing` (index/show/cari, `/pelanggan-billing-wo-aktif`) | pelanggan.lihat (+ tiket/work_order untuk cari & wo-aktif) | `PelangganBillingController` |
-| `/work-order` (resource, tugaskan, batalkan, selesaikan, saran, tautkan-tiket, jadwal-ulang tolak, desa) | work_order | `WorkOrderController` |
+| `/work-order` (resource, tugaskan, ganti-teknisi, batalkan, selesaikan, saran, tautkan-tiket, jadwal-ulang tolak, desa) | work_order | `WorkOrderController` |
 | `/aduan` (index/show/proses/putuskan) | penagihan | `AduanMitraController` |
 | `/gangguan` (index/periksa/tindak, pengecualian store/cabut) | tiket | `GangguanController` |
 | `/tiket` (index/create/store/show, tutup/buka/tautkan), `/tiket-tutup-lewat-wo` | tiket | `TiketController` |
@@ -731,6 +731,11 @@ stateDiagram-v2
 
 - Teknisi lain boleh **gabung** selama WO berjalan.
 - Tiket tertaut ikut: WO selesai → tiket `selesai`; WO batal → tiket kembali `terbuka`.
+- **Ganti teknisi (Des 2026)** — yang mengerjakan bukan yang mengambil. Detail WO → kartu Teknisi → *Ganti teknisi*, `POST /work-order/{id}/ganti-teknisi` → `GantiTeknisi::ganti` (alasan wajib, riwayat + audit, kedua orang dikabari).
+  - *Berjalan:* status tetap. Jam pengganti di laporan sejak pergantian; bila ada rekan yang sudah bekerja, jam laporan tetap dan hanya jam pengganti yang berbeda. Barang yang dicatat di WO ikut pindah.
+  - *Selesai:* tim WO, laporan (pembuat / rekan, barang, jam, kendaraan), dan catatan garansi pindah; jam laporan tetap. Ditolak bila laporan sudah disetujui atau KPI bulan itu dikunci. Reimburse tidak dipindah.
+  - *KPI & disiplin:* pengganti tidak mendapat nilai kecepatan ambil / bonus luar jam. Batas telat mulai, terlalu lama, dan kirim laporan dihitung sejak pergantian. Catatan disiplin yang sudah terlanjur jatuh ke teknisi lama tidak dihapus: kecualikan di menu catatan KPI.
+  - Tes: `GantiTeknisiTest`.
 - **Close oleh admin (Des 2026)** — tombol "Close" di daftar WO (per baris) dan "Close (selesai)" di detail, satu modal `partials/modal_selesai_wo`. `POST /work-order/{id}/selesaikan` → `AlurWorkOrder::selesaikanAdmin`: catatan wajib, hanya status `ditugaskan/dikerjakan/tertunda` (WO `baru` belum punya teknisi → tugaskan atau batalkan), ditolak untuk WO garansi yang penyebabnya wajib diisi teknisi (`alasanTidakBisaSelesaiAdmin`). Efeknya sama dengan Selesai oleh teknisi (`isiSelesai` + `setelahSelesai`): `selesai_at`, `catatan_teknisi`, tiket tertaut selesai, draf laporan otomatis, log aksi `selesai` berawalan "Diselesaikan admin", audit `work_order.selesai_admin`, teknisi dikabari Telegram.
 - **Jadwal ulang** (pelanggan tidak di rumah): teknisi wajib foto + alasan + jadwal baru → WO `tertunda`, langsung berlaku, maks `kpi_maks_jadwal_ulang` (2) per WO. Admin bisa **menolak** → jadwal kembali semula. Jadwal ulang yang sah tidak dihitung telat di KPI.
 - Setiap aksi dicatat di `work_order_log` (`AlurWorkOrder::catat`) dan dikabari via Telegram (`umumkan`, `kabari`).
@@ -1046,7 +1051,8 @@ stateDiagram-v2
 - Kesimpulan cepat / lama hanya tampil bila uji akurasi pada filter itu minimal 80%.
 - **Disiplin kerja** (`DisiplinTeknisi`): kehadiran dari `HitungKpiAbsen` dan catatan disiplin WO, nilai 0–100 terpisah dari nilai KPI. Hanya mengikuti filter periode.
 - Aturan, rumus, dan hasil uji: [RANCANGAN-PERFORMA.md](RANCANGAN-PERFORMA.md).
-- Tes: `PerformaTeknisiTest`.
+- **Rekap bulanan** (`/rekap-tim`, `RekapTim`, tombol *Rekap / PDF* di KPI dan Performa Teknisi): KPI + performa satu bulan dalam halaman A4 mendatar, dicetak / disimpan PDF lewat browser (tanpa paket PDF). Bagian KPI untuk izin `gaji`, bagian performa untuk `performa.lihat`; insentif hanya tampil bila dicentang. KPI magang tidak termasuk.
+- Tes: `PerformaTeknisiTest`, `RekapTimTest`.
 
 ---
 

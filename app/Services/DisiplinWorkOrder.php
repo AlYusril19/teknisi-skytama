@@ -429,11 +429,18 @@ class DisiplinWorkOrder
             };
             $utama = fn (WorkOrder $wo) => ($wo->penugasan->where('utama', true)->isNotEmpty() ? $wo->penugasan->where('utama', true) : $wo->penugasan)->pluck('user_id')->map(fn ($x) => (int) $x)->values();
 
+            // pergantian teknisi oleh admin (GantiTeknisi): WO id => waktu pergantian terakhir
+            $diganti = WorkOrderLog::where('aksi', GantiTeknisi::AKSI)->where('created_at', '>=', $waktu->copy()->subDays(30))
+                ->selectRaw('work_order_id, max(created_at) as pada')->groupBy('work_order_id')->pluck('pada', 'work_order_id')->map(fn ($t) => Carbon::parse($t));
+
             // 1. sudah diambil tapi belum "Mulai"
             $bMulai = max(0, (int) PengaturanKpi::get('kpi_batas_mulai_menit'));
             if ($bMulai > 0) {
                 foreach (WorkOrder::with('penugasan', 'pelanggan')->where('status', 'ditugaskan')->get() as $wo) {
                     $dari = ($wo->diambil_at ?? $wo->penugasan->min('created_at') ?? $wo->created_at)->copy();
+                    if (isset($diganti[$wo->id])) {
+                        $dari = $dari->max($diganti[$wo->id]);
+                    }
                     if ($wo->jadwal && $wo->jadwal->gt($dari)) {
                         $dari = $wo->jadwal->copy();
                     }
@@ -446,7 +453,11 @@ class DisiplinWorkOrder
             if ($persen > 0) {
                 foreach (WorkOrder::with('penugasan', 'pelanggan', 'jenis')->where('status', 'dikerjakan')->whereNotNull('mulai_at')->get() as $wo) {
                     $durasi = (int) ($wo->jenis->durasi_standar_menit ?? 0);
-                    $periksa($wo, 'lama_kerja', PengajuanWo::mulaiTercatat($wo)->copy(), $durasi > 0 ? (int) ceil($durasi * $persen / 100) : 0,
+                    $dari = PengajuanWo::mulaiTercatat($wo)->copy();
+                    if (isset($diganti[$wo->id])) { // teknisi pengganti tidak menanggung waktu teknisi sebelumnya
+                        $dari = $dari->max($diganti[$wo->id]);
+                    }
+                    $periksa($wo, 'lama_kerja', $dari, $durasi > 0 ? (int) ceil($durasi * $persen / 100) : 0,
                         'sedang dikerjakan melewati batas waktu. Perbarui status: Selesai, atau Tunda dengan alasan.', $utama($wo));
                 }
             }
@@ -461,16 +472,17 @@ class DisiplinWorkOrder
                 foreach ($wos as $wo) {
                     $uids = $wo->laporan ? collect([(int) $wo->laporan->user_id]) : $utama($wo);
                     // laporan memakai jam dinding (bukan jam kerja)
-                    if ($wo->selesai_at->diffInMinutes($waktu) >= $bLap && Cache::add('disiplin:ingat:' . $wo->id . ':laporan', 1, now()->addDays(14))) {
+                    $telat = (isset($diganti[$wo->id]) ? $wo->selesai_at->copy()->max($diganti[$wo->id]) : $wo->selesai_at)->diffInMinutes($waktu);
+                    if ($telat >= $bLap && Cache::add('disiplin:ingat:' . $wo->id . ':laporan', 1, now()->addDays(14))) {
                         foreach ($uids as $u) {
                             $pesanTeknisi[$u][] = '• ' . $wo->nomor . ': laporan kerja belum dikirim. Lengkapi dan kirim draf laporan.';
                         }
                         $hasil['ingat']++;
                     }
-                    if ($wo->selesai_at->diffInMinutes($waktu) >= (int) ceil($bLap * $tol)) {
+                    if ($telat >= (int) ceil($bLap * $tol)) {
                         foreach ($uids as $u) {
-                            if (self::catat($wo, (int) $u, 'laporan', 'Laporan belum dikirim ' . PengingatWorkOrder::durasi($wo->selesai_at->diffInMinutes($waktu))
-                                . ' setelah WO selesai ' . $wo->selesai_at->format('d-m H:i') . ' (batas ' . ($bLap / 60) . ' jam + toleransi).')) {
+                            if (self::catat($wo, (int) $u, 'laporan', 'Laporan belum dikirim ' . PengingatWorkOrder::durasi($telat)
+                                . (isset($diganti[$wo->id]) ? ' setelah teknisi diganti, WO selesai ' : ' setelah WO selesai ') . $wo->selesai_at->format('d-m H:i') . ' (batas ' . ($bLap / 60) . ' jam + toleransi).')) {
                                 $hasil['catat']++;
                                 $pesanAdmin[DivisiMagang::adalahAnggota($u) ? 'magang' : 'skytama'][] = '• ' . $wo->nomor . ' · ' . (User::whereKey($u)->value('name') ?? '#' . $u) . ': laporan terlambat';
                             }

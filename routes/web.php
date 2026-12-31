@@ -340,6 +340,9 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::post('/pengaturan', 'simpanPengaturan')->name('pengaturan');
     });
 
+    // rekap bulanan KPI + performa tim, siap cetak / PDF: tiap bagian hanya untuk pemegang izinnya
+    Route::get('/rekap-tim', [\App\Http\Controllers\RekapTimController::class, 'index'])->name('rekap-tim')->middleware('izin:gaji,performa.lihat');
+
     // catatan disiplin & garansi KPI teknisi: pemegang izin gaji (KPI) atau work order
     Route::get('/kpi-catatan', [\App\Http\Controllers\KpiCatatanController::class, 'index'])->name('kpi.catatan')->middleware('izin:gaji,work_order');
     Route::post('/kpi-catatan/{catatan}/putuskan', [\App\Http\Controllers\KpiCatatanController::class, 'putuskan'])->name('kpi.catatan.putuskan')->middleware('izin:gaji,work_order');
@@ -463,6 +466,7 @@ Route::middleware(['auth.api', 'portal:admin'])->group(function () {
         Route::resource('/work-order', WorkOrderController::class)->only(['index', 'create', 'store', 'show', 'update'])->parameters(['work-order' => 'workOrder']);
         Route::post('/work-order/{workOrder}/tugaskan', [WorkOrderController::class, 'tugaskan'])->name('work-order.tugaskan');
         Route::post('/work-order/{workOrder}/tambah-tim', [WorkOrderController::class, 'tambahTim'])->name('work-order.tambah-tim');
+        Route::post('/work-order/{workOrder}/ganti-teknisi', [WorkOrderController::class, 'gantiTeknisi'])->name('work-order.ganti-teknisi');
         Route::post('/work-order/{workOrder}/batalkan', [WorkOrderController::class, 'batalkan'])->name('work-order.batalkan');
         Route::post('/work-order/{workOrder}/selesaikan', [WorkOrderController::class, 'selesaikan'])->name('work-order.selesaikan');
         Route::post('/work-order/{workOrder}/jeda-pengingat', [WorkOrderController::class, 'jedaPengingat'])->name('work-order.jeda-pengingat');
